@@ -97,6 +97,18 @@ export const amendmentMessages = {
   "business.faqs.empty": { es: "Todavía no hay preguntas frecuentes.", en: "There are no frequent questions yet." },
   "business.faqs.list": { es: "Preguntas confirmadas", en: "Confirmed questions" },
   "business.faqs.suggested": { es: "Por confirmar", en: "To confirm" },
+  // Spec 084 (requisito 3): una o dos a la vista, el total en el título y «Sugerir otra».
+  "business.faqs.suggested.count": { es: "Por confirmar · {count}", en: "To confirm · {count}" },
+  "business.faqs.more": { es: "Sugerir otra", en: "Suggest another" },
+  "business.faqs.more.first": { es: "Sugerir una pregunta", en: "Suggest a question" },
+  "business.faqs.more.thinking": { es: "Pensando otra pregunta…", en: "Thinking of another question…" },
+  "business.faqs.more.added": { es: "Nueva sugerencia: {q}", en: "New suggestion: {q}" },
+  "business.faqs.more.none": {
+    es: "No se nos ocurre otra distinta de las que ya tienes.",
+    en: "We cannot think of another one that is different from the ones you have.",
+  },
+  "business.faqs.more.failed": { es: "No pudimos pensar otra pregunta.", en: "We could not think of another question." },
+  "business.faqs.more.retry": { es: "Reintentar", en: "Try again" },
   "business.faqs.remove": { es: "Quitar", en: "Remove" },
   "business.faqs.removed": { es: "Pregunta quitada.", en: "Question removed." },
   // Spec 073 (4.4): las acciones de cada pregunta, en su ⋯.
