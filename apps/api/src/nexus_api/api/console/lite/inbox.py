@@ -172,6 +172,12 @@ class ContactDetailOut(BaseModel):
     first_message_at: datetime | None
     conversations: int
     next_booking: NextBookingOut | None = None
+    #: Spec 086 (3.1): the contact of this conversation, so «Crear cita» opens
+    #: «Nueva cita» with it already picked (``/reservas?new=1&contact={id}``).
+    customer_id: uuid.UUID
+    #: Spec 086 (3.1, 3.3): whether the viewer has Reservas, the only case where
+    #: the panel offers «Crear cita».
+    can_book: bool = False
 
 
 class NoteOut(BaseModel):
@@ -387,6 +393,8 @@ async def _detail_out(scope: LiteScope, conv: Conversation) -> ConversationDetai
             first_message_at=d.first_message_at,
             conversations=d.conversations,
             next_booking=await _next_booking(scope, conv),
+            customer_id=conv.customer_id,
+            can_book=scope.principal.has("reservas"),
         ),
         summary=d.summary,
         waiting_reason=d.waiting_reason,

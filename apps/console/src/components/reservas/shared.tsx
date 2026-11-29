@@ -1,17 +1,21 @@
 "use client";
 
 import { Bot, Minus, Plus } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import * as React from "react";
 import { toast } from "sonner";
 
 import { Button, StatusBadge, cn } from "@nexus/ui";
 
+import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { ActionResult } from "@/lib/actions";
 import type { Booking } from "@/lib/backend/reservas";
 
-import { useReservas } from "./context";
-import { failureMessage, initialsOf, statusKey, statusTone } from "./model/vocab";
+import { useReservas, type T } from "./context";
+import { failureMessage, initialsOf, statusKey, statusTone, type Failure } from "./model/vocab";
+import { signInHref } from "./session";
 
 /**
  * Small pieces every Reservas screen uses: chips, the −/+ stepper, the
@@ -186,6 +190,7 @@ export type Outcome<T> = { ok: true; data: T } | { ok: false; status: number; co
  */
 export function useWrite() {
   const { t, refresh } = useReservas();
+  const router = useRouter();
   return React.useCallback(
     async <D,>(
       fn: () => Promise<ActionResult<D>>,
@@ -206,11 +211,68 @@ export function useWrite() {
       }
       if (!opts.quiet) {
         const f = failureMessage(res);
-        toast.error(t(f.key as MessageKey, f.vars));
+        const text = t(f.key as MessageKey, f.vars);
+        // Spec 086 (UI-3): the session expired. What is open stays; the toast offers to sign in and come back.
+        if (f.signIn) toast.error(text, { action: { label: t("reservas.session.signIn"), onClick: () => router.push(signInHref()) } });
+        else toast.error(text);
       }
       if (res.status === 412 || (res.status === 409 && res.code === "invalid_transition")) refresh();
       return res;
     },
-    [t, refresh],
+    [t, refresh, router],
+  );
+}
+
+/**
+ * What a dialog says when its write is refused (spec 086, UI-3): the sentence
+ * and, when the session expired, where to sign in and come back. The dialog
+ * stays open with what was typed.
+ */
+export type WriteFailure = { text: string; signIn: string | null };
+
+export function writeFailure(t: T, res: Failure): WriteFailure {
+  const f = failureMessage(res);
+  return { text: t(f.key, f.vars), signIn: f.signIn ? signInHref() : null };
+}
+
+/** A refusal that is not the API's: the network, an unexpected throw. */
+export function plainFailure(text: string): WriteFailure {
+  return { text, signIn: null };
+}
+
+/**
+ * The refusal under a dialog's fields, announced as it appears (WCAG 4.1.3).
+ * Without one, a session that expired while the dialog is open (a background
+ * re-read said so) is told here too: the page behind is out of reach.
+ */
+export function FailureNote({ failure }: { failure: WriteFailure | null }) {
+  const { t, signIn } = useReservas();
+  const shown = failure ?? (signIn ? { text: t("reservas.error.sessionExpired"), signIn } : null);
+  if (!shown) return null;
+  return <FailureLine failure={shown} />;
+}
+
+/**
+ * The sentence of a refusal and, when the session expired, the link to sign in
+ * and come back. Needs no Reservas context: the client field (spec 086) tells
+ * its own search's refusal with it, wherever it is.
+ */
+export function FailureLine({ failure }: { failure: WriteFailure }) {
+  const t = useT();
+  return (
+    <p role="alert" className="text-sm text-destructive text-pretty">
+      {failure.text}
+      {failure.signIn ? (
+        <>
+          {" "}
+          <Link
+            href={failure.signIn}
+            className="font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {t("reservas.session.signIn")}
+          </Link>
+        </>
+      ) : null}
+    </p>
   );
 }

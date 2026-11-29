@@ -109,6 +109,14 @@ LEGIT_CUSTOMER_ARGS: dict[tuple[str, str], str] = {
     },
     ("reservas.create", "conversation_id"): _RESERVAS,
     ("reservas.answer_offer", "conversation_id"): _RESERVAS,
+    # Spec 086 (requisitos 4.4 y 2.9, research R9): la entrada que sube el techo.
+    ("reservas.create", "phone"): (
+        "El teléfono de la propia persona del turno, que el agente le pide cuando su "
+        "contacto no tiene uno al que escribir: se escribe, no busca a nadie. El contacto "
+        "sale del turno (current_customer_or_refuse); el número solo se guarda en ese "
+        "contacto, y si ya es de otro va solo a la cita con la misma respuesta, sin decir "
+        "de quién es (test_086_agent_phone_scope)."
+    ),
     ("payments.request_review", "customer_name"): (
         "El nombre que el cliente final da para el resumen del pedido que ven los "
         "revisores del negocio: se escribe, no busca a nadie."
@@ -156,8 +164,9 @@ LEGIT_CUSTOMER_ARGS: dict[tuple[str, str], str] = {
 #: la 047 incluidas— resuelve al cliente final en el servidor.
 #: Subidas: 28 → 29 el 2026-11-13, spec 061, ``quedate.register_me.email``; y
 #: 29 → 31 el 2026-11-16, enmienda de la 061, ``quedate.create_host.email`` y
-#: ``.phone`` (research D11, razonadas arriba).
-INVENTORY_CEILING = 31
+#: ``.phone`` (research D11, razonadas arriba); 31 → 32 el 2026-11-29, spec 086
+#: (4.4), ``reservas.create.phone`` (research R9, razonada arriba).
+INVENTORY_CEILING = 32
 
 
 def customer_args(definitions: list[Any]) -> set[tuple[str, str]]:
@@ -218,6 +227,8 @@ def test_the_builder_neither_shows_nor_keeps_a_tool_that_takes_an_end_customer()
         shown = build_messages(request, facts, ctx)[1]["content"]
         listed = set(re.findall(r"^- ([a-z0-9_]+\.[a-z0-9_]+) ", shown, re.M))
         assert "quedate.register_me" in listed, "el barrido no ve el catálogo"
+        # Spec 086 (4.4): el teléfono de la persona del turno no esconde la reserva.
+        assert "reservas.create" in listed, "el constructor esconde reservas.create"
         assert not listed & picks, f"el constructor ve {sorted(listed & picks)}"
         raw = {
             "instructions": [{"title": "Cómo atiendes", "body": "Con la ficha."}],

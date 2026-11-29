@@ -36,6 +36,9 @@ export function SpendFilters({
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  // Spec 086 (UI-5, 7.4): the client on the URL is always an option, so the
+  // selector says what is on screen even when the list does not bring it.
+  const options = client && !clients.some((c) => c.ref === client) ? [...clients, { ref: client, name: client }] : clients;
   const go = (next: Record<string, string>) => {
     const sp = new URLSearchParams(params?.toString() ?? "");
     for (const [k, v] of Object.entries(next)) {
@@ -58,7 +61,7 @@ export function SpendFilters({
       />
       <NativeSelect wrapperClassName="max-w-56" aria-label={t("money.chart.client")} value={client} onChange={(e) => go({ client: e.target.value })}>
         <option value="">{t("money.chart.allClients")}</option>
-        {clients.map((c) => (
+        {options.map((c) => (
           <option key={c.ref} value={c.ref}>
             {c.name}
           </option>

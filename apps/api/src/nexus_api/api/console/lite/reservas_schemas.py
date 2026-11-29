@@ -307,6 +307,9 @@ class BookingOut(BaseModel):
     clash: ClashOut | None
     allowed: list[Action]
     version: int
+    #: Spec 086 (2.6): el teléfono escrito para el contacto elegido es de otro
+    #: contacto y quedó solo en esta cita. Solo en la respuesta de crearla.
+    phone_kept_on_booking: bool = False
 
 
 class EventActor(BaseModel):
@@ -334,6 +337,11 @@ class BookingListOut(BaseModel):
 class ContactIn(_In):
     name: str = Field(min_length=1, max_length=120)
     phone: str | None = Field(default=None, max_length=32)
+    #: Spec 086 (2.2): el contacto elegido, de los del cliente. Pide el módulo de
+    #: Bandeja (si no, 403). Uno que no existe o no es del cliente: 404
+    #: ``contact_not_found``. Sin teléfono al que escribirle ni uno escrito: 422
+    #: ``phone_required``.
+    customer_id: uuid.UUID | None = None
 
 
 class NewBookingIn(_In):
@@ -382,6 +390,11 @@ class CancelPreviewOut(BaseModel):
 class WalkinIn(_In):
     party_size: int = Field(ge=1, le=1000)
     name: str | None = Field(default=None, max_length=120)
+    #: Spec 086: el contacto elegido (como en ``ContactIn``) y un teléfono, los dos
+    #: opcionales. Aquí el teléfono nunca es obligatorio: la persona ya está en el
+    #: local (2.4).
+    customer_id: uuid.UUID | None = None
+    phone: str | None = Field(default=None, max_length=32)
 
 
 # ── huecos, ocupación, resumen ──────────────────────────────────────────────
@@ -535,6 +548,8 @@ class WaitlistEntryOut(BaseModel):
     joined: JoinedOut
     fits_now: bool | None
     offer: EntryOfferOut | None
+    #: Spec 086 (2.6): como en ``BookingOut``.
+    phone_kept_on_booking: bool = False
 
 
 class WaitlistOut(BaseModel):
@@ -552,6 +567,8 @@ class WaitlistIn(_In):
     service_id: uuid.UUID | None = None
     staff_id: uuid.UUID | None = None
     until: Date | None = None
+    #: Spec 086 (2.2): el contacto elegido, como en ``ContactIn``.
+    customer_id: uuid.UUID | None = None
 
 
 class CandidateOut(BaseModel):

@@ -41,6 +41,14 @@ CUSTOMER_AXIS = {
     "name",
 }
 
+#: Spec 086 (requisitos 4.4 y 2.9, research R9): la única excepción, razonada.
+#: ``reservas.create.phone`` es el teléfono **del propio cliente del turno**, que el
+#: agente le pide cuando su contacto no tiene uno al que escribir. No elige a nadie:
+#: el contacto sigue saliendo del turno (``current_customer_or_refuse``); el número
+#: solo se guarda en ese contacto, y si es de otro va solo a la cita, con la misma
+#: respuesta (test_086_agent_phone_scope). Ninguna otra herramienta ni argumento.
+ALLOWED = {("reservas.create", "phone")}
+
 
 def _registry() -> Any:
     from nexus_mcp import build_default_registry
@@ -56,9 +64,14 @@ def test_no_reservas_tool_takes_a_customer() -> None:
         d for d in registry.get_tool_definitions(registry.names()) if d.name.startswith("reservas.")
     ]
     assert len(tools) == 9
+    seen: set[tuple[str, str]] = set()
     for tool in tools:
         props = set((tool.parameters or {}).get("properties", {}))
-        assert not props & CUSTOMER_AXIS, (tool.name, props & CUSTOMER_AXIS)
+        named = {(tool.name, arg) for arg in props & CUSTOMER_AXIS}
+        seen |= named & ALLOWED
+        assert not named - ALLOWED, (tool.name, sorted(arg for _t, arg in named - ALLOWED))
+    # Control: la excepción existe, así que el barrido la ve (y no sobra).
+    assert seen == ALLOWED
 
 
 async def _call(
@@ -77,9 +90,20 @@ async def _call(
 async def shop(db_session, console_world) -> dict[str, Any]:
     w = console_world["a"]
     shop = await make_reservas(db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"])
-    ana = Customer(tenant_id=w["tenant_id"], identifier="56911110000", name="Ana", preferences={})
+    # Spec 086 (4.4): con teléfono al que escribir, para que el agente no se lo pida.
+    ana = Customer(
+        tenant_id=w["tenant_id"],
+        identifier="56911110000",
+        phone="56911110000",
+        name="Ana",
+        preferences={},
+    )
     bruno = Customer(
-        tenant_id=w["tenant_id"], identifier="56922220000", name="Bruno", preferences={}
+        tenant_id=w["tenant_id"],
+        identifier="56922220000",
+        phone="56922220000",
+        name="Bruno",
+        preferences={},
     )
     db_session.add_all([ana, bruno])
     await db_session.commit()

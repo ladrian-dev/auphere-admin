@@ -33,6 +33,19 @@ export const reservasMessages = {
   "reservas.stale": { es: "Puede que esto no esté al día.", en: "This may not be up to date." },
   "reservas.error.title": { es: "No pudimos cargar Reservas", en: "We couldn't load Bookings" },
   "reservas.error.body": { es: "Inténtalo de nuevo en un momento.", en: "Try again in a moment." },
+  "reservas.noAccess.title": { es: "Ya no tienes acceso a Reservas", en: "You no longer have access to Bookings" },
+  "reservas.noAccess.body": {
+    es: "Se ha desactivado para tu cuenta. Si lo necesitas, habla con quien te dio acceso a la consola.",
+    en: "It was turned off for your account. If you need it, talk to whoever gave you access to the console.",
+  },
+  // Spec 086 (UI-3): the session expired with something open, or under a write.
+  "reservas.session.title": { es: "Tu sesión caducó", en: "Your session expired" },
+  "reservas.session.body": {
+    es: "Lo que tienes abierto sigue aquí, pero no se guardará hasta que vuelvas a iniciar sesión.",
+    en: "What you have open is still here, but it won't be saved until you sign in again.",
+  },
+  "reservas.session.signIn": { es: "Iniciar sesión", en: "Sign in" },
+  "reservas.error.sessionExpired": { es: "Tu sesión caducó. Vuelve a iniciar sesión.", en: "Your session expired. Sign in again." },
   "reservas.hoursMissing.title": { es: "Falta el horario del negocio", en: "Business hours are missing" },
   "reservas.hoursMissing.body": {
     es: "Sin él, ni el agente ni la agenda ofrecen huecos.",
@@ -176,6 +189,14 @@ export const reservasMessages = {
     es: "Revisa los datos: hay alguno fuera de lo permitido.",
     en: "Check the details: something is out of range.",
   },
+  "reservas.error.contactNotFound": {
+    es: "Ese contacto ya no existe. Lo quitamos: guarda con el nombre y el teléfono, o busca otro.",
+    en: "That contact no longer exists. We removed it: save with the name and the phone, or look for another.",
+  },
+  "reservas.error.phoneRequired": {
+    es: "Este contacto no tiene teléfono: escríbelo para guardar.",
+    en: "This contact has no phone: write it to save.",
+  },
 
   // ── Servicios: the grid ──────────────────────────────────────────────
   "reservas.grid.label": { es: "Agenda del {day}", en: "Schedule for {day}" },
@@ -302,6 +323,11 @@ export const reservasMessages = {
   },
   "reservas.event.notified": { es: "Se le avisó por WhatsApp", en: "They were told on WhatsApp" },
   "reservas.event.notifyFailed": { es: "No se pudo avisar por WhatsApp: {why}", en: "Could not reach them on WhatsApp: {why}" },
+  // Spec 086 (4.2): `no_channel` — the contact (Instagram, Messenger) has no phone to write to.
+  "reservas.event.notifyFailed.noChannel": {
+    es: "No se avisó: el contacto no tiene un teléfono al que escribir.",
+    en: "Not sent: the contact has no phone to write to.",
+  },
   "reservas.event.released": { es: "Se liberó el sitio: no confirmó a tiempo", en: "The place was freed: not confirmed in time" },
   "reservas.event.unknown": { es: "Cambio en la reserva", en: "Change to the booking" },
   "reservas.why.no_phone": { es: "no hay teléfono", en: "there is no phone" },
@@ -310,7 +336,6 @@ export const reservasMessages = {
     en: "there is no approved template to write after 24 h",
   },
   "reservas.why.opted_out": { es: "pidió no recibir mensajes", en: "they asked not to get messages" },
-  "reservas.why.no_channel": { es: "no hay un WhatsApp conectado", en: "no WhatsApp is connected" },
   "reservas.why.send_failed": { es: "el envío falló", en: "the send failed" },
 
   // ── Servicios: new / move ────────────────────────────────────────────
@@ -321,6 +346,53 @@ export const reservasMessages = {
   "reservas.form.move.title": { es: "Mover la reserva", en: "Move the booking" },
   "reservas.form.move.subtitle": { es: "{name} · {service} · ahora es {when}", en: "{name} · {service} · now {when}" },
   "reservas.form.client": { es: "Cliente", en: "Client" },
+
+  // ── the client field: the client's contacts (spec 086, requisito 2) ──
+  "reservas.contact.list": { es: "Contactos que coinciden", en: "Matching contacts" },
+  "reservas.contact.searching": { es: "Buscando contactos", en: "Looking for contacts" },
+  "reservas.contact.empty": {
+    es: "Ningún contacto coincide. Se guardará con este nombre.",
+    en: "No contact matches. It will be saved with this name.",
+  },
+  "reservas.contact.error": { es: "No pudimos buscar contactos.", en: "We couldn't search the contacts." },
+  // A 403 from the search: retrying would fail again, so it says what to do instead.
+  "reservas.contact.forbidden": {
+    es: "Tu acceso no permite buscar contactos: escribe el nombre a mano.",
+    en: "Your access doesn't allow searching contacts: write the name yourself.",
+  },
+  // The polite status region once a contact is picked (WCAG 4.1.3).
+  "reservas.contact.chosen": { es: "Contacto elegido: {name}", en: "Contact picked: {name}" },
+  // The placeholder chip while the Inbox's contact is read («Crear reserva»).
+  "reservas.contact.loading": { es: "Cargando el contacto", en: "Loading the contact" },
+  "reservas.contact.more": { es: "Hay más: sigue escribiendo para afinar.", en: "There are more: keep typing to narrow it down." },
+  "reservas.contact.count.none": { es: "Ningún contacto coincide", en: "No contact matches" },
+  "reservas.contact.count.one": { es: "1 contacto coincide", en: "1 contact matches" },
+  "reservas.contact.count.other": { es: "{count} contactos coinciden", en: "{count} contacts match" },
+  "reservas.contact.picked": { es: "Contacto elegido", en: "Contact picked" },
+  "reservas.contact.clear": { es: "Quitar el contacto {name}", en: "Remove the contact {name}" },
+  "reservas.contact.noPhone": {
+    es: "{name} no tiene teléfono guardado. Escríbelo y lo guardaremos en su contacto.",
+    en: "{name} has no phone saved. Write it and we'll save it on their contact.",
+  },
+  "reservas.contact.noPhone.optional": {
+    es: "{name} no tiene teléfono guardado. Si lo escribes, lo guardaremos en su contacto.",
+    en: "{name} has no phone saved. If you write it, we'll save it on their contact.",
+  },
+  "reservas.contact.phoneKept.booking": {
+    es: "Ese teléfono es de otro contacto: lo guardamos solo en la reserva.",
+    en: "That phone is another contact's: we kept it only on the booking.",
+  },
+  "reservas.contact.phoneKept.waitlist": {
+    es: "Ese teléfono es de otro contacto: lo guardamos solo en la lista de espera.",
+    en: "That phone is another contact's: we kept it only on the waitlist.",
+  },
+  "reservas.contact.missing": {
+    es: "No encontramos ese contacto. Búscalo o escribe sus datos.",
+    en: "We couldn't find that contact. Search for them or write their details.",
+  },
+  // The Inbox's contact panel: «Nueva reserva» with that contact (requisito 3). It lives
+  // here and not in the `inbox` lane, which the mobile app generates from.
+  "reservas.contact.book": { es: "Crear reserva", en: "Create booking" },
   "reservas.form.client.placeholder": { es: "Nombre y apellido", en: "First and last name" },
   "reservas.form.phone": { es: "Teléfono", en: "Phone" },
   "reservas.form.phone.placeholder": { es: "+56 9 1234 5678", en: "+56 9 1234 5678" },

@@ -28,8 +28,8 @@ from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import AgentConfig, Channel, Tenant, TenantConnector
 from nexus_api.db.models.agent import Agent, AgentConfigStatus, AgentStatus
-from nexus_api.db.models.channel import QA_PLAYGROUND_PROVIDER
 from nexus_api.db.models.conversation import Conversation, ConversationStatus
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
 
 log = structlog.get_logger(__name__)
 
@@ -75,7 +75,7 @@ async def _health(s: AsyncSession, tenant_id: uuid.UUID, since: datetime) -> Ten
         (
             await s.execute(
                 sa.select(Channel)
-                .where(Channel.provider != QA_PLAYGROUND_PROVIDER)
+                .where(Channel.provider.not_in(INTERNAL_PROVIDERS))
                 .order_by(Channel.created_at)
             )
         )
@@ -87,7 +87,7 @@ async def _health(s: AsyncSession, tenant_id: uuid.UUID, since: datetime) -> Ten
     # The main channel: the first that serves, else the first that is failing.
     primary = live[0] if live else (attention[0] if attention else None)
 
-    real = sa.select(Channel.id).where(Channel.provider != QA_PLAYGROUND_PROVIDER)
+    real = sa.select(Channel.id).where(Channel.provider.not_in(INTERNAL_PROVIDERS))
     open_count, recent, last = (
         await s.execute(
             sa.select(

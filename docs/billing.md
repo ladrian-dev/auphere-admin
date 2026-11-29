@@ -149,7 +149,15 @@ ficha. Sustituye a `partner_allocations` (que era un tope de gasto, no dinero).
 
 `GET /console/usage/summary`, `/daily`, `/detail` y `/export.csv` salen de una sola
 función (`services/wallet/usage_lines.spend`), así que la misma cifra se lee igual
-en Consumo, la lista de clientes, el Panel y la consola lite:
+en Consumo, la lista de clientes, el Panel y la consola lite.
+
+El selector de cliente de Consumo no depende de esa lectura: sale de
+`GET /console/usage/clients` (spec 086, UI-5), con `usage:read` (facturación
+incluida, que no tiene `clients:read`). Da `{ref, name}` de todos los clientes del
+partner, ordenados por nombre; sin nombre guardado, la referencia. Son los mismos
+clientes que el resumen (`partner_mappings`), así que no expone nada nuevo.
+
+Las partidas:
 
 | Partida | Quién la paga | De dónde sale |
 |---|---|---|

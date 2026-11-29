@@ -42,6 +42,15 @@ describe("EmptyState / ErrorState", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Nada");
     expect(screen.getByRole("button", { name: "Crear" })).toBeInTheDocument();
   });
+  it("the title can be a heading that takes focus, when the state replaces what was on screen", () => {
+    const ref = { current: null as HTMLHeadingElement | null };
+    render(<EmptyState title="Sin acceso" titleAs="h2" titleRef={ref} readonly />);
+    const heading = screen.getByRole("heading", { level: 2, name: "Sin acceso" });
+    expect(ref.current).toBe(heading);
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    ref.current?.focus();
+    expect(heading).toHaveFocus();
+  });
   it("error state calls onRetry", async () => {
     const onRetry = vi.fn();
     render(<ErrorState title="Falló" onRetry={onRetry} retryLabel="Reintentar" />);

@@ -37,11 +37,11 @@ from nexus_api.db.models import (
     Channel,
     ChannelStatus,
 )
-from nexus_api.services.channel_routing import config_agent_enabled
 
-#: El canal interno del probador (``api/console/channels.INTERNAL_PROVIDERS``): no
-#: es un número del cliente y no sale en ninguna tarjeta.
-_INTERNAL_PROVIDERS: frozenset[str] = frozenset({"qa_playground"})
+# El canal interno del probador no es un número del cliente y no sale en ninguna
+# tarjeta. La lista es la de la cuota (spec 086, 8.3).
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
+from nexus_api.services.channel_routing import config_agent_enabled
 
 
 class AgentError(Exception):
@@ -107,7 +107,7 @@ async def list_agents(session: AsyncSession, *, include_archived: bool = False) 
                     Channel.agent_id.in_(ids),
                     sa.and_(
                         Channel.agent_id.is_(None),
-                        Channel.provider.not_in(_INTERNAL_PROVIDERS),
+                        Channel.provider.not_in(INTERNAL_PROVIDERS),
                         Channel.status != ChannelStatus.DISCONNECTED,
                     ),
                 )

@@ -7,9 +7,14 @@ Por cada fila pendiente que ya toca de ``reservation_outbox`` (bajo candado,
 1. ¿Sigue siendo verdad? Una pregunta a quien ya confirmó, o el recordatorio de
    una reserva cancelada, no sale (``skipped`` / ``stale``, sin evento: no es un
    fallo de aviso).
-2. A quién: el contacto de la reserva o de la entrada de la lista. Sin teléfono,
-   ``skipped`` / ``no_phone``. Con la baja pedida (en cualquiera de los números
-   del negocio), ``opted_out``.
+2. A quién (spec 086): el teléfono sale de la regla única
+   (``contacts.reach.whatsapp_phone``): el de la cita; si no, el guardado del
+   contacto; si no, su identificador solo si es un teléfono de WhatsApp. Nunca el
+   id de Meta de Instagram o Messenger, ni un BSUID. Sin teléfono ni contacto,
+   ``skipped`` / ``no_phone``; con un contacto al que no hay por dónde escribir,
+   ``no_channel``. Con la baja pedida (en cualquiera de los números del negocio),
+   ``opted_out``. El contacto del aviso es el de ese teléfono, con la regla única
+   (``find_person``): si la cita lleva el teléfono de otro contacto, a ese otro.
 3. Desde qué número: el de la conversación del agente que reservó o, si no, la
    línea del agente (``channel_routing``, rol ``agent``: la persona responde SÍ
    o NO al agente). Sin número, ``no_channel``.
@@ -53,6 +58,7 @@ from nexus_api.services.channel_routing import (
     ChannelResolutionError,
     resolve_whatsapp_channel,
 )
+from nexus_api.services.contacts import find_person
 from nexus_api.services.reservations import automation
 from nexus_api.services.reservations.core import Ctx, load_ctx
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -112,7 +118,14 @@ class _Sender:
         if notice.stale:
             return self._skip(row, automation.SKIP_STALE, notice)
         if notice.phone is None:
-            return self._skip(row, automation.SKIP_NO_PHONE, notice)
+            # Spec 086 (4.2): un contacto sin un WhatsApp al que escribir no tiene
+            # canal; sin contacto ni teléfono, falta el teléfono.
+            reason = (
+                automation.SKIP_NO_CHANNEL
+                if notice.customer_id is not None
+                else automation.SKIP_NO_PHONE
+            )
+            return self._skip(row, reason, notice)
         if await self._opted_out(notice.phone):
             return self._skip(row, automation.SKIP_OPTED_OUT, notice)
         channel = await self._channel(notice)
@@ -212,13 +225,8 @@ class _Sender:
         return self._default_channel
 
     async def _find_customer(self, digits: str) -> Customer | None:
-        found: Customer | None = await self.session.scalar(
-            sa.select(Customer)
-            .where(Customer.identifier.in_((digits, f"+{digits}")))
-            .order_by(Customer.created_at)
-            .limit(1)
-        )
-        return found
+        """Spec 086 (R1, R5): quien tiene ese teléfono, con la regla única."""
+        return await find_person(self.session, phone=digits)
 
     async def _find_conversation(
         self, channel_id: uuid.UUID, customer_id: uuid.UUID

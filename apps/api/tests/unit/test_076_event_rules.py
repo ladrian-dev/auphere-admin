@@ -15,8 +15,10 @@ from decimal import Decimal
 
 import pytest
 
+from nexus_api.db.models import Customer
 from nexus_api.services.ad_conversions import (
     booking_event,
+    customer_phone,
     event_id,
     major_value,
     normalize_phone,
@@ -54,6 +56,29 @@ def test_normalize(raw: str, normalized: str) -> None:
 def test_no_phone_no_hash(raw: str | None) -> None:
     # Muy corto para ser un teléfono, o un BSUID: no hay con qué identificar.
     assert phone_hash(raw) is None
+
+
+def test_the_phone_meta_gave_goes_to_meta() -> None:
+    assert customer_phone(Customer(identifier="56911112222", preferences={})) == "56911112222"
+    assert (
+        customer_phone(Customer(identifier="ES.1", phone="56911112222", preferences={}))
+        == "56911112222"
+    )
+
+
+@pytest.mark.parametrize("by", ["person", "agent"])
+def test_a_typed_phone_never_goes_to_meta(by: str) -> None:
+    """/cso final de la spec 086: un teléfono escrito en la consola o dictado al
+    agente (``preferences.phone_by``) no está verificado y puede ser de otra
+    persona: no se manda a Meta, ni cifrado."""
+    typed = {"phone_by": by, "phone_at": "2026-11-29T10:00:00+00:00"}
+    ig = Customer(identifier="17841400000000001", phone="34600111222", preferences=typed)
+    assert customer_phone(ig) is None
+    bea = Customer(identifier="ES.100000000000000001", phone="34600111222", preferences=typed)
+    assert customer_phone(bea) is None
+    # El identificador de un contacto de WhatsApp sí lo dio Meta.
+    wa = Customer(identifier="56911112222", phone="34600111222", preferences=typed)
+    assert customer_phone(wa) == "56911112222"
 
 
 # ── qué evento (T028) ─────────────────────────────────────────────────────────

@@ -1,17 +1,17 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, UserPlus } from "lucide-react";
+import { Lock, Plus, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 
-import { Alert, AlertDescription, Button, Callout, ErrorState, PageHeader, StatusDot, cn } from "@nexus/ui";
+import { Alert, AlertDescription, Button, Callout, EmptyState, ErrorState, PageHeader, StatusDot, buttonVariants, cn } from "@nexus/ui";
 
-import { reservasScreenAction } from "@/app/(console)/reservas/actions";
+import { getContactAction, reservasScreenAction } from "@/app/(console)/reservas/actions";
 import { useLocale, useT } from "@/i18n/client";
 import type { Booking } from "@/lib/backend/reservas";
-import { keys, unwrap } from "@/lib/query";
+import { ActionError, keys, unwrap } from "@/lib/query";
 
 import { BookingDetailSheet } from "./booking-detail";
 import { CancelDialog } from "./cancel-dialog";
@@ -20,13 +20,14 @@ import { CapacityAgenda } from "./capacity/capacity-agenda";
 import { CapacityBookingDialog } from "./capacity/capacity-booking-dialog";
 import { HourPanel } from "./capacity/hour-panel";
 import { WalkinDialog } from "./capacity/walkin";
-import { ReservasProvider, useReservas, useWords, type Overlay, type ReservasCtx, type ReservasData } from "./context";
+import { ReservasProvider, useReservas, useWords, type NewPrefill, type Overlay, type ReservasCtx, type ReservasData } from "./context";
 import { formatMinutes, localClock } from "./model/dates";
-import { reservasHref, type ReservasUrl } from "./model/url-state";
-import { kindOf, stayKey } from "./model/vocab";
+import { reservasHref, type NewArrival, type ReservasUrl } from "./model/url-state";
+import { SESSION_EXPIRED, kindOf, stayKey } from "./model/vocab";
 import { isListed } from "./model/waitlist";
 import { ServicesBookingDialog } from "./services/booking-dialog";
 import { ServicesAgenda } from "./services/services-agenda";
+import { signInHref, useSomethingOpen } from "./session";
 import { CapacitySettings } from "./settings/capacity-settings";
 import { ServicesSettings } from "./settings/services-settings";
 import { WaitlistTab } from "./waitlist/waitlist-tab";
@@ -42,6 +43,8 @@ export type ReservasInitial = {
   hasInbox: boolean;
   /** `?booking={id}`: the booking to open on arrival (the Panel's link, T026). */
   booking?: string | null;
+  /** `?new=1&contact={id}`: «Nueva reserva» to open on arrival (the Inbox's «Crear reserva», spec 086). */
+  newBooking?: NewArrival | null;
   /**
    * The URL carried no `date`: the screen is the business's today, and a
    * re-read asks for today again instead of the first paint's day (spec 064,
@@ -81,7 +84,21 @@ function useLastGood(initial: ReservasInitial): { shown: ReservasInitial; kept: 
  * (a link, the back button), that read wins. `booking` stays the page's: a
  * re-read never opens a panel.
  */
-function useScreen(initial: ReservasInitial): { read: ReservasInitial; failed: boolean; again: () => void } {
+/**
+ * Spec 086 (UI-3): a re-read the action refused. `session`: the session expired
+ * (`code: "session_expired"`; a 401 without it is a read that failed).
+ * `access`: the client no longer has Reservas, or the person no longer has a
+ * usable membership (403). `deniedAt` changes with every refused re-read.
+ */
+type Denied = "session" | "access" | null;
+
+function useScreen(initial: ReservasInitial): {
+  read: ReservasInitial;
+  failed: boolean;
+  denied: Denied;
+  deniedAt: number;
+  again: () => void;
+} {
   const qc = useQueryClient();
   // Without a date on the URL the screen is «today», whatever day it was painted on.
   const follows = initial.followsToday === true;
@@ -102,10 +119,16 @@ function useScreen(initial: ReservasInitial): { read: ReservasInitial; failed: b
     if (newer) qc.setQueryData(key, initial);
   }, [newer, initial, qc, key]);
   const shown = newer ? initial : cached;
-  const read = React.useMemo(() => ({ ...shown, booking: initial.booking ?? null }), [shown, initial.booking]);
+  const read = React.useMemo(
+    () => ({ ...shown, booking: initial.booking ?? null, newBooking: initial.newBooking ?? null }),
+    [shown, initial.booking, initial.newBooking],
+  );
   const refetch = q.refetch;
   const again = React.useCallback(() => void refetch(), [refetch]);
-  return { read, failed: q.isError, again };
+  const error = q.error;
+  const denied: Denied =
+    error instanceof ActionError ? (error.code === SESSION_EXPIRED ? "session" : error.status === 403 ? "access" : null) : null;
+  return { read, failed: q.isError, denied, deniedAt: q.errorUpdatedAt, again };
 }
 
 /**
@@ -173,9 +196,44 @@ function useNow(iso: string): Date {
  */
 export function ReservasView({ initial }: { initial: ReservasInitial }) {
   const t = useT();
-  const { read, failed, again } = useScreen(initial);
+  const router = useRouter();
+  const { read, failed, denied, deniedAt, again } = useScreen(initial);
   const { shown, kept } = useLastGood(read);
   const overdue = useAutoRefresh(read.nowIso);
+  // Spec 086 (6.1): the session expired. With the agenda on screen, `Loaded`
+  // decides (something may be open); without it there is nothing to lose: to
+  // sign in, and back to this very address, query included.
+  const expired = denied === "session" ? deniedAt : null;
+  const bare = shown.data === null;
+  React.useEffect(() => {
+    if (expired !== null && bare) router.replace(signInHref());
+  }, [expired, bare, router]);
+  // Spec 086 (6.2, WCAG 2.4.3 and 4.1.3): when the notice replaces the agenda,
+  // focus goes to its title instead of falling to the body.
+  const noAccessTitle = React.useRef<HTMLHeadingElement>(null);
+  React.useEffect(() => {
+    if (denied === "access") noAccessTitle.current?.focus();
+  }, [denied]);
+  if (denied === "access") {
+    // Spec 086 (6.2): Reservas was taken away. What was on screen goes, and it says so.
+    return (
+      <>
+        <PageHeader title={t("reservas.title")} size="compact" />
+        <EmptyState
+          icon={Lock}
+          title={t("reservas.noAccess.title")}
+          titleAs="h2"
+          titleRef={noAccessTitle}
+          description={t("reservas.noAccess.body")}
+          action={
+            <Button variant="outline" nativeButton={false} render={<Link href="/" />}>
+              {t("shell.notFound.home")}
+            </Button>
+          }
+        />
+      </>
+    );
+  }
   if (shown.data === null) {
     return (
       <>
@@ -185,10 +243,22 @@ export function ReservasView({ initial }: { initial: ReservasInitial }) {
     );
   }
   // A re-read that failed outright keeps what is on screen, and says it may be old (R1.10).
-  return <Loaded initial={shown} data={shown.data} stale={kept || overdue || failed} />;
+  // Not on its way to sign in: there it is not old, it is about to leave.
+  return <Loaded initial={shown} data={shown.data} stale={kept || overdue || (failed && denied === null)} expired={expired} />;
 }
 
-function Loaded({ initial, data, stale }: { initial: ReservasInitial; data: ReservasData; stale: boolean }) {
+function Loaded({
+  initial,
+  data,
+  stale,
+  expired,
+}: {
+  initial: ReservasInitial;
+  data: ReservasData;
+  stale: boolean;
+  /** When the last re-read was refused because the session expired (`null`: it was not). */
+  expired: number | null;
+}) {
   const t = useT();
   const locale = useLocale();
   const router = useRouter();
@@ -200,9 +270,70 @@ function Loaded({ initial, data, stale }: { initial: ReservasInitial; data: Rese
   // A booking on the URL opens its panel on arrival; closing it takes it off the URL,
   // so a reload or the back button does not open it again.
   const linked = initial.booking ?? null;
-  const [overlay, setOverlay] = React.useState<Overlay | null>(() =>
-    linked ? { kind: "detail", id: linked, booking: data.bookings?.items.find((b) => b.id === linked) ?? null } : null,
+  // Spec 086 (requisito 3): «Crear reserva» from the Inbox, decided once, on arrival.
+  const [arrival] = React.useState(() =>
+    planArrival(initial, data, linked, reservasHref(initial.url, {}, { today: clock.date, mode: settings.mode })),
   );
+  const [overlay, setOverlay] = React.useState<Overlay | null>(() =>
+    linked
+      ? { kind: "detail", id: linked, booking: data.bookings?.items.find((b) => b.id === linked) ?? null }
+      : arrival?.open
+        ? { kind: "new", prefill: arrival.open }
+        : null,
+  );
+  // Spec 086 (6.1, UI review): reading the Inbox's contact found the session expired.
+  const [arrivalExpired, setArrivalExpired] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    if (!arrival) return;
+    // The link is read: off the address, so a reload or the back button does not open it again.
+    const clean = () => router.replace(arrival.clean, { scroll: false });
+    if (!arrival.fetch) {
+      clean();
+      return;
+    }
+    // «Nueva reserva» opened at once, with a placeholder for the contact. The
+    // answer lands in that very dialog; one closed or replaced meanwhile was the
+    // person's doing, and the late answer is dropped.
+    let live = true;
+    const land = (prefill: NewPrefill) =>
+      setOverlay((now) => (now?.kind === "new" && now.prefill === arrival.open ? { kind: "new", prefill } : now));
+    getContactAction({ id: arrival.fetch }).then(
+      (res) => {
+        if (!live) return;
+        if (!res.ok && res.code === SESSION_EXPIRED) {
+          // Not «that contact is gone»: the session expired. The address keeps
+          // the link, so signing in comes back to this contact; what is open
+          // says so, and closing it goes to sign in (the flow of 6.1).
+          setArrivalExpired(Date.now());
+          land({});
+          return;
+        }
+        clean();
+        land(res.ok ? { contact: res.data } : { contactMissing: true });
+      },
+      () => {
+        if (!live) return;
+        clean();
+        land({ contactMissing: true });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [arrival, router]);
+
+  // Spec 086 (6.1): the session expired. With nothing open, to sign in and back
+  // here. With a dialog, a sheet or a confirmation open (the overlay of the
+  // context or one a screen holds itself), leaving would lose what is typed:
+  // the screen stays, says so and offers the link; once it is all closed, it
+  // goes to sign in as before.
+  const lapsed = expired ?? arrivalExpired;
+  const open = useSomethingOpen(lapsed !== null);
+  const covered = lapsed !== null && (overlay !== null || open);
+  const signIn = covered ? signInHref() : null;
+  React.useEffect(() => {
+    if (lapsed !== null && !covered) router.replace(signInHref());
+  }, [lapsed, covered, router]);
 
   // Optimistic marks over what the server sent, tied to that read: a new read drops them.
   const base = data.bookings?.items;
@@ -241,12 +372,14 @@ function Loaded({ initial, data, stale }: { initial: ReservasInitial; data: Rese
           else delete marks[id];
           return { base, marks };
         }),
+      signIn,
     };
-  }, [data, settings, initial.url, initial.hasInbox, clock.date, clock.minutes, now, locale, t, base, bookings, pending, router, qc]);
+  }, [data, settings, initial.url, initial.hasInbox, clock.date, clock.minutes, now, locale, t, base, bookings, pending, router, qc, signIn]);
 
   return (
     <ReservasProvider value={ctx}>
       <Header />
+      {signIn ? <SessionExpired href={signIn} /> : null}
       {settings.hours_missing ? <HoursMissing /> : null}
       {/* Always mounted, so a screen reader hears it when it appears (WCAG 4.1.3). */}
       <p role="status" data-slot="reservas-stale-live" className="sr-only">
@@ -302,6 +435,30 @@ function Loaded({ initial, data, stale }: { initial: ReservasInitial; data: Rese
   );
 }
 
+/**
+ * What `?new=1&contact=` does on arrival (spec 086, requisito 3): `open`
+ * «Nueva reserva» now and, with `fetch`, put the contact in it once read (it
+ * opens with a placeholder meanwhile: `contactLoading`).
+ * Without the Inbox the contact is not asked for, and nothing says why (§V);
+ * an id that is not a contact (any more) opens it empty and says so. A booking
+ * on the address, or a Servicios without a team or a catalog («Nueva reserva»
+ * is off then), opens nothing. `clean` is the address without the link.
+ */
+function planArrival(
+  initial: ReservasInitial,
+  data: ReservasData,
+  linked: string | null,
+  clean: string,
+): { clean: string; open: NewPrefill | null; fetch: string | null } | null {
+  const wants = initial.newBooking;
+  if (!wants) return null;
+  const cannotBook = data.settings.mode === "services" && (!data.staff?.length || !data.services?.length);
+  if (linked || cannotBook) return { clean, open: null, fetch: null };
+  if (!initial.hasInbox) return { clean, open: {}, fetch: null };
+  if (wants.contact) return { clean, open: { contactLoading: true }, fetch: wants.contact };
+  return { clean, open: wants.missing ? { contactMissing: true } : {}, fetch: null };
+}
+
 function Header() {
   const { t, settings, mode, data, href, open } = useReservas();
   const words = useWords();
@@ -346,6 +503,25 @@ function Header() {
         </>
       }
     />
+  );
+}
+
+/** Spec 086 (6.1): the session expired while something was open. */
+function SessionExpired({ href }: { href: string }) {
+  const { t } = useReservas();
+  return (
+    <Callout
+      tone="warning"
+      title={t("reservas.session.title")}
+      action={
+        // A link, read as a link (it goes to another page), with the look of a button.
+        <Link href={href} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          {t("reservas.session.signIn")}
+        </Link>
+      }
+    >
+      {t("reservas.session.body")}
+    </Callout>
   );
 }
 

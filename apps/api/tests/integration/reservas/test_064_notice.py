@@ -50,7 +50,14 @@ async def _world(
     )
     settings = await db_session.get(ReservationSettings, w["tenant_id"])
     settings.agent_min_notice_minutes = notice
-    ana = Customer(tenant_id=w["tenant_id"], identifier="56911110000", name="Ana", preferences={})
+    # Spec 086 (4.4): con teléfono al que escribir, o el agente lo pide antes de reservar.
+    ana = Customer(
+        tenant_id=w["tenant_id"],
+        identifier="56911110000",
+        phone="56911110000",
+        name="Ana",
+        preferences={},
+    )
     db_session.add(ana)
     await db_session.commit()
     return {**shop, "ana": ana.id, "registry": _registry()}

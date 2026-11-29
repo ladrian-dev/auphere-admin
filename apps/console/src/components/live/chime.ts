@@ -62,9 +62,18 @@ export function armChime(): () => void {
   };
 }
 
+/**
+ * The browser lets this tab sound now (spec 086, UI-4). A tab the person never
+ * touched must not take a message's sound from the others (`tab-sync.ts`): it
+ * would keep it and stay silent.
+ */
+export function canChime(): boolean {
+  return audio !== null && audio.state === "running";
+}
+
 /** Two tones (880 Hz then 1320 Hz, 90 ms each). `false` when the browser does not let it sound yet. */
 export function playChime(): boolean {
-  if (!audio || audio.state !== "running") return false;
+  if (!audio || !canChime()) return false;
   try {
     const at = audio.currentTime;
     [880, 1320].forEach((hz, i) => {

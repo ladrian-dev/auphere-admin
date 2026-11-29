@@ -243,6 +243,103 @@ el cron acaba de liberar (y cuyo sitio ya ofreció). Los crons cogen filas con
   gratis o un importe (`price_kind`). Un servicio cambiado aquí es un cambio de la
   ficha: los agentes lo usan desde el siguiente mensaje.
 
+### El contacto de cada cita y a quién se avisa (spec 086)
+
+La regla para encontrar a una persona y la del teléfono al que escribirle son las
+de [canales §10](canales.md#10-quién-es-cada-persona-y-a-qué-teléfono-se-le-escribe-spec-086).
+
+- **Sin elegir contacto**, la cita y la entrada de la lista de espera van al
+  contacto que da `find_person` con el teléfono escrito (`contact_customer`):
+  también uno de WhatsApp con BSUID (el teléfono en `phone`) y uno con `521`
+  cuando se escribió `52`. Un contacto nuevo guarda el teléfono como identificador
+  y como `phone`. Sin teléfono, la cita queda sin contacto.
+- **Los avisos** (pedir confirmación, recordar, ofrecer un hueco): el teléfono es
+  el de `whatsapp_phone`, y el aviso va al contacto de ese teléfono: si la cita
+  lleva el teléfono de otro contacto, a ese otro. Salen siempre por la línea de
+  WhatsApp, nunca por Instagram ni Messenger.
+- **Sin por dónde escribir:** sin teléfono ni contacto, `skipped` / `no_phone`; con
+  un contacto sin WhatsApp al que escribir (Instagram o Messenger sin teléfono),
+  `skipped` / `no_channel`. En los dos, `notify_failed` en el historial, que la
+  ficha de la cita enseña.
+- **El agente** pone en la cita el teléfono de `whatsapp_phone` (`+cifras`), o
+  ninguno. Antes tomaba las cifras del identificador: en Instagram o Messenger, el
+  id de Meta; con solo BSUID, las cifras del BSUID. Esas citas viejas no avisan a
+  ese número: se usa el teléfono guardado del contacto o, sin él, `no_channel`.
+  La ficha de la cita lo dice así: «No se avisó: el contacto no tiene un teléfono al
+  que escribir» (`reservas.event.notifyFailed.noChannel`).
+
+### Elegir el contacto en la consola (spec 086, requisito 2)
+
+El campo de cliente de «Nueva reserva» (los dos modos), de «Apuntar en la lista de
+espera» y de «Llegada sin reserva» es un combobox (`components/reservas/contact-field.tsx`).
+
+- **Busca** desde 2 letras (3 cifras si es un teléfono), tras 250 ms sin teclear, con
+  `searchContactsAction` → `GET /console/lite/contacts?q=`. Cada sugerencia lleva sus
+  canales, su @usuario y su teléfono. Hay esqueleto al cargar, «Ningún contacto
+  coincide» (se sigue escribiendo como un cliente nuevo), error con «Reintentar» y
+  «Hay más» con 8. Un 422 de la API cuenta como «ninguno». Una sesión caducada
+  (`session_expired`) no ofrece «Reintentar», sino el enlace para iniciar sesión y
+  volver; un 403 lo dice sin reintento («escribe el nombre a mano»).
+- **La lista** cuelga del propio campo (`top-full`), nunca más alta que 18rem o el 40 %
+  del viewport dinámico (`dvh`, lo menor), y se desplaza por dentro. En «Llegada sin
+  reserva» va en el flujo del diálogo (`inline`), que crece y se desplaza, porque bajo
+  el campo queda poco y un diálogo con scroll la cortaría. La opción señalada lleva,
+  además del fondo, un anillo interior del color del foco (3:1 sobre el acento y sobre
+  el popover, medido en `contrast.test.ts`).
+- **Elegir** fija el contacto (`customer_id`), que se ve como una ficha con su botón
+  para quitarlo, y rellena el nombre y el teléfono (con su `+`), **salvo un teléfono
+  ya escrito**, que se queda. Se anuncia («Contacto elegido: …») en la región de
+  estado del campo. Escribir otra vez en el nombre lo suelta, y con él el teléfono que
+  trajo, nunca uno escrito.
+- **Sin teléfono.** Si el contacto no tiene, el campo de teléfono lo pide. Es obligatorio
+  en la cita y en la lista de espera, también cuando una llegada que no cabe se apunta
+  en ella (la API pide `phone_required` igual). Es opcional en la llegada sin reserva,
+  que gana ese campo junto al nombre.
+- **Las respuestas.** Con `phone_kept_on_booking` la consola avisa de que ese teléfono es
+  de otro contacto. `contact_not_found` suelta el contacto y deja lo escrito, y
+  `phone_required` pide el teléfono.
+- **Sin el módulo de Bandeja** el campo es el de siempre, nombre y teléfono, y no dice
+  nada. Las acciones rechazan un `customer_id` sin Bandeja antes de llamar a la API.
+
+**En la API** (contrato §3 de la spec 086). `NewBookingIn.contact`, `WaitlistIn` y
+`WalkinIn` aceptan un `customer_id` opcional; `WalkinIn`, también un `phone`. La
+comprobación va en el servicio, que es el mismo para la consola y la app:
+
+- **Quién puede.** Mandar un `customer_id` pide también el módulo de Bandeja, donde se
+  ven los contactos: sin él, el 403 de un módulo que no se tiene (`_may_pick`, en la
+  ruta).
+- **De quién es.** `chosen_contact` (`core.py`) lo busca en el cliente, con candado de
+  clave hasta el final de la transacción. Uno que no existe, uno de otro cliente y uno
+  borrado entre tanto responden lo mismo, `404 {"code": "contact_not_found"}`, sin crear
+  nada (garantías 1 y 8). Vale para todos: `create_booking` y `waitlist.join` ya no
+  toman un `customer_id` sin mirar, tampoco el del agente.
+- **El teléfono** (`contact_reach` y `keep_typed_phone`). Solo cuando lo pide una
+  persona (`NewBooking.phone_by` / `NewEntry.phone_by = "person"`, que pone la ruta).
+  - Un contacto sin teléfono al que escribir (`whatsapp_phone` es `None`) y sin uno
+    escrito: `422 {"code": "phone_required"}` en la cita y en la lista de espera; en la
+    llegada sin cita, no. Tampoco a uno de WhatsApp con solo BSUID
+    (`sendable_by_bsuid`): un teléfono escrito va solo a su cita, nunca al contacto
+    (`phone_kept_on_booking` falso), y sin él la cita no tiene a dónde avisar.
+  - Sin teléfono escrito, la cita lleva el del contacto (`+cifras`), para poder
+    avisarle; y sin nombre escrito, el del contacto.
+  - Si el contacto no tenía teléfono, el escrito se le guarda (`attach_phone`, con
+    `preferences.phone_by = "person"` y `phone_at`) y, con él, los mensajes de WhatsApp
+    de ese número caen en ese contacto (R4, el riesgo que aceptó Luis). Se guarda
+    justo antes de la cita, cuando ya nada la puede rechazar.
+  - Si ese teléfono ya es de otro contacto, queda solo en la cita y la respuesta trae
+    `phone_kept_on_booking: true` (en `BookingOut` y `WaitlistEntryOut`; falso en las
+    demás). Si el contacto ya tenía teléfono, el escrito va en la cita y el contacto
+    no cambia.
+- **El agente**: `reservas.create` pasa `phone_by = "agent"` y sigue las mismas
+  reglas, salvo que a un contacto que ya tiene teléfono al que escribir se le ignora
+  el escrito y la cita lleva el suyo (el agente no desvía avisos; ver
+  [agentes](agentes.md)). `reservas.join_waitlist` pasa el contacto sin `phone_by`:
+  solo se comprueba que exista.
+
+El freno de la cita (spec 080) la encuentra: `load_customer_backing` mira las citas
+del contacto de la conversación, y la cita ya está en él
+(`tests/integration/reservas/test_086_pick_the_contact.py`).
+
 ### Las reglas de la ficha (spec 056, requisito 5)
 
 Ajustes de Reservas y la ficha del partner aceptan y rechazan **los mismos**
@@ -384,6 +481,25 @@ falla del todo, se conserva la última lectura entera de ese periodo y la pantal
 dice «Puede que esto no esté al día», igual que si pasan más de 150 s sin una
 lectura nueva.
 
+**Cuando la relectura no es un fallo sino un no** (spec 086, UI-3). Sin sesión,
+`reservasScreenAction` responde `401` con `code: session_expired` (decide el código,
+no el estado: un 401 sin él es una relectura que falló), y la pantalla lleva a
+`/login?from=` con la dirección entera de Reservas, query incluida, para volver allí
+al entrar. **Con algo abierto** (un diálogo, una ficha, una confirmación, lo tenga el
+estado de la pantalla o el propio diálogo) no se va: saldría perdiendo lo escrito.
+Enseña «Tu sesión caducó» con «Iniciar sesión» (la misma dirección) y, en cuanto no
+queda nada abierto, lleva a iniciar sesión como antes. El de la página queda detrás
+de un diálogo modal, así que los diálogos de reservar, mover, cancelar, bloquear y
+apuntar en la lista lo dicen también dentro, con el enlace (`FailureNote`, con
+`signIn` del contexto); la ficha de la cita y los de Ajustes, todavía no. Sin el módulo `reservas`, o sin una
+membresía que sirva, responde `403`, y la pantalla cambia los datos por «Ya no tienes
+acceso a Reservas», sin el aviso de datos viejos, y lleva el foco a ese título.
+
+Las demás acciones de Reservas responden igual. Una escritura con `session_expired`
+dice «Tu sesión caducó. Vuelve a iniciar sesión.», con el enlace para hacerlo y volver
+(en el aviso del diálogo, o como acción del toast en lo que avisa con toast), y el
+diálogo sigue abierto con lo escrito; un `403` sigue diciendo que no se puede.
+
 ## API (`/console/lite/reservas/*`)
 
 Contrato: [`contracts/lite-api.md`](../specs/043-reservas/contracts/lite-api.md).
@@ -395,8 +511,11 @@ reserva o de los ajustes; 412 `stale`). Cada `Booking` trae `allowed`: las
 acciones válidas ahora, que las pantallas pintan sin recalcular reglas.
 
 También tocan Reservas: `/me` (`reservas: {mode, capacity_kind}` y el módulo en
-`nav`), el detalle de la Bandeja (`contact.next_booking`) y los avisos del
-teléfono (tres tipos `reservas.*`, solo con el módulo).
+`nav`), el detalle de la Bandeja (`contact.next_booking` y, desde la spec 086,
+`contact.customer_id` y `contact.can_book`, verdadero con Reservas), la búsqueda de
+contactos (`/console/lite/contacts`, del módulo de Bandeja; ver
+[consola-lite.md](consola-lite.md)) y los avisos del teléfono (tres tipos
+`reservas.*`, solo con el módulo).
 
 ## El agente (`reservas.*`)
 
@@ -480,7 +599,7 @@ Contrato: [`worker-y-avisos.md`](../specs/043-reservas/contracts/worker-y-avisos
 |---|---|---|
 | `reservations-cron` | 60 s | Pide confirmación y recuerda a su hora, libera en Aforo lo no confirmado 1 h antes (solo si la pregunta salió), cierra como `done`, caduca la lista, abre ofertas de Aforo (solo con el módulo encendido) |
 | `reservation-offers-cron` | 15 s | Vence plazos y escribe al siguiente candidato |
-| `reservation-outbox-cron` | 10 s | Envía `reservation_outbox`: texto dentro de la ventana de 24 h, plantilla aprobada fuera; sin plantilla, teléfono, canal o con la baja pedida, `skipped` y evento `notify_failed`; lo que ya no aplica (ya confirmó, ya se canceló), `stale` sin evento. Escribe el `Message` pendiente: lo entrega y lo mide el despachador de salida, como cualquier saliente |
+| `reservation-outbox-cron` | 10 s | Envía `reservation_outbox`: texto dentro de la ventana de 24 h, plantilla aprobada fuera; sin plantilla, teléfono, canal (también un contacto sin WhatsApp al que escribir, spec 086) o con la baja pedida, `skipped` y evento `notify_failed`; lo que ya no aplica (ya confirmó, ya se canceló), `stale` sin evento. Escribe el `Message` pendiente: lo entrega y lo mide el despachador de salida, como cualquier saliente |
 | `reservation-calendar-cron` | 120 s | P3: termina las autorizaciones en curso, quita los eventos que sobran, escribe los que faltan y lee el ocupado, cada parte y cada profesional con su propio fallo. Sin conexión sana deja de bloquear (ver [Google Calendar](#google-calendar-p3)). Sin `composio_api_key` no hace nada (el cliente simulado del proveedor borraría el ocupado real) |
 | `reservation-templates-cron` | 15 min | Pide a la WABA de cada cliente activo con Reservas y número de Meta las plantillas del módulo que le faltan (requisito 15). No llama a Meta si el espejo `whatsapp_template_status` ya tiene las seis |
 

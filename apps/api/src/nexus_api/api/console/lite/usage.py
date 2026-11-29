@@ -40,6 +40,7 @@ from nexus_api.db.models import (
     TenantStatus,
 )
 from nexus_api.metering.wallet import AgentFilter, allocations_for, credit_burn, read_wallet
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
 from nexus_api.services.console_home import REVIEW_WINDOW, tenant_snapshots
 from nexus_api.services.console_home_blocks import ClientRow, SpendBlock, days_until, spend_block
 from nexus_api.services.console_reporting import month_bounds, partner_mappings
@@ -275,7 +276,7 @@ async def _usage_by_agent(
                 .where(
                     Conversation.tenant_id == principal.tenant_id,
                     Conversation.created_at >= since,
-                    Channel.provider != "qa_playground",
+                    Channel.provider.not_in(INTERNAL_PROVIDERS),
                 )
                 .group_by(who)
             )

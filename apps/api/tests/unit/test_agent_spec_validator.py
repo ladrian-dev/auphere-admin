@@ -128,6 +128,17 @@ def test_the_quedate_sign_up_of_the_person_of_the_turn_can_be_switched_on() -> N
     assert ("/tools/1", "end_customer_argument") in codes
 
 
+def test_the_phone_of_the_person_of_the_turn_does_not_hide_the_booking() -> None:
+    """Spec 086 (4.4): ``reservas.create.phone`` es el teléfono de la persona del
+    turno, que el agente le pide; se escribe, no busca a nadie. La excepción es solo
+    de esa herramienta: ``phone`` en cualquier otra sigue siendo elegir a alguien."""
+    from nexus_api.services.agent_spec.validator import end_customer_picks
+
+    assert end_customer_picks("reservas.create", {"phone", "service_id", "conversation_id"}) == []
+    assert end_customer_picks("reservas.reschedule", {"phone"}) == ["phone"]
+    assert end_customer_picks("reservas.create", {"customer_id", "phone"}) == ["customer_id"]
+
+
 def test_every_server_side_exception_is_reasoned_in_test_51() -> None:
     """Las dos listas no pueden divergir: cada excepción del validador tiene su razón
     en el inventario de ``tests/isolation/test_51``."""

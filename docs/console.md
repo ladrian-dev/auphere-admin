@@ -477,8 +477,11 @@ dos páginas digan lo mismo:
   en él, y su día es el de su primer mensaje **en la zona del cliente**, no en UTC.
 - **«Pasada a una persona» sale del historial**, no del estado de hoy: hubo en ese
   ciclo un escalado, un takeover (Bandeja, panel de operador o una persona que
-  escribe, también desde la app en coexistencia) o un freno de reservas. Una
-  conversación tomada y devuelta al agente cuenta como pasada.
+  escribe, también desde la app en coexistencia) o un freno de reservas que la pasó
+  a una persona (auditoría con `outcome = handed_off`). Un freno que solo reintentó
+  la respuesta o usó la de reserva (`retried`, `grader_fallback`) no cuenta: nadie
+  del equipo intervino (spec 086, BE-3). Una conversación tomada y devuelta al
+  agente cuenta como pasada.
 - **La lista** da el resultado con esa misma regla y, como motivo, el código de su
   último escalado o, si no lo hubo, `taken_by_person` («la tomó una persona»).
 
@@ -812,11 +815,19 @@ pantalla del partner que antes se llamaba Consumo se llama **Métricas**: misma 
 cliente, para ver patrones y decidir con números. La consola del cliente (lite) y la
 membresía siguen diciendo «Consumo», porque allí solo hay consumo. La pestaña
 «Informe» de la ficha del cliente ya no existe: `/clients/{ref}/report` lleva a
-`/usage?client={ref}`.
+`/usage?client={ref}`. Es un manejador de ruta (`report/route.ts`, spec 086, UI-6), no
+una página: una página pasaba por el layout de la ficha, que exige `clients:read`, y
+mandaba a facturación al Panel. Mira lo que pide Métricas: sin sesión, a
+`/login?from=` con la vuelta a esa dirección; sin membresía, a `/no-access`; sin
+`usage:read`, a `/`.
 
 **Un solo filtro**, encima de todo: el cliente y 7, 30 o 90 días
 (`SpendFilters`, `?client=&days=`). Manda en todas las secciones. El gasto por día
-ya no lleva el suyo.
+ya no lleva el suyo. Spec 086 (UI-5): los clientes del selector salen de
+`GET /console/usage/clients` (`usage:read`, facturación incluida), no del resumen de
+dinero, así que el selector funciona aunque ese resumen falle; si falla la lista, salen
+del resumen, como antes. El cliente de `?client=` siempre está entre las opciones, con
+su referencia si la lista no lo trae.
 
 **Quién ve qué:**
 - La pantalla, con `usage:read`, como antes.
@@ -844,7 +855,7 @@ los N justo antes, para comparar.
   persona y con persona. Dicen cuándo hace falta una persona.
 - **Incidencias por motivo**: cuántas, su parte del total, su diferencia y cuántas
   se resolvieron. Ordenadas de más a menos.
-- **Con Reservas**: la agenda por quién (agente, persona, contacto) y las liberadas
+- **Con Reservas** (el módulo encendido, no basta su configuración): la agenda por quién (agente, persona, contacto) y las liberadas
   sin confirmar, los recordatorios (enviados, fallidos, omitidos) y el freno. El freno
   también sale si actuó sin Reservas.
 - **«Cómo se cuenta»**, plegado: todas las definiciones juntas. Si el cliente no cierra
@@ -861,8 +872,9 @@ mismo constructor que Rendimiento del agente (`period_cycles`):
   de su primer mensaje en la zona del cliente. No cuentan el Playground ni lo
   importado del historial. Van en serie por día, en `by_hour` (24 filas) y en
   `by_weekday` (7, ISO: 1 es lunes).
-- **Resueltas sin persona**: sin escalado, takeover ni freno en el ciclo, aunque el
-  agente corrigiera el freno.
+- **Resueltas sin persona**: sin escalado, takeover ni un freno que la pasara a una
+  persona en el ciclo. Un freno que el agente corrigió (reintento o respuesta de
+  reserva) no la hace «con persona» (spec 086, BE-3).
 - **Primera respuesta**: del primer mensaje del contacto al primer envío del agente
   que el proveedor aceptó (hora de creación más `latency_ms`), con los 3 s de
   agrupación dentro. Los ciclos sin envío del agente no entran: se cuentan aparte.
@@ -870,8 +882,10 @@ mismo constructor que Rendimiento del agente (`period_cycles`):
   motivo como código (`cause`), nunca el texto del agente. Un freno que la pasó
   cuenta una vez, como `booking_unbacked`. La API sigue dando la lista de recientes;
   la pantalla no la usa.
-- **Agenda**: una cancelación de «cliente» sin su «contestó que no» es del agente, y
-  la importación no cuenta.
+- **Agenda**: solo si el cliente tiene el módulo de Reservas
+  (`ClientAccess.reservas_on`), como el cierre por inactividad mira el de la Bandeja;
+  su configuración de reservas guardada no basta (spec 086, BE-4). Una cancelación
+  de «cliente» sin su «contestó que no» es del agente, y la importación no cuenta.
 - **Gasto**: la misma cifra que la fila del cliente en el resumen de dinero. Si no
   se puede leer, llega `spend: null` y el coste por conversación sale con «—».
 - El periodo va de 1 a 92 días y no acaba después de hoy. Si no, contesta 422 con
@@ -905,7 +919,8 @@ compactan y la agenda y los recordatorios van uno debajo del otro.
   `tests/integration/improvement/test_suggestions.py` (Rendimiento) y
   `tests/isolation/test_client_report_scope.py`.
 - Consola: `components/metrics/__tests__/*`,
-  `clients/[ref]/report/__tests__/page.test.ts` (la redirección) y
+  `clients/[ref]/report/__tests__/route.test.ts` (la redirección),
+  `usage/__tests__/usage-v2.test.tsx` (el selector) y
   `client-header-report.test.tsx` (sin la pestaña).
 
 ## Reglas que no se negocian

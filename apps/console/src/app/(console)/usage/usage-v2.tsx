@@ -46,6 +46,11 @@ type Search = { days?: string; client?: string; line?: string };
  * y un cliente elegido, la sección «Conversaciones» va antes del dinero (11.2,
  * D17 y D18). Al imprimir sale solo esa sección: el dinero del partner no (D21).
  *
+ * Spec 086 (UI-5, 7.3 y 7.4): los clientes del selector salen de
+ * `GET /console/usage/clients`, no del resumen de dinero, así que el selector
+ * funciona aunque el dinero falle; y el cliente de la dirección siempre está
+ * entre ellos (lo pone `SpendFilters`).
+ *
  * Las tarjetas de «quién paga qué» ya no están (4.4): cada cifra lo dice, y el
  * tope de construcción vive en la línea del Panel y en su aviso. Todas las
  * cifras salen del libro (46.7): si una lectura falla, su bloque lo dice y no
@@ -59,8 +64,13 @@ export async function PartnerUsageV2({ principal, searchParams }: { principal: P
   const canWrite = can(principal.role, "usage:write");
   const api = moneyApi(callFor(principal));
   const access = conversationsAccess(principal.role, client);
-  const [summary, daily, detail, migration, bags, attention, conversations] = await Promise.all([
+  const [summary, listed, daily, detail, migration, bags, attention, conversations] = await Promise.all([
     api.usageSummary().catch(() => null),
+    // Spec 086 (UI-5): the selector's clients, apart from the money, so it works when the money fails.
+    backendFor(principal)
+      .usageClients()
+      .then((r) => r.items)
+      .catch(() => null),
     api.usageDaily({ days, client: client || undefined }).catch(() => null),
     api.usageDetail({ days, client: client || undefined }).catch(() => null),
     api.getMigration().catch(() => null),
@@ -76,8 +86,9 @@ export async function PartnerUsageV2({ principal, searchParams }: { principal: P
   const low = new Set(notices.filter((row) => row.code === "low_balance" && row.external_client_ref).map((row) => row.external_client_ref as string));
   const pending = migrationPending(migration);
   const clients = summary?.clients ?? [];
-  const names = Object.fromEntries(clients.map((c) => [c.ref, c.name ?? c.ref]));
-  const options = clients.map((c) => ({ ref: c.ref, name: c.name ?? c.ref }));
+  // Without the list (an older API, a blip), the summary's clients, as before.
+  const options = listed ?? clients.map((c) => ({ ref: c.ref, name: c.name ?? c.ref }));
+  const names = Object.fromEntries(options.map((c) => [c.ref, c.name]));
   const currency = summary?.currency ?? daily?.currency ?? "USD";
   const meta = summary?.lines.find((l) => l.line === "meta") ?? null;
   const companion = summary?.lines.find((l) => l.line === "companion") ?? null;

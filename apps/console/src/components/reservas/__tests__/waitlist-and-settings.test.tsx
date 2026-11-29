@@ -119,12 +119,12 @@ describe("Lista de espera", () => {
     // Spec 056 (11.1): like «Nueva reserva», nothing leaves without a name and a
     // service, and the field says so when one leaves it.
     expect(save).toBeDisabled();
-    await userEvent.click(within(dialog).getByRole("textbox", { name: /Cliente/ }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: /Cliente/ }));
     await userEvent.tab();
     expect(within(dialog).getByText("Escribe el nombre del cliente.")).toBeInTheDocument();
     expect(a.addWaitlistAction).not.toHaveBeenCalled();
 
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Cliente/ }), "Inés Rubio");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Cliente/ }), "Inés Rubio");
     // Spec 064 (3.7): the phone is required, as when booking — without it no offer can reach her.
     const phone = within(dialog).getByRole("textbox", { name: /Teléfono/ });
     expect(phone).toBeRequired();
@@ -161,7 +161,7 @@ describe("Lista de espera", () => {
     renderView(servicesData(), { url: { tab: "waitlist" } });
     await userEvent.click(screen.getByRole("button", { name: "Apuntar a alguien" }));
     const dialog = await screen.findByRole("dialog", { name: "Apuntar en la lista de espera" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Cliente/ }), "Tomás Vera");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Cliente/ }), "Tomás Vera");
     await userEvent.type(within(dialog).getByRole("textbox", { name: /Teléfono/ }), "+56 9 1111 0000");
     await userEvent.click(within(dialog).getByRole("button", { name: "Barba · 30 min" }));
     expect(within(dialog).queryByRole("group", { name: "Con" })).toBeNull();
@@ -178,7 +178,7 @@ describe("Lista de espera", () => {
     renderView(servicesData(), { url: { tab: "waitlist" } });
     await userEvent.click(screen.getByRole("button", { name: "Apuntar a alguien" }));
     const dialog = await screen.findByRole("dialog", { name: "Apuntar en la lista de espera" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Cliente/ }), "Inés Rubio");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Cliente/ }), "Inés Rubio");
     await userEvent.type(within(dialog).getByRole("textbox", { name: /Teléfono/ }), "abc");
     await userEvent.click(within(dialog).getByRole("button", { name: "Corte y barba · 45 min" }));
     expect(within(dialog).getByText("Escribe el teléfono con el prefijo del país, como +56 9 1234 5678.")).toBeInTheDocument();
@@ -199,7 +199,7 @@ describe("Lista de espera", () => {
     renderView(servicesData(), { url: { tab: "waitlist" } });
     await userEvent.click(screen.getByRole("button", { name: "Apuntar a alguien" }));
     const dialog = await screen.findByRole("dialog", { name: "Apuntar en la lista de espera" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Cliente/ }), "Tomás Vera");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Cliente/ }), "Tomás Vera");
     await userEvent.click(within(dialog).getByRole("button", { name: "Barba · 30 min" }));
     // Leaving the name says nothing about the phone yet.
     expect(within(dialog).queryByText("Escribe el teléfono de quien se apunta.")).toBeNull();
@@ -219,11 +219,11 @@ describe("Lista de espera", () => {
     renderView(servicesData(), { url: { tab: "waitlist" } });
     await userEvent.click(screen.getByRole("button", { name: "Apuntar a alguien" }));
     const dialog = await screen.findByRole("dialog", { name: "Apuntar en la lista de espera" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Cliente/ }), "Inés");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Cliente/ }), "Inés");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     const ask = await screen.findByRole("dialog", { name: "¿Descartar lo que escribiste?" });
     await userEvent.click(within(ask).getByRole("button", { name: "Seguir editando" }));
-    expect(within(dialog).getByRole("textbox", { name: /Cliente/ })).toHaveValue("Inés");
+    expect(within(dialog).getByRole("combobox", { name: /Cliente/ })).toHaveValue("Inés");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     await userEvent.click(await screen.findByRole("button", { name: "Descartar" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Apuntar en la lista de espera" })).toBeNull());

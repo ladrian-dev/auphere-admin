@@ -23,8 +23,8 @@ from nexus_api.core.security import require_admin_token
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Channel, Partner, Tenant, TenantConnector
-from nexus_api.db.models.channel import QA_PLAYGROUND_PROVIDER
 from nexus_api.services.channel_catalog import channel_catalog
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
 
 log = structlog.get_logger(__name__)
 
@@ -115,7 +115,7 @@ async def list_all_channels(session: AsyncSession = Depends(get_db_session)) -> 
                     (
                         await s.execute(
                             sa.select(Channel)
-                            .where(Channel.provider != QA_PLAYGROUND_PROVIDER)
+                            .where(Channel.provider.not_in(INTERNAL_PROVIDERS))
                             .order_by(Channel.created_at)
                         )
                     )

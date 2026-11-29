@@ -34,7 +34,16 @@ async def _world(db_session: Any, console_world: dict[str, Any], **kw: Any) -> d
     shop = await make_reservas(
         db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"], **kw
     )
-    ana = Customer(tenant_id=w["tenant_id"], identifier="56911110000", name="Ana", preferences={})
+    # Spec 086 (R3): el teléfono de la cita sale de la regla única. Desde la spec
+    # 050, un contacto de WhatsApp con teléfono lo tiene en ``phone``; el
+    # identificador solo vale si es de WhatsApp, y Ana no tiene conversaciones aquí.
+    ana = Customer(
+        tenant_id=w["tenant_id"],
+        identifier="56911110000",
+        phone="56911110000",
+        name="Ana",
+        preferences={},
+    )
     db_session.add(ana)
     await db_session.commit()
     return {**shop, "ana": ana.id, "registry": _registry()}

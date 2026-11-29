@@ -55,6 +55,9 @@ export const a = {
   refreshStaffCalendarAction: vi.fn(),
   staffCalendarsAction: vi.fn(),
   staffCalendarAction: vi.fn(),
+  // Spec 086 (T039, T041): the client's contacts, for the client field and «Crear reserva».
+  searchContactsAction: vi.fn(),
+  getContactAction: vi.fn(),
   // Spec 043, requisito 15: `templates-actions.ts`, mocked with this same object
   // (`vi.mock("@/app/(console)/reservas/templates-actions", …)`).
   reservasTemplatesAction: vi.fn(),
@@ -74,9 +77,19 @@ export function resetMocks() {
   for (const fn of Object.values(router)) fn.mockReset();
   toasts.success.mockReset();
   toasts.error.mockReset();
+  toasts.message.mockReset();
   // Spec 082: a re-read is asked for and, unless the test says what it brings, never
   // arrives — the screen keeps what it shows, as a slow network would.
   a.reservasScreenAction.mockImplementation(() => new Promise(() => undefined));
+  // The booking and walk-in dialogs ask for their slots a moment after they open. A test that
+  // does not say what they bring keeps them loading; reset to `undefined`, the late timer threw
+  // in a test that had already passed (CI, PR 82).
+  a.serviceSlotsAction.mockImplementation(() => new Promise(() => undefined));
+  a.capacitySlotsAction.mockImplementation(() => new Promise(() => undefined));
+  // Spec 086: the client field searches the contacts as soon as two letters are typed; by
+  // default nobody matches, so a test that types a name sees the field of a new name.
+  a.searchContactsAction.mockResolvedValue({ ok: true, data: { items: [] } });
+  a.getContactAction.mockResolvedValue({ ok: false, status: 404, message: "", code: null });
   a.cancelPreviewAction.mockResolvedValue({ ok: true, data: { can_offer: false, candidates: 0, why_not: "waitlist_off" } });
   a.reservasTemplatesAction.mockResolvedValue({
     ok: true,
@@ -119,6 +132,8 @@ export function renderView(
     hasInbox?: boolean;
     locale?: "es" | "en";
     booking?: string | null;
+    /** Spec 086 (3.2): `?new=1&contact=`, «Crear reserva» from the Inbox. */
+    newBooking?: ReservasInitial["newBooking"];
     live?: boolean;
     client?: QueryClient;
     /** The URL carried no `date`: re-reads ask for the business's today. */
@@ -145,6 +160,7 @@ export function renderView(
           errors: o.errors ?? [],
           hasInbox: o.hasInbox ?? true,
           booking: o.booking ?? null,
+          newBooking: o.newBooking ?? null,
           followsToday: o.followsToday ?? false,
         }}
       />
