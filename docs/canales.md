@@ -430,3 +430,60 @@ igual:
   y sus diferencias se ven en el admin (`GET /admin/reconciliations`).
 - Los consumidores de coexistencia mandan lo que falla a su buzón de descarte con
   el error.
+
+## 10. Quién es cada persona y a qué teléfono se le escribe (spec 086)
+
+**Una sola regla para encontrar a una persona** (`services/contacts/identity.py`,
+`find_person`). Cada paso que no encuentra pasa al siguiente:
+
+1. por su BSUID;
+2. por su teléfono: sus formas contra `customers.phone`, el identificador y
+   `+identificador`;
+3. por su identificador.
+
+Con varias coincidencias gana la más antigua (`created_at`, luego `id`). Nunca
+reescribe el identificador ni une dos contactos (spec 050, D2; garantía 8). La
+usan Reservas (cita y lista de espera, `contact_customer`), el outbox de avisos y
+el worker al recibir.
+
+- **Al recibir** (`nexus_worker/persistence/messages.py`, `upsert_customer`): la
+  búsqueda es `find_person` con el BSUID, el teléfono que da Meta y el
+  identificador. Así, un contacto creado desde la agenda con `52…` recibe el
+  WhatsApp de `521…`, y un contacto de Instagram o Messenger con el teléfono
+  guardado recibe los WhatsApp de ese número, en una conversación aparte de la de
+  Instagram (la memoria va por canal). Solo se compara como teléfono el que da
+  Meta: el identificador solo puede ser un id de Meta. Lo demás no cambia: pone el
+  BSUID, el teléfono y el @usuario que falten, sigue las reglas del nombre y, si
+  el BSUID y el teléfono (en cualquiera de sus formas) son de contactos distintos,
+  gana el del BSUID, no le pone el teléfono y avisa `customer.identity_conflict`.
+  Prueba: `tests/isolation/test_086_inbound_identity.py`, por el despachador.
+
+- **Formas de un teléfono** (`phone_key`, `phone_forms`): solo las cifras, al
+  menos 7, sin `+`, espacios, guiones ni paréntesis. **Solo México** tiene
+  equivalencia: `52` + 10 cifras es el mismo móvil que `521` + esas 10 (WhatsApp
+  escribe `521`; la persona, `52`). Ningún otro país: una equivalencia de más
+  junta a dos personas. Se guardan las cifras tal cual llegan; la equivalencia
+  actúa solo al comparar.
+- **Guardar un teléfono** (`attach_phone`): solo en un contacto sin teléfono ni
+  BSUID (al de BSUID el envío le escribe por él; con un `phone` escrito, todas sus
+  respuestas irían a ese número), y solo si ningún otro contacto del cliente lo
+  tiene en alguna de sus formas. Deja `preferences.phone_by` (`person` o `agent`) y
+  `phone_at`. Desde entonces, los WhatsApp de ese número caen en ese contacto
+  (riesgo aceptado, spec 086), pero ese teléfono no prueba nada más: el alta de
+  Quédate y las conversiones de Meta solo usan el que dio Meta (`verified_phone`,
+  `verified_whatsapp_phone`; `tests/isolation/test_086_quedate_unverified_phone.py`).
+
+**A qué teléfono se escribe** (`services/contacts/reach.py`, `whatsapp_phone`):
+el de la cita; si no, `customers.phone`; si no, el identificador, solo si tiene
+forma de teléfono y el contacto tiene alguna conversación de WhatsApp y ninguna en
+Instagram, Messenger, TikTok o Telegram. El id de Meta y el BSUID nunca son un
+teléfono, tampoco cuando una cita del agente de antes de la spec 086 los guardó
+como teléfono de la cita. Lo usan los avisos de Reservas y `reservas.create` y
+`reservas.join_waitlist` del agente. El alta de Quédate usa la misma regla sin un
+`customers.phone` escrito (`verified_whatsapp_phone`).
+
+**El envío** (`streams/outbound.py`), en WhatsApp: con `phone`, al teléfono; con
+solo BSUID, por el BSUID (spec 050); con un identificador sin punto, solo si
+`whatsapp_phone` lo da por teléfono. Si no (el id de Meta de un contacto de
+Instagram o Messenger), el mensaje queda `failed` con `no_whatsapp_phone`, sin
+reintento.
