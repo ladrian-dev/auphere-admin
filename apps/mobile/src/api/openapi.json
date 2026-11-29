@@ -644,6 +644,11 @@
             "title": "Party Size",
             "type": "integer"
           },
+          "phone_kept_on_booking": {
+            "default": false,
+            "title": "Phone Kept On Booking",
+            "type": "boolean"
+          },
           "price": {
             "anyOf": [
               {
@@ -890,6 +895,11 @@
           "party_size": {
             "title": "Party Size",
             "type": "integer"
+          },
+          "phone_kept_on_booking": {
+            "default": false,
+            "title": "Phone Kept On Booking",
+            "type": "boolean"
           },
           "price": {
             "anyOf": [
@@ -1355,6 +1365,11 @@
             "title": "Party Size",
             "type": "integer"
           },
+          "phone_kept_on_booking": {
+            "default": false,
+            "title": "Phone Kept On Booking",
+            "type": "boolean"
+          },
           "price": {
             "anyOf": [
               {
@@ -1701,9 +1716,19 @@
       },
       "ContactDetailOut": {
         "properties": {
+          "can_book": {
+            "default": false,
+            "title": "Can Book",
+            "type": "boolean"
+          },
           "conversations": {
             "title": "Conversations",
             "type": "integer"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
           },
           "first_message_at": {
             "anyOf": [
@@ -1739,13 +1764,25 @@
                 "type": "null"
               }
             ]
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
           }
         },
         "required": [
           "name",
           "handle",
           "first_message_at",
-          "conversations"
+          "conversations",
+          "customer_id"
         ],
         "title": "ContactDetailOut",
         "type": "object"
@@ -1753,6 +1790,18 @@
       "ContactIn": {
         "additionalProperties": false,
         "properties": {
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -1776,6 +1825,92 @@
           "name"
         ],
         "title": "ContactIn",
+        "type": "object"
+      },
+      "ContactListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContactSummaryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ContactListOut",
+        "type": "object"
+      },
+      "ContactSummaryOut": {
+        "description": "Un contacto del cliente (contrato §1). ``phone`` es el de WhatsApp al que se\nle escribe, o ``null``: entonces una cita para él pide uno (spec 086, 2.4).",
+        "properties": {
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "has_avatar": {
+            "title": "Has Avatar",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "phone",
+          "username",
+          "channels",
+          "last_activity_at",
+          "has_avatar"
+        ],
+        "title": "ContactSummaryOut",
         "type": "object"
       },
       "ConversationDetailOut": {
@@ -7012,6 +7147,11 @@
             "title": "Party Size",
             "type": "integer"
           },
+          "phone_kept_on_booking": {
+            "default": false,
+            "title": "Phone Kept On Booking",
+            "type": "boolean"
+          },
           "service": {
             "anyOf": [
               {
@@ -7063,6 +7203,18 @@
       "WaitlistIn": {
         "additionalProperties": false,
         "properties": {
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
           "date": {
             "anyOf": [
               {
@@ -7202,6 +7354,18 @@
       "WalkinIn": {
         "additionalProperties": false,
         "properties": {
+          "customer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Id"
+          },
           "name": {
             "anyOf": [
               {
@@ -7219,6 +7383,18 @@
             "minimum": 1.0,
             "title": "Party Size",
             "type": "integer"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
           }
         },
         "required": [
@@ -10541,6 +10717,214 @@
           }
         },
         "summary": "Resume Channel",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      }
+    },
+    "/console/lite/contacts": {
+      "get": {
+        "operationId": "list_contacts_console_lite_contacts_get",
+        "parameters": [
+          {
+            "description": "Name, @username or phone; without it, the most recent contacts",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "minLength": 2,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Name, @username or phone; without it, the most recent contacts",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 8,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Contacts",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      }
+    },
+    "/console/lite/contacts/{contact_id}": {
+      "get": {
+        "operationId": "read_contact_console_lite_contacts__contact_id__get",
+        "parameters": [
+          {
+            "description": "Contact id (of the session's client)",
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "description": "Contact id (of the session's client)",
+              "format": "uuid",
+              "title": "Contact Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Contact",
         "tags": [
           "console",
           "console-lite"

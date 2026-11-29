@@ -143,7 +143,7 @@ Todo lo largo es un **trabajo** (`jobs`, `services/jobs.py`) que corre el worker
   - El catálogo del constructor marca esas herramientas con
     `[escribe los datos de la persona del turno]` (`agent_draft.OWN_DATA_MARK`). El
     prompt le dice que las use con lo que la persona escribe, y su teléfono lo pone
-    el sistema.
+    el sistema, salvo cuando una reserva contesta `phone_required` (spec 086).
   - El catálogo no enseña las que el constructor no puede poner, porque dejan elegir
     a un cliente final fuera del inventario (`validator.end_customer_picks`). Son
     `quedate.create_host` y las de operador. Antes se enseñaban, el saneado las
@@ -154,6 +154,24 @@ Todo lo largo es un **trabajo** (`jobs`, `services/jobs.py`) que corre el worker
     la que pone una condición al alta («sin el correo confirmado»).
 
   En staging, «Anfitriones Quédate» salió con esa regla y no daba de alta a nadie.
+
+  **El teléfono que pide el agente** (spec 086, 4.4). `reservas.create.phone` está
+  en el inventario: es el teléfono de la propia persona del turno.
+  - Si su contacto no tiene uno al que escribir (`contacts.whatsapp_phone`:
+    Instagram o Messenger), la herramienta no reserva y contesta
+    `refused: phone_required`. El agente se lo pide y vuelve a llamar con `phone`.
+    A un contacto de WhatsApp con solo BSUID no se le pide (se le escribe por su
+    BSUID); un `phone` que dé va solo a la cita y el contacto no cambia.
+  - El número se guarda en ese contacto (`attach_phone`, `phone_by: agent`) solo si
+    ningún otro lo tiene. Si es de otro, va solo a la cita, y la respuesta es
+    idéntica: el agente nunca dice de quién es un número
+    (`tests/isolation/test_086_agent_phone_scope.py`).
+  - Un contacto que ya tiene teléfono al que escribir lo conserva, y la cita también:
+    un `phone` distinto se ignora (los avisos no se desvían a un número dictado) y la
+    respuesta es la misma que sin él (/cso final de la 086).
+  - Sin `phone` y sin teléfono en el contacto, vale el de su última cita (nunca las cifras de su identificador): así no se le vuelve a pedir, y dar un número y reservar sin él responde igual sea libre o de otro.
+  - El canal de la cita sale de la conversación del turno, pero la cita solo admite
+    `whatsapp`, `phone` e `in_person`: Instagram y Messenger quedan en `whatsapp`.
 - **La agenda solo con Reservas encendido** (D67): `validator.load_context` da las
   `reservas.*` por conectadas solo si el cliente tiene el módulo Reservas
   (`ClientAccess.reservas_on` y su modo elegido). Apagado, cuentan como sin
@@ -395,7 +413,21 @@ herramientas, las pruebas ni las reglas del validador. Decisiones en
   dice `World.final_state`; lo fija `wk/tests/unit/test_checkable_state_contract.py`. Otra
   clave se quita al guardar (`suites._test_row`) y, si ya está guardada, no cuenta. Por la
   API, `422 unknown_state_key`. Lo demás se escribe en `criteria`, y el juez lo compara
-  con la ficha (66.9): recibe los datos del negocio en `<ficha>`, los mismos que el agente.
+  con la ficha (66.9): recibe los datos del negocio en `<ficha>`, los mismos que el agente,
+  y en `<agente>` lo que sabía el agente en esa conversación (bug
+  `el-juez-solo-mira-la-ficha`): el prompt de la versión probada sin «Datos vigentes del
+  negocio» (sus instrucciones y sus preguntas propias) y el conocimiento de cada mensaje
+  del cliente simulado (`judge.agent_reference`). Un dato de cualquiera de los dos es
+  correcto; si contradice la ficha, manda la ficha. Los dos bloques son dato (`inert`).
+  El prompt solo llega si la versión es del agente que se prueba: la RLS la deja dentro
+  del negocio, no dentro del agente, así que `_version_prompt` filtra además por
+  `agent_id` (spec 086, CSO-1; garantía 7, `tests/isolation/test_086_judge_sees_only_its_agent.py`).
+  Y una pasada cuyo `agent_config_id` no es del agente probado (o no se ve desde ese
+  negocio) **no corre**, porque contestaría el otro agente: `run_suite` la deja `failed`
+  con `stopped = version_of_another_agent` y el trabajo falla con ese código, sin llamar
+  a ningún modelo ni al juez; `run_turn(agent_id=…)` lo rechaza también, como segundo
+  cerrojo. Hoy nadie la crea así (`create_run` toma `target_version(agent_id)`): es
+  defensa en profundidad.
 - **Con qué modelo responde** (spec 065): la elección del agente (`agents.respond_model_profile_id`,
   con `respond_model_set_by` `partner` u `operator`), si no el ajuste de su versión
   (`policies.llm.respond_model`), si no el modelo por defecto de Auphere de ese entorno
@@ -488,7 +520,14 @@ herramientas, las pruebas ni las reglas del validador. Decisiones en
   dice que no reserva, que el equipo confirma la cita, que la agenda no está activa o
   que pasa la cita a una persona (`compiler.agenda_forbidding_texts`, con el puntero
   de cada texto, también los disparadores de escalado y la alternativa de las
-  habilidades). Es el caso inverso de «promete sin herramienta»;
+  habilidades). Es el caso inverso de «promete sin herramienta». Lo que el equipo
+  **no** hace («El equipo no confirma las citas») no cuenta: es una negación del
+  equipo, no una orden al agente;
+- `contradicts_business` compara precios por su importe («30 USD», «$30» y «30,00 USD»
+  son el mismo; la moneda no se compara) y horas solo cuando un rango parece una hora
+  en una frase del horario (no «de 2 a 4 personas» ni «24 a 48 horas de antelación»),
+  contra el horario del negocio, el «Horario propio» de cada sede y las fechas
+  especiales (bug `la-revision-ve-lo-que-no-hay`);
 - `bookable_without_duration` sigue bloqueando: es un servicio mal dado de alta.
 
 El aviso de IA lo decide una persona en la pantalla del agente, en su bloque
@@ -658,6 +697,18 @@ repite herramientas (`tool_once`).
    reserva y no salió, lo de antes no la cubre: la respuesta puede estar dando
    por hecha la nueva, y el clasificador recibe la pregunta estrecha (solo cuenta
    una cita hecha, confirmada o cambiada ahora).
+
+   **Spec 080:** también respalda una reserva viva **del cliente de la
+   conversación** con un evento `created`, `moved` o `waitlist_accepted` (el
+   adelanto al aceptar una oferta de la lista de espera, que mueve la reserva sin
+   `moved`) desde que empezó el ciclo (`coalesce(context_from, attended_at)`). La hace quien sea: el agente, una
+   persona desde la agenda o el cliente (`booking_brake.load_customer_backing`).
+   Es el caso de Jemma del 23-nov: una persona reservó desde la agenda, sin
+   conversación en la reserva, devolvió la conversación, y el «gracias» siguiente
+   se frenaba. El `customer_id` sale de la fila de la conversación, nunca del
+   turno (garantía 8, `tests/isolation/test_080_booking_brake_customer_cycle.py`).
+   La reserva de otro cliente, una cancelada o una de antes del ciclo sin moverse
+   no respaldan.
 4. **Una llamada `classify`**, solo con acierto y sin respaldo: «¿afirma o da a
    entender que hay una cita hecha, confirmada, cambiada o en pie? YES/NO». El
    borrador va como mensaje `user`, como dato (§III). Si la llamada falla, vuelve
@@ -705,9 +756,36 @@ de respaldo), `test_pipeline_booking_brake.py` (el reintento y el traspaso, en u
 agente legado y en uno estructurado), `apps/api/tests/integration/test_booking_brake_turn.py`
 (el turno de verdad: motivo, auditoría, cobro y pausa con Bandeja),
 `apps/api/tests/isolation/test_056_booking_brake_same_conversation.py` (garantía
-8: solo cuenta la conversación del turno) y la de punta a punta contra staging,
-`apps/api/tests/release/test_booking_brake_staging.py` (`manual_only`, no corre en
-CI).
+8: solo cuenta la conversación del turno), `test_080_booking_brake_customer_cycle.py`
+(garantía 8: del cliente, solo lo suyo y solo en el ciclo) y la de punta a punta
+contra staging, `apps/api/tests/release/test_booking_brake_staging.py`
+(`manual_only`, no corre en CI).
+
+### Herramientas por intención (spec 080, requisito 2)
+
+La etiqueta del clasificador elige qué herramientas recibe el turno
+(`pipeline._INTENT_CATEGORIES`). Desde la 080, **saludo o agradecimiento
+(`fallback`) y paso a persona (`escalate`) llevan también las nueve `reservas.*`**
+que tenga el agente: catálogo, disponibilidad, citas del cliente, reservar, mover,
+cancelar, confirmar, lista de espera y ofertas.
+
+Antes, un «gracias» justo después de que una persona reservara, o un «no me gusta
+cómo me atiende X» a mitad de reserva, dejaban al agente sin poder comprobar ni
+seguir, y solo podía pasar a una persona (Jemma, 2026-11-23). Ahora es la regla del
+negocio, leída por el modelo, la que decide si se pasa a una persona.
+
+Lo que no cambia:
+
+- La lista blanca del agente sigue siendo el techo (garantía 2).
+- Los conectores siguen fuera de `escalate`.
+- `info` sigue sin `find_slots`.
+
+**Coste:** no hay llamadas nuevas. Esos turnos llevan más definiciones de
+herramientas: en Jemma, unos 2.400 tokens de entrada más, casi todos en caché. Se
+cobran en la bolsa del cliente como cualquier turno.
+
+**Pruebas:** `apps/worker/tests/unit/test_intent_tool_filter.py`, con el barrido de
+`VALID_INTENTS` contra la lista blanca.
 
 ## 10. Una corrección para todos los agentes (spec 056, requisito 9)
 

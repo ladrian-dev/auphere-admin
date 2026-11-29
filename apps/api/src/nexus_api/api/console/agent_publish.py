@@ -29,6 +29,7 @@ from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.models import Agent, AgentConfig, AgentConfigStatus, Channel
 from nexus_api.services import jobs as jobs_service
 from nexus_api.services import publishing
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
 from nexus_api.services.testing import billing
 from nexus_api.services.testing.billing import saves_without_testing
 
@@ -145,7 +146,7 @@ async def publish_preview(scope: ClientScope = Depends(agent_in_path("agents:rea
         .where(
             Channel.tenant_id == scope.tenant.id,
             Channel.agent_id == scope.agent_id,
-            Channel.provider != "qa_playground",
+            Channel.provider.not_in(INTERNAL_PROVIDERS),
         )
     )
     has_channels = bool(channels)

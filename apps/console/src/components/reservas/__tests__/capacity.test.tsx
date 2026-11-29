@@ -121,7 +121,7 @@ describe("Aforo · map", () => {
     renderView(data({ occupancy: null }), { errors: ["occupancy"] });
     expect(screen.getByText(/Parte de la información no se pudo cargar/)).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole("button", { name: "Reintentar" })[0]!);
-    expect(router.refresh).toHaveBeenCalled();
+    expect(a.reservasScreenAction).toHaveBeenCalled();
   });
 });
 
@@ -206,6 +206,32 @@ describe("Aforo · walk-in", () => {
     expect(toasts.success).toHaveBeenCalledWith("Llegada registrada.");
   });
 
+  it("a session that expired is said with «Iniciar sesión», which comes back here; the dialog stays (spec 086, UI-3)", async () => {
+    window.history.replaceState(null, "", "/reservas?tab=agenda&date=2026-10-22");
+    try {
+      a.capacitySlotsAction.mockResolvedValue(slots({ fits: true, left: 24, first_fit: "16:30" }));
+      a.walkinAction.mockResolvedValue({ ok: false, status: 401, message: "unauthenticated", code: "session_expired" });
+      renderView(data());
+      await userEvent.click(screen.getByRole("button", { name: "Llegada sin reserva" }));
+      const dialog = await screen.findByRole("dialog", { name: "Llega alguien sin reserva" });
+      await within(dialog).findByText("Cabe. Después quedarán 22 libres hasta las 18:00.");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Registrar llegada" }));
+      await waitFor(() =>
+        expect(toasts.error).toHaveBeenCalledWith(
+          "Tu sesión caducó. Vuelve a iniciar sesión.",
+          expect.objectContaining({ action: expect.objectContaining({ label: "Iniciar sesión" }) }),
+        ),
+      );
+      const opts = toasts.error.mock.calls[0]![1] as { action: { onClick: () => void } };
+      opts.action.onClick();
+      expect(router.push).toHaveBeenCalledWith(`/login?from=${encodeURIComponent("/reservas?tab=agenda&date=2026-10-22")}`);
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog", { name: "Llega alguien sin reserva" })).toBe(dialog);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("full: offers the waitlist for the first slot that fits", async () => {
     a.capacitySlotsAction.mockResolvedValue(slots({ fits: false, left: 1, first_fit: "17:00" }));
     a.addWaitlistAction.mockResolvedValue({ ok: true, data: waitlistEntry() });
@@ -213,7 +239,7 @@ describe("Aforo · walk-in", () => {
     await userEvent.click(screen.getByRole("button", { name: "Llegada sin reserva" }));
     const dialog = await screen.findByRole("dialog", { name: "Llega alguien sin reserva" });
     expect(await within(dialog).findByText("No cabe ahora. Primer hueco para 2 comensales: 17:00.")).toBeInTheDocument();
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Nombre/ }), "Luis");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Nombre/ }), "Luis");
     await userEvent.click(within(dialog).getByRole("button", { name: "Apuntar en lista de espera" }));
     await waitFor(() =>
       expect(a.addWaitlistAction).toHaveBeenCalledWith(
@@ -242,7 +268,7 @@ describe("Aforo · new booking and blocks", () => {
     renderView(data());
     await userEvent.click(screen.getByRole("button", { name: "Nueva reserva" }));
     const dialog = await screen.findByRole("dialog", { name: "Nueva reserva" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Nombre/ }), "Cumpleaños Soto");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Nombre/ }), "Cumpleaños Soto");
     // Spec 064 (3.1): a booking made by hand carries a phone, in Aforo too.
     const phone = within(dialog).getByRole("textbox", { name: /Teléfono/ });
     expect(phone).toBeRequired();
@@ -352,7 +378,9 @@ describe("Aforo · nothing written is lost", () => {
     renderView(data());
     await userEvent.click(screen.getByRole("button", { name: "Nueva reserva" }));
     const dialog = await screen.findByRole("dialog", { name: "Nueva reserva" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Nombre/ }), "Soto");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Nombre/ }), "Soto");
+    // Spec 086: the first Escape closes the list of contacts the name opened (the dialog stays).
+    await userEvent.keyboard("{Escape}");
     await discard("Nueva reserva");
   });
 
@@ -365,7 +393,9 @@ describe("Aforo · nothing written is lost", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Llega alguien sin reserva" })).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Llegada sin reserva" }));
     const dialog = await screen.findByRole("dialog", { name: "Llega alguien sin reserva" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Nombre/ }), "Ana");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Nombre/ }), "Ana");
+    // Spec 086: the first Escape closes the list of contacts the name opened (the dialog stays).
+    await userEvent.keyboard("{Escape}");
     await discard("Llega alguien sin reserva");
   });
 

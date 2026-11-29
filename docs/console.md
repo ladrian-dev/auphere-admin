@@ -317,7 +317,21 @@ Con la enmienda del 2026-10-29 (T209; requisitos 57.5, 60.4 y 60.5):
   presentarse, lo que ya entraba en el prompt de todos sus agentes; «Editar» las
   escribe las cuatro (`PUT …/policies`, que las sustituye).
 - **Preguntas frecuentes** (`faqs-section.tsx`): las confirmadas, con «Editar» y
-  «Quitar», y «Añadir pregunta»; debajo, «Por confirmar».
+  «Quitar», y «Añadir pregunta»; debajo, «Por confirmar». Spec 084: quien puede
+  escribir ve **dos** por confirmar (las guardadas como sugeridas y luego las
+  propuestas, las más antiguas primero), con el total en el título («Por confirmar ·
+  6»); al decidir una, ocupa su sitio la siguiente. «Sugerir otra» enseña la
+  siguiente que espera sin llamar a nada; sin ninguna esperando, pide una al
+  constructor (`suggestFaqAction`, `POST …/business/builder` con `{only: "faq"}`) y
+  espera el trabajo (como mucho 3 minutos; una consulta que falla no la deja pensando):
+  esqueleto del tamaño de una tarjeta, la lista con `aria-busy` y
+  el botón ocupado con `aria-disabled` (no `disabled`, para que el foco se quede en
+  él). La nueva se enseña aunque ya hubiera dos a la vista y se anuncia en una región
+  `role="status"` siempre montada. Si no sale ninguna distinta, lo dice; si falla,
+  `role="alert"` con «Reintentar»; sin partida, el texto de «Construcción y pruebas»
+  (`money.build.blocked`), sin reintentar. Sin ninguna por confirmar, el botón dice
+  «Sugerir una pregunta». Sin la ficha o sin permiso, no hay botón; quien solo lee ve
+  todas.
 - **Lo sugerido** (`suggestion-card.tsx`, `proposals-model.ts`): cada propuesta
   pendiente de `GET /business` (`/policies/{clave}`, `/faqs/-`) va en su sección,
   marcada «Sugerido · confirma», con de dónde sale («Propuesto a partir de la
@@ -376,7 +390,7 @@ con su barra, archivar sin confirmar y con «Deshacer»), el Panel del cliente (
 columnas, la barra del saldo contra lo asignado, los agentes que más consumen),
 el Panel del partner (cifras de 28 px y la semana frente a la anterior), la pestaña
 «Configurar y probar» del agente (cinco filas, la tarjeta de pruebas y el chat de
-prueba a la derecha, «Más ajustes» plegado con lo demás), Consumo, Auditoría, Guía
+prueba a la derecha, «Más ajustes» plegado con lo demás), Métricas (antes Consumo), Auditoría, Guía
 del partner, Teammate, Equipo, Facturación, API y Notificaciones.
 
 **El constructor no se ve.** Trabaja por dentro (lee, propone y prepara el primer
@@ -453,6 +467,27 @@ la prueba nueva). Las sugerencias de la semana se retiraron el 2026-11-10 (spec
 quedaron abiertas en staging aún se ven y se deciden igual. «Aceptar» dice en qué
 revisión queda el borrador y la pantalla lo vuelve a leer; publicar sigue pasando por «Guardar». «Descartar» pide
 el motivo (3–300). Sin `agents:write` no hay botones; cada parte falla sola.
+
+**Cómo cuenta Rendimiento** (spec 083, requisito 9; `services/improvement/performance.py`).
+Con la misma regla que las [conversaciones de Métricas](#métricas-las-conversaciones-de-un-cliente), para que las
+dos páginas digan lo mismo:
+- **Una conversación es un ciclo**: de que se crea, o la reabre el contacto o un
+  aviso, a que se resuelve a mano o por inactividad. Si una persona la reabre a mano,
+  deshace la resolución y sigue el mismo ciclo. Solo cuenta si el contacto escribió
+  en él, y su día es el de su primer mensaje **en la zona del cliente**, no en UTC.
+- **«Pasada a una persona» sale del historial**, no del estado de hoy: hubo en ese
+  ciclo un escalado, un takeover (Bandeja, panel de operador o una persona que
+  escribe, también desde la app en coexistencia) o un freno de reservas que la pasó
+  a una persona (auditoría con `outcome = handed_off`). Un freno que solo reintentó
+  la respuesta o usó la de reserva (`retried`, `grader_fallback`) no cuenta: nadie
+  del equipo intervino (spec 086, BE-3). Una conversación tomada y devuelta al
+  agente cuenta como pasada.
+- **La lista** da el resultado con esa misma regla y, como motivo, el código de su
+  último escalado o, si no lo hubo, `taken_by_person` («la tomó una persona»).
+
+Antes de la 083 contaba filas de `conversations` por su estado actual y agrupaba en
+UTC: una conversación devuelta al agente salía «resuelta sin persona» y un mensaje
+de las 23:30 de Caracas caía en el día siguiente.
 
 **Recepción** (spec 047, historia 33; `components/builder/reception-section.tsx`):
 la sección `reception` del AgentSpec en la pantalla del agente —marcarlo,
@@ -592,8 +627,10 @@ consola no inventa ni promete lo que no tenemos.
   entera y sin línea de papel. La consola no decide nada con él.
 - **La revisión y la puerta.** `promises_without_tool` llega como bloqueante con
   `fix {kind: "edit", pointer}`: «Arreglar en el borrador» lleva al texto que
-  promete, en la revisión, en la tarjeta de pruebas y en la hoja de «Por qué no se
-  guardó» (si el bloqueante trae `pointer`). `no_applicable_tests` en `gate.hard`
+  promete, en la revisión y en la hoja de «Por qué no se guardó» (si el bloqueante
+  trae `pointer`). La tarjeta de pruebas no las repite una a una: ya salen encima, en
+  «No tenemos herramienta para», y ahí van en una sola línea con «Ver cuáles»
+  (`#agente-faltan`; bug `la-revision-ve-lo-que-no-hay`). `no_applicable_tests` en `gate.hard`
   se dice con las palabras de la consola («Este agente no tiene ninguna prueba que
   le aplique. Añade una antes de guardar.») y «Añadir una prueba» cierra la hoja,
   abre «Más ajustes» y la lista de pruebas con su formulario abierto y el foco en
@@ -769,6 +806,122 @@ Sin bloque no hay sección ni entrada en el índice.
 
 **Pruebas:** `tests/integration/test_076_ad_measurement_endpoint.py` y
 `components/builder/__tests__/ad-measurement-section.test.tsx`.
+
+## Métricas: las conversaciones de un cliente
+
+Spec [083](../specs/083-informe-del-piloto/spec.md), enmendada el 2026-11-27. La
+pantalla del partner que antes se llamaba Consumo se llama **Métricas**: misma ruta,
+`/usage`, y el mismo dinero de siempre. Ahora, además, enseña las conversaciones de un
+cliente, para ver patrones y decidir con números. La consola del cliente (lite) y la
+membresía siguen diciendo «Consumo», porque allí solo hay consumo. La pestaña
+«Informe» de la ficha del cliente ya no existe: `/clients/{ref}/report` lleva a
+`/usage?client={ref}`. Es un manejador de ruta (`report/route.ts`, spec 086, UI-6), no
+una página: una página pasaba por el layout de la ficha, que exige `clients:read`, y
+mandaba a facturación al Panel. Mira lo que pide Métricas: sin sesión, a
+`/login?from=` con la vuelta a esa dirección; sin membresía, a `/no-access`; sin
+`usage:read`, a `/`.
+
+**Un solo filtro**, encima de todo: el cliente y 7, 30 o 90 días
+(`SpendFilters`, `?client=&days=`). Manda en todas las secciones. El gasto por día
+ya no lleva el suyo. Spec 086 (UI-5): los clientes del selector salen de
+`GET /console/usage/clients` (`usage:read`, facturación incluida), no del resumen de
+dinero, así que el selector funciona aunque ese resumen falle; si falla la lista, salen
+del resumen, como antes. El cliente de `?client=` siempre está entre las opciones, con
+su referencia si la lista no lo trae.
+
+**Quién ve qué:**
+- La pantalla, con `usage:read`, como antes.
+- La sección «Conversaciones», además con `conversations:read`: owner, admin,
+  builder y analyst. Billing solo ve el dinero; para él la sección no existe.
+- Sin cliente elegido, o con uno que no es del partner, la sección pide que se elija
+  uno y no enseña cifras.
+
+**La sección** (`components/metrics/conversations-section.tsx` y
+`metrics-model.ts`; se monta en `app/(console)/usage/usage-v2.tsx`). Hace dos
+lecturas del mismo endpoint: los últimos N días hasta hoy en la zona del cliente, y
+los N justo antes, para comparar.
+- **Arriba, seis cifras con su diferencia** frente al periodo anterior:
+  - conversaciones y sus «con persona»;
+  - resueltas sin persona frente al 70 %;
+  - respondidas en 60 s o menos frente al 95 %, y las que no tuvieron respuesta;
+  - la mediana de la primera respuesta y el percentil 90;
+  - las incidencias y las abiertas;
+  - el coste por conversación.
+
+  La diferencia va en % para los recuentos, en puntos para los porcentajes y en
+  segundos para los tiempos. Lleva su signo, sin rojo ni verde: si es buena o mala lo
+  dice el objetivo, con palabras. Sin conversaciones antes, no se compara.
+- **Por día, por hora del día y por día de la semana**, cada barra partida en sin
+  persona y con persona. Dicen cuándo hace falta una persona.
+- **Incidencias por motivo**: cuántas, su parte del total, su diferencia y cuántas
+  se resolvieron. Ordenadas de más a menos.
+- **Con Reservas** (el módulo encendido, no basta su configuración): la agenda por quién (agente, persona, contacto) y las liberadas
+  sin confirmar, los recordatorios (enviados, fallidos, omitidos) y el freno. El freno
+  también sale si actuó sin Reservas.
+- **«Cómo se cuenta»**, plegado: todas las definiciones juntas. Si el cliente no cierra
+  conversaciones por inactividad, también lo dice ahí.
+
+La enmienda quitó la lista de incidencias recientes, que son horas sueltas y no
+deciden nada, y las definiciones en párrafo bajo cada bloque.
+
+**La lectura** (`GET /console/clients/{ref}/report?from=&to=`,
+`api/console/client_report.py` y `services/client_report.py`; contrato en
+`specs/083-informe-del-piloto/contracts/console-api.md`). Los ciclos salen del
+mismo constructor que Rendimiento del agente (`period_cycles`):
+- **Conversaciones**: los ciclos con un mensaje del contacto, por el día y la hora
+  de su primer mensaje en la zona del cliente. No cuentan el Playground ni lo
+  importado del historial. Van en serie por día, en `by_hour` (24 filas) y en
+  `by_weekday` (7, ISO: 1 es lunes).
+- **Resueltas sin persona**: sin escalado, takeover ni un freno que la pasara a una
+  persona en el ciclo. Un freno que el agente corrigió (reintento o respuesta de
+  reserva) no la hace «con persona» (spec 086, BE-3).
+- **Primera respuesta**: del primer mensaje del contacto al primer envío del agente
+  que el proveedor aceptó (hora de creación más `latency_ms`), con los 3 s de
+  agrupación dentro. Los ciclos sin envío del agente no entran: se cuentan aparte.
+- **Incidencias**: cada escalado y cada freno que no pasó la conversación, con su
+  motivo como código (`cause`), nunca el texto del agente. Un freno que la pasó
+  cuenta una vez, como `booking_unbacked`. La API sigue dando la lista de recientes;
+  la pantalla no la usa.
+- **Agenda**: solo si el cliente tiene el módulo de Reservas
+  (`ClientAccess.reservas_on`), como el cierre por inactividad mira el de la Bandeja;
+  su configuración de reservas guardada no basta (spec 086, BE-4). Una cancelación
+  de «cliente» sin su «contestó que no» es del agente, y la importación no cuenta.
+- **Gasto**: la misma cifra que la fila del cliente en el resumen de dinero. Si no
+  se puede leer, llega `spend: null` y el coste por conversación sale con «—».
+- El periodo va de 1 a 92 días y no acaba después de hoy. Si no, contesta 422 con
+  `range_reversed`, `range_too_long` o `range_in_future`.
+
+**Lo que no lleva:** cuerpos de mensaje, nombres, teléfonos, el texto libre de un
+escalado, ni identificadores de tenant o de partner. Un cliente ajeno es el mismo 404
+que uno inexistente.
+
+**Estados:**
+- Cargando: el de la pantalla.
+- Vacío: ceros y «Sin conversaciones en estos días».
+- Error con «Reintentar».
+- Parcial: el periodo anterior no se pudo leer, y las cifras salen sin comparar y lo
+  dicen.
+- Ideal.
+
+**Imprimir** («Imprimir», en la sección): sale solo la sección, con su encabezado
+(cliente, periodo, zona y cuándo se generó), sin el marco, los filtros ni nada del
+dinero del partner. El saldo y las bolsas de otros clientes no se enseñan a un
+cliente. Mientras dura el diálogo, el tema pasa a claro y las barras conservan su
+color (`print-color-adjust: exact`). Para que 30 días quepan en dos A4 con los
+márgenes de Chrome (10 mm), se imprime al 90 % (`print:[zoom:0.9]`), las filas se
+compactan y la agenda y los recordatorios van uno debajo del otro.
+
+**Textos:** carril `i18n/lanes/metrics.ts` (con `nav.metrics`).
+
+**Pruebas:**
+- API: `tests/unit/test_083_cycles.py`,
+  `tests/integration/console/test_client_report.py`,
+  `tests/integration/improvement/test_suggestions.py` (Rendimiento) y
+  `tests/isolation/test_client_report_scope.py`.
+- Consola: `components/metrics/__tests__/*`,
+  `clients/[ref]/report/__tests__/route.test.ts` (la redirección),
+  `usage/__tests__/usage-v2.test.tsx` (el selector) y
+  `client-header-report.test.tsx` (sin la pestaña).
 
 ## Reglas que no se negocian
 

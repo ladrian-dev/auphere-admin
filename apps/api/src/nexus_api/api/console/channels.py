@@ -52,6 +52,10 @@ from nexus_api.db.models import (
 )
 from nexus_api.repositories.audit import AuditRepository
 from nexus_api.services import meta_social_service
+
+# The quota rule lives in the service, shared with the owner's link; these
+# names stay importable from here for the console modules that use them.
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS, count_connected_channels
 from nexus_api.services.channel_routing import channel_agent_enabled, channel_role
 from nexus_api.services.meta_signup_service import build_meta_client as _build_meta_client
 
@@ -74,11 +78,6 @@ from .schemas_channels import (
 log = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/clients/{ref}/channels")
-
-#: Platform-internal pseudo-channels (the QA playground's ``web`` channel,
-#: ``api/qa.py::_QA_CHANNEL_PROVIDER``). Not the partner's, never shown,
-#: never counted against ``max_channels_per_client``.
-INTERNAL_PROVIDERS: frozenset[str] = frozenset({"qa_playground"})
 
 
 #: De qué conector del catálogo sale el logotipo de cada tipo de canal. Los
@@ -246,25 +245,6 @@ async def _all_channels(session: AsyncSession) -> list[Channel]:
     )
 
 
-async def count_connected_channels(session: AsyncSession) -> int:
-    """Channels that count against ``partners.max_channels_per_client``:
-    every row that is not ``disconnected``. Must run inside the tenant scope."""
-    return int(
-        await session.scalar(
-            sa.select(sa.func.count())
-            .select_from(Channel)
-            .where(
-                Channel.status != ChannelStatus.DISCONNECTED,
-                Channel.provider.not_in(INTERNAL_PROVIDERS),
-                # Spec 049: the quota is WhatsApp numbers; an Instagram
-                # account or a Page does not take a number's slot.
-                Channel.provider.not_in(tuple(META_SOCIAL_PROVIDERS)),
-            )
-        )
-        or 0
-    )
-
-
 def roles_required(channels: list[Channel]) -> bool:
     """The refusal condition of ``channel_routing``: >1 active WhatsApp
     channel and at least one untagged."""
@@ -300,11 +280,8 @@ async def channels_overview(
     redis: Redis = Depends(get_redis),
 ) -> ChannelsOverviewOut:
     rows = await _all_channels(scope.session)
-    used = sum(
-        1
-        for c in rows
-        if c.status is not ChannelStatus.DISCONNECTED and c.provider not in META_SOCIAL_PROVIDERS
-    )
+    # Spec 086 (8.3): la regla de la cuota es la del servicio común, no una copia.
+    used = await count_connected_channels(scope.session)
     limit = scope.principal.partner.max_channels_per_client
     creds = await MetaCredentialsRepository(scope.session).get()
     logos = await channel_logos(scope.session)

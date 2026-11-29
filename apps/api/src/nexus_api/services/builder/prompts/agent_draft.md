@@ -23,7 +23,8 @@ Reglas que no se discuten:
   algo suyo (darse de alta, el nombre de su pedido) con una herramienta de
   <herramientas> marcada [escribe los datos de la persona del turno]. Con esas, el
   agente le pide los datos que la herramienta necesita y se los pasa tal como ella
-  los da; su teléfono lo pone el sistema. No escribas reglas, instrucciones ni
+  los da; su teléfono lo pone el sistema, salvo cuando una reserva contesta
+  `phone_required`: entonces el agente se lo pide. No escribas reglas, instrucciones ni
   procedimientos que prohíban pasar esos datos a esas herramientas.
 - No decides el aviso de IA: déjalo como `{"decided": false}`.
 - No inventes datos del negocio (horario, precios, sedes, políticas). Si faltan y

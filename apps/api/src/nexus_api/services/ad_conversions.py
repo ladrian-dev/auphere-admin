@@ -45,6 +45,7 @@ from nexus_api.db.models import (
     WhatsAppOptOut,
 )
 from nexus_api.services.business.services_catalog import exponent
+from nexus_api.services.contacts.identity import verified_phone
 
 log = structlog.get_logger(__name__)
 
@@ -120,8 +121,10 @@ def major_value(minor: int, currency: str) -> Decimal:
 
 def customer_phone(customer: Customer) -> str | None:
     """El teléfono del contacto: ``phone`` (spec 050) o el ``identifier`` cuando
-    es un teléfono. Un BSUID no lo es."""
-    for raw in (customer.phone, customer.identifier):
+    es un teléfono. Un BSUID no lo es. Un ``phone`` escrito en la consola o
+    dictado al agente (spec 086, ``preferences.phone_by``) tampoco cuenta: no está
+    verificado y puede ser de otra persona, así que no se manda a Meta (/cso final)."""
+    for raw in (verified_phone(customer), customer.identifier):
         if normalize_phone(raw):
             return raw
     return None

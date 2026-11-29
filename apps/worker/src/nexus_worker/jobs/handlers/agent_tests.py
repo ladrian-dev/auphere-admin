@@ -95,6 +95,9 @@ BUDGET_EXHAUSTED = "build_budget_exhausted"
 CLIENT_BAG_LOW = "client_bag_low"
 #: Y el de una en la que ningún modelo respondió: no se ha probado nada.
 MODEL_UNAVAILABLE = "model_unavailable"
+#: Spec 086 (CSO-1, 8.2; garantía 7): la versión de la pasada no es del agente que se
+#: prueba (o no se ve desde este negocio). No corre: contestaría el otro agente.
+VERSION_OF_ANOTHER_AGENT = "version_of_another_agent"
 #: Cuántas pasadas a la vez dentro del lote del cliente.
 PARALLEL = 4
 
@@ -167,6 +170,7 @@ async def _attempt(
     judge_name: str | None = None,
     warnings: set[str] | None = None,
     reference: str | None = None,
+    version_prompt: str | None = None,
 ) -> bool | None:
     sm = get_sessionmaker()
     # 61.7: cada pasada empieza con la agenda simulada sembrada de nuevo.
@@ -184,6 +188,8 @@ async def _attempt(
             conv=conv,
             text=text,
             llm_router=router,
+            # Spec 086 (8.2): second lock, in case the version changed under the run.
+            agent_id=run.agent_id,
             model_policy=run.model_policy if run.reason == "certification" else None,
             # Spec 057 (requisito 4, decisión 1): las pruebas miden el texto del
             # agente con la agenda simulada lista. Con la del cliente, uno sin
@@ -224,6 +230,8 @@ async def _attempt(
             judge_name=judge_name,
             warnings=warnings,
             reference=reference,
+            agent_id=run.agent_id,
+            version_prompt=version_prompt,
         )
     finally:
         await close_conversation(ctx.tenant_id, conv)
@@ -243,6 +251,8 @@ async def _decide(
     judge_name: str | None,
     warnings: set[str] | None,
     reference: str | None = None,
+    agent_id: uuid.UUID | None = None,
+    version_prompt: str | None = None,
 ) -> tuple[bool | None, str | None, list[dict[str, Any]]]:
     """Lo que dice una pasada de la conversación que tuvo: si pasó, por qué no y lo
     que vio el juez. Sin modelo no dice nada (``stop = model_failed``)."""
@@ -259,11 +269,13 @@ async def _decide(
     judge_down: Exception | None = None
     # 61.5: el juez no es el modelo que respondió; si lo es, su veredicto no cuenta.
     if judge is not None and test.criteria and "judge_same_model" not in said:
+        knowledge = await _knowledge_of(ctx.tenant_id, agent_id, talk.transcript)
         messages = judge_service.judge_messages(
             criteria=test.criteria,
             transcript=talk.transcript,
             actions=[a.phrase for a in world.actions],
             reference=reference,
+            agent=judge_service.agent_reference(version_prompt, knowledge),
         )
         try:
             raw = await (judge(messages) if chosen == judge_name else judge(messages, model=chosen))
@@ -399,6 +411,60 @@ async def _business_data(tenant_id: uuid.UUID, agent_id: uuid.UUID) -> str | Non
         return None
 
 
+async def _version_prompt(
+    tenant_id: uuid.UUID, agent_id: uuid.UUID, version_id: uuid.UUID | None
+) -> str | None:
+    """Lo que el agente lee de verdad en las pruebas: el prompt de la versión probada
+    (``simulation.runner`` lo carga con ``bundle_of``), con sus instrucciones y «Lo que
+    sabes como este agente». Bug «el juez solo mira la ficha».
+
+    Spec 086 (CSO-1, 8.2; garantía 7): solo si la versión es del agente que se prueba.
+    La RLS la deja dentro del negocio, no dentro del agente; una versión de otro
+    agente no le da su prompt al juez, que evalúa sin él."""
+    from nexus_api.db.models import AgentConfig
+
+    if version_id is None:
+        return None
+    try:
+        async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
+            prompt: str | None = await session.scalar(
+                sa.select(AgentConfig.system_prompt_rendered).where(
+                    AgentConfig.id == version_id, AgentConfig.agent_id == agent_id
+                )
+            )
+        return prompt
+    except Exception as exc:
+        log.warning(
+            "tests.version_prompt_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+        )
+        return None
+
+
+async def _knowledge_of(
+    tenant_id: uuid.UUID, agent_id: uuid.UUID | None, transcript: Sequence[Any]
+) -> list[str]:
+    """El conocimiento que recibió el agente en la conversación: el de cada mensaje del
+    cliente simulado, leído como lo lee el turno (``load_knowledge_for_turn``, con el
+    mensaje como consulta). Si no se puede leer, el juez sigue sin él."""
+    from nexus_worker.runtime.console_context import load_knowledge_for_turn
+
+    blocks: list[str] = []
+    for turn in transcript:
+        if not isinstance(turn, dict) or turn.get("role") != "customer":
+            continue
+        query = str(turn.get("text") or " ".join(str(b) for b in turn.get("bubbles") or []))
+        try:
+            block, _sources = await load_knowledge_for_turn(tenant_id, agent_id, query)
+        except Exception as exc:
+            log.warning(
+                "tests.knowledge_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+            )
+            return blocks
+        if block and block not in blocks:
+            blocks.append(block)
+    return blocks
+
+
 async def run_suite(
     ctx: JobContext,
     run_id: uuid.UUID,
@@ -408,28 +474,58 @@ async def run_suite(
     customer: Customer | None = None,
 ) -> dict[str, Any]:
     """Corre la pasada ``run_id`` entera y devuelve su resumen. La usan el
-    trabajo ``tests`` y el de publicar (que prueba el borrador antes de decidir)."""
+    trabajo ``tests`` y el de publicar (que prueba el borrador antes de decidir).
+
+    Spec 086 (CSO-1, 8.2; garantía 7): la versión que corre es la de
+    ``run.agent_config_id``, y la RLS la deja dentro del negocio, no dentro del
+    agente. Si no es del agente que se prueba, la pasada no corre: queda ``failed``
+    con ``stopped = version_of_another_agent``, sin llamar a ningún modelo ni al juez,
+    y el trabajo falla con ese código. Hoy nadie la crea así (``create_run`` toma
+    ``target_version(agent_id)``): es defensa en profundidad."""
+    from nexus_api.db.models import AgentConfig
+
     sm = get_sessionmaker()
+    refused: tuple[uuid.UUID, uuid.UUID] | None = None
     async with sm() as session, tenant_scoped_session(session, ctx.tenant_id):
         run = await session.get(AgentTestRun, run_id)
         if run is None or run.agent_config_id is None:
             raise JobFailed("no_version")
-        run.status = "running"
-        suite = await ensure_suite(session, run.agent_id)
-        scope_test = None
-        if run.scope == "one":
-            scope_test = uuid.UUID(str((run.summary or {}).get("test_id")))
-        tests = await runs_service.tests_of_run(
-            session,
-            run.agent_id,
-            await list_tests(session, suite),
-            scope=run.scope,
-            test_id=scope_test,
+        version_agent = await session.scalar(
+            sa.select(AgentConfig.agent_id).where(AgentConfig.id == run.agent_config_id)
         )
-        # Spec 059 (5.4): solo bloquea si está calibrado el juez del registro, no
-        # cualquier modelo calibrado como juez.
-        judge_blocks = await judge_service.judge_calibrated(session, model=judge_model())
-        session.expunge_all()
+        if version_agent != run.agent_id:
+            # Written here and raised after the block: a raise inside rolls it back.
+            refused = (run.agent_id, run.agent_config_id)
+            run.status = "failed"
+            run.summary = {**(run.summary or {}), "stopped": VERSION_OF_ANOTHER_AGENT}
+            run.finished_at = datetime.now(UTC)
+        else:
+            run.status = "running"
+            suite = await ensure_suite(session, run.agent_id)
+            scope_test = None
+            if run.scope == "one":
+                scope_test = uuid.UUID(str((run.summary or {}).get("test_id")))
+            tests = await runs_service.tests_of_run(
+                session,
+                run.agent_id,
+                await list_tests(session, suite),
+                scope=run.scope,
+                test_id=scope_test,
+            )
+            # Spec 059 (5.4): solo bloquea si está calibrado el juez del registro, no
+            # cualquier modelo calibrado como juez.
+            judge_blocks = await judge_service.judge_calibrated(session, model=judge_model())
+            session.expunge_all()
+    if refused is not None:
+        log.warning(
+            "suite.refused",
+            tenant_id=str(ctx.tenant_id),
+            agent_id=str(refused[0]),
+            run_id=str(run_id),
+            version_id=str(refused[1]),
+            reason=VERSION_OF_ANOTHER_AGENT,
+        )
+        raise JobFailed(VERSION_OF_ANOTHER_AGENT)
     on_the_bag = run.paid_by == "client_bag"
     paid = run.paid_by == "partner" or on_the_bag
     source = "tests_client" if on_the_bag else ("tests" if paid else "certification")
@@ -439,6 +535,11 @@ async def run_suite(
     warnings: set[str] = set()
     judge_name = judge_model() if judge is not None else None
     reference = await _business_data(ctx.tenant_id, run.agent_id) if judge is not None else None
+    version_prompt = (
+        await _version_prompt(ctx.tenant_id, run.agent_id, run.agent_config_id)
+        if judge is not None
+        else None
+    )
     # T217: whether each test may start, decided once (at its first pass to get
     # the gate) and in order; once the budget runs out, no other test starts.
     decisions: dict[uuid.UUID, bool] = {}
@@ -481,6 +582,7 @@ async def run_suite(
                     judge_name=judge_name,
                     warnings=warnings,
                     reference=reference,
+                    version_prompt=version_prompt,
                 )
             await ctx.progress(
                 step="running", block={"key": f"{test.id}:{attempt}", "test_id": str(test.id)}
@@ -664,6 +766,7 @@ __all__ = [
     "KIND",
     "MODEL_UNAVAILABLE",
     "PARALLEL",
+    "VERSION_OF_ANOTHER_AGENT",
     "customer_model",
     "default_customer",
     "default_judge",

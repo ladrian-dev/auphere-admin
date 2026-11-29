@@ -14,8 +14,9 @@ from __future__ import annotations
 import uuid
 from datetime import date as Date  # noqa: N812 - un campo se llama «date»
 from datetime import datetime
+from typing import Any
 
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from nexus_mcp.base import InputModel, OutputModel
 
@@ -59,12 +60,27 @@ STAFF_NAME_HELP = (
 SERVICES_OPTIONS = "With unknown_service/ambiguous_service: the services to retry with."
 #: Spec 064 (requisito 1.6): what the agent does with a time it may not give.
 TOO_SOON_HELP = (
-    "Times that are free today but closer than the notice this business asks of you. "
+    "Times that are free today but closer than the notice this business asks of you "
+    "(as 'YYYY-MM-DD HH:MM' in a search without a date). "
     "Never offer or book them yourself. Tell the customer that the business confirms "
     "a time that soon itself, and offer to pass the conversation to a person."
 )
 STAFF_OPTIONS = (
     "With unknown_staff/ambiguous_staff/not_offered: who does this service, to retry with."
+)
+#: Spec 086 (requisito 4.4, research R9): el teléfono que el agente pide a la persona
+#: del turno cuando su contacto no tiene uno al que escribir (Instagram, Messenger).
+#: Es el suyo y de nadie más: el contacto sale del turno, nunca de este campo.
+PHONE_HELP = (
+    "The phone number of the person you are talking to, their own, with country code "
+    "(e.g. '+52 55 1234 5678'). Only when refused was 'phone_required': ask them for "
+    "it, then call again with it. Never a number of anyone else; you cannot book or "
+    "look up anyone by phone."
+)
+PHONE_REQUIRED_HELP = (
+    "phone_required: nothing was booked because there is no phone to send this person "
+    "the booking reminders to. Ask them for their own phone number with country code "
+    "and call again with `phone`; do not confirm anything before. "
 )
 
 
@@ -95,8 +111,29 @@ class ServicesOutput(OutputModel):
     max_party: int | None = None
 
 
+#: Spec 080 (requisito 3): how many free times a search without a date brings.
+FIRST_FREE_TOP = 6
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def _drop_none(data: Any, keys: tuple[str, ...]) -> Any:
+    """Spec 080 (requisito 3.5): the fields that only a search without a date fills
+    are left out when empty, so a search with a date reads as it always did."""
+    if isinstance(data, dict):
+        for key in keys:
+            if data.get(key) is None:
+                data.pop(key, None)
+    return data
+
+
 class FindSlotsInput(InputModel):
-    date: Date = Field(description="Business-local day to search.")
+    date: Date | None = Field(
+        default=None,
+        description=(
+            "Business-local day to search. Omit it when the customer names no day or asks "
+            "for the earliest: you get the first free times from now on, across days."
+        ),
+    )
     service_id: uuid.UUID | None = Field(default=None, description="Services mode: the service.")
     service_name: str | None = Field(default=None, max_length=120, description=SERVICE_NAME_HELP)
     staff_id: uuid.UUID | None = Field(
@@ -107,13 +144,24 @@ class FindSlotsInput(InputModel):
 
 
 class SlotOut(OutputModel):
+    #: Spec 080: only in a search without a date, the day of this time and its name.
+    date: Date | None = None
+    weekday: str | None = None
     time: str
     staff: list[StaffRef] = Field(default_factory=list)
     left: int | None = None
 
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return _drop_none(handler(self), ("date", "weekday"))
+
 
 class FindSlotsOutput(OutputModel):
-    date: Date
+    #: The day searched; ``None`` in a search without a date (each slot says its day).
+    date: Date | None
+    #: Spec 080: in a search without a date, the first and the last day looked at.
+    searched_from: Date | None = None
+    searched_to: Date | None = None
     closed: bool
     why_closed: str | None = None
     slots: list[SlotOut] = Field(default_factory=list)
@@ -123,6 +171,10 @@ class FindSlotsOutput(OutputModel):
     refused: str | None = Field(default=None, description=UNRESOLVED_HELP)
     services: list[ServiceRef] = Field(default_factory=list, description=SERVICES_OPTIONS)
     staff: list[StaffRef] = Field(default_factory=list, description=STAFF_OPTIONS)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return _drop_none(handler(self), ("searched_from", "searched_to"))
 
 
 class BookingBrief(OutputModel):
@@ -157,6 +209,8 @@ class CreateInput(InputModel):
         description="Stable for this request: repeating it returns the same booking instead of a second one, e.g. 'reserva:{date}:{time}'.",
     )
     conversation_id: uuid.UUID | None = None
+    #: Spec 086 (4.4): el de la persona del turno; ver ``PHONE_HELP``.
+    phone: str | None = Field(default=None, max_length=32, description=PHONE_HELP)
 
 
 class CreateOutput(OutputModel):
@@ -166,12 +220,12 @@ class CreateOutput(OutputModel):
         default=None,
         description=(
             "slot_taken | too_large | too_soon | too_far | closed | hours_missing | "
-            "not_bookable | not_offered | no_staff | unknown_service | unknown_staff | "
-            "ambiguous_service | ambiguous_staff. slot_taken is the only one that means "
-            "the time is taken. too_large: escalate to a person with "
+            "not_bookable | not_offered | no_staff | phone_required | unknown_service | "
+            "unknown_staff | ambiguous_service | ambiguous_staff. slot_taken is the only "
+            "one that means the time is taken. too_large: escalate to a person with "
             "escalate.escalate_to_human. not_offered: you do not handle that service; "
             "say so and hand the conversation to the team; with `staff`, that team member "
-            "does not do it: offer one of them. " + UNRESOLVED_HELP
+            "does not do it: offer one of them. " + PHONE_REQUIRED_HELP + UNRESOLVED_HELP
         ),
     )
     first_fit: str | None = None

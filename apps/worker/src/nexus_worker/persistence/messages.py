@@ -26,10 +26,22 @@ from nexus_api.db.models import (
     MessageStatus,
 )
 from nexus_api.services import inbox_lifecycle
+from nexus_api.services.contacts.identity import (
+    find_person,
+    phone_forms,
+    phone_key,
+    phone_match,
+)
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 log = structlog.get_logger(__name__)
+
+#: Spec 082 (5.5), in ``customers.preferences``: the last WhatsApp profile name,
+#: and who wrote ``name`` (``"person"``: the team; the profile never changes it).
+PROFILE_NAME = "profile_name"
+NAME_BY = "name_by"
+PERSON = "person"
 
 
 def identity_of(identifier: str) -> dict[str, str]:
@@ -46,6 +58,7 @@ async def upsert_customer(
     bsuid: str | None = None,
     phone: str | None = None,
     username: str | None = None,
+    profile_name: str | None = None,
 ) -> Customer:
     """Find or create the person behind an inbound (spec 050, D2).
 
@@ -59,18 +72,39 @@ async def upsert_customer(
        before the BSUID existed);
     4. otherwise a new row.
 
-    Two existing rows are never merged: if the BSUID and the phone point at
-    different people, the BSUID's wins and the conflict is logged.
+    Spec 086 (R1, R10): the lookup is the single rule, ``find_person``, so a
+    phone matches in its forms (``52``/``521`` of a Mexican mobile) against the
+    ``phone`` column and the identifier, with and without ``+``; with several
+    matches the oldest wins. A contact made from the agenda with ``52…``, or an
+    Instagram / Messenger contact whose phone was saved (an unverified phone
+    that links: risk accepted, spec 086), gets the WhatsApp of ``521…``. Only an
+    explicit ``phone`` is compared as a phone: an identifier alone may be a
+    numeric Meta id.
+
+    Two existing rows are never merged: if the BSUID and the phone (in any of
+    its forms) point at different people, the BSUID's wins and the conflict is
+    logged.
+
+    The name (spec 082, 5.5): ``profile_name`` is what WhatsApp says the
+    person calls themself; when it differs from the last one stored
+    (``preferences.profile_name``, or the name on rows from before it), the
+    name follows it, unless a person of the team wrote the name
+    (``preferences.name_by == "person"``). An explicit ``name`` — the
+    business's own phone agenda — only fills a row without one, and marks it
+    as written by a person.
     """
-    require_current_tenant()
+    tenant_id = require_current_tenant()
     found: Customer | None = None
     phone_taken = False
+    key = phone_key(phone)
     if bsuid:
-        found = await session.scalar(select(Customer).where(Customer.bsuid == bsuid))
-        if found is not None and phone and found.phone != phone:
+        found = await find_person(session, bsuid=bsuid)
+        if found is not None and key is not None and phone_key(found.phone) not in phone_forms(key):
+            # Not "another find_person": the oldest match may be ``found`` itself
+            # and hide the other row.
             other = await session.scalar(
                 select(Customer.id)
-                .where((Customer.phone == phone) | (Customer.identifier == phone))
+                .where(Customer.tenant_id == tenant_id, phone_match(key))
                 .where(Customer.id != found.id)
                 .limit(1)
             )
@@ -78,15 +112,8 @@ async def upsert_customer(
                 # Two people Meta now describes as one: keep both untouched.
                 phone_taken = True
                 log.warning("customer.identity_conflict", reason="bsuid_and_phone_differ")
-    if found is None and phone:
-        found = await session.scalar(
-            select(Customer)
-            .where((Customer.phone == phone) | (Customer.identifier == phone))
-            .order_by(Customer.created_at)
-            .limit(1)
-        )
     if found is None:
-        found = await session.scalar(select(Customer).where(Customer.identifier == identifier))
+        found = await find_person(session, phone=phone, identifier=identifier)
     if found is not None:
         changed = False
         if bsuid and found.bsuid is None:
@@ -95,17 +122,36 @@ async def upsert_customer(
             found.phone, changed = phone, True
         if username and found.username != username:
             found.username, changed = username, True
+        prefs = dict(found.preferences or {})
+        if name and not found.name:
+            found.name, changed = name, True
+            prefs[NAME_BY] = PERSON
+        if profile_name:
+            last = prefs.get(PROFILE_NAME, found.name)
+            if profile_name != last:
+                if prefs.get(NAME_BY) != PERSON or not found.name:
+                    found.name = profile_name
+                changed = True
+            prefs[PROFILE_NAME] = profile_name
+        if prefs != (found.preferences or {}):
+            # A new dict: JSONB is not tracked in place.
+            found.preferences, changed = prefs, True
         if changed:
             await session.flush()
         return found
+    preferences: dict[str, Any] = {}
+    if name:
+        preferences[NAME_BY] = PERSON
+    if profile_name:
+        preferences[PROFILE_NAME] = profile_name
     customer = Customer(
         tenant_id=require_current_tenant(),
         identifier=identifier,
-        name=name,
+        name=name or profile_name,
         bsuid=bsuid,
         phone=phone,
         username=username,
-        preferences={},
+        preferences=preferences,
     )
     session.add(customer)
     await session.flush()

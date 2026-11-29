@@ -357,6 +357,7 @@ async def load_input(
     from nexus_api.services.business import hours as hours_service
     from nexus_api.services.business import services_catalog
     from nexus_api.services.business.compilation import load_facts
+    from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
 
     tenant_id = require_current_tenant()
     agent = await session.get(Agent, agent_id)
@@ -387,7 +388,7 @@ async def load_input(
                 sa.select(Channel.id, Channel.provider_identifier, recipients).where(
                     Channel.tenant_id == tenant_id,
                     Channel.agent_id == agent_id,
-                    Channel.provider != "qa_playground",
+                    Channel.provider.not_in(INTERNAL_PROVIDERS),
                     Channel.status != ChannelStatus.DISCONNECTED,
                 )
             )

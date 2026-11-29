@@ -92,8 +92,9 @@ from nexus_api.db.models import (
 )
 from nexus_api.db.models.conversation import WAITING_REASONS
 from nexus_api.services import conversation_control
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
 from nexus_api.services.inbox_stream import publish_inbox_event
-from nexus_api.services.inbox_view import PLAYGROUND_PROVIDER, display_handle
+from nexus_api.services.inbox_view import display_handle
 
 log = structlog.get_logger(__name__)
 
@@ -517,7 +518,7 @@ async def close_inactive(
             sa.or_(Conversation.takeover_until.is_(None), Conversation.takeover_until <= now),
             Conversation.attended_at.is_not(None),
             Conversation.last_message_at <= now - timedelta(hours=hours),
-            Channel.provider != PLAYGROUND_PROVIDER,
+            Channel.provider.not_in(INTERNAL_PROVIDERS),
         )
         .order_by(Conversation.last_message_at)
         .limit(limit)

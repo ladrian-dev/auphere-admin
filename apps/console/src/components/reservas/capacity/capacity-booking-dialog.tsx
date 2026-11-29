@@ -10,13 +10,13 @@ import { useDiscardGuard } from "@/components/use-discard-guard";
 import type { MessageKey } from "@/i18n/messages";
 import type { Booking, CapacitySlot } from "@/lib/backend/reservas";
 
+import { ContactField, useContactChoice } from "../contact-field";
 import { useReservas, useWords, type NewPrefill } from "../context";
 import { openDays, weekdayOf } from "../model/dates";
 import { useIdempotencyKey } from "../model/idempotency";
 import { PHONE_PROBLEM_KEY, phoneProblem } from "../model/phone";
 import { useActionLoad } from "../model/use-load";
-import { failureMessage } from "../model/vocab";
-import { Chip, ChipGroup, Stepper } from "../shared";
+import { Chip, ChipGroup, Stepper, FailureNote, plainFailure, writeFailure, type WriteFailure } from "../shared";
 
 /** Slots grouped under their shift, in order (one unnamed group for the «franjas» model). */
 export function slotsByShift(slots: readonly CapacitySlot[]): { shift: string | null; slots: CapacitySlot[] }[] {
@@ -38,14 +38,15 @@ export function slotsByShift(slots: readonly CapacitySlot[]): { shift: string | 
  * (enmienda 2026-10-22: absent leaves it, `null` clears it).
  */
 export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: Booking | null; prefill: NewPrefill; onClose: () => void }) {
-  const { t, settings, today, refresh } = useReservas();
+  const { t, settings, today, refresh, hasInbox } = useReservas();
   const words = useWords();
   const key = useIdempotencyKey();
   const moving = booking !== null;
   const maxParty = settings.capacity?.max_party ?? 0;
 
-  const [name, setName] = React.useState("");
-  const [phone, setPhone] = React.useState("");
+  // Spec 086 (requisito 2): the client — a name and a phone, or a contact picked (prefilled from the Inbox).
+  const choice = useContactChoice(prefill.contact ?? null);
+  const { name, phone } = choice;
   const [people, setPeople] = React.useState(booking?.party_size ?? 2);
   const [date, setDate] = React.useState(booking?.local.date ?? prefill.date ?? today);
   const [time, setTime] = React.useState(moving ? "" : (prefill.time ?? ""));
@@ -54,13 +55,13 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
   // Spec 064: the phone says what is wrong only once it was left, or on «Guardar».
   const [phoneTouched, setPhoneTouched] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<WriteFailure | null>(null);
   const [reload, setReload] = React.useState(0);
   const days = openDays(today, 10, (d) => settings.business_hours[weekdayOf(d)].length > 0, date);
   // Spec 056 (12.3): something written or chosen is not lost on a stray close.
   const [initial] = React.useState({ people, date, time, note });
   const dirty =
-    name.trim() !== "" || phone.trim() !== "" || people !== initial.people || date !== initial.date || time !== initial.time || note !== initial.note;
+    choice.dirty || people !== initial.people || date !== initial.date || time !== initial.time || note !== initial.note;
   const guard = useDiscardGuard(dirty, onClose);
 
   // −/+ moves fast: the read waits a beat so each click does not ask again.
@@ -103,7 +104,7 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
               date,
               time,
               party_size: people,
-              contact: { name: name.trim(), phone: phone.trim() },
+              contact: { name: name.trim(), phone: phone.trim(), ...(choice.customerId ? { customer_id: choice.customerId } : {}) },
               note: nextNote,
               join_waitlist: false,
               notify: true,
@@ -113,19 +114,22 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
       if (res.ok) {
         key.done();
         toast.success(t(moving ? "reservas.form.moved" : "reservas.form.saved", { when: words.at(date, time) }));
+        // Spec 086 (2.6): the phone written was another contact's, so it stayed on this booking only.
+        if (!moving && res.data.phone_kept_on_booking) toast.message(t("reservas.contact.phoneKept.booking"));
         refresh();
         onClose();
         return;
       }
-      const f = failureMessage(res);
-      setError(t(f.key as MessageKey, f.vars));
+      setError(writeFailure(t, res));
+      // Spec 086 (contract §3): the contact picked is gone; what is written stays, to book without it.
+      if (res.code === "contact_not_found") choice.drop();
       if (res.status === 409 && res.code === "slot_taken") {
         setTime("");
         setReload((n) => n + 1);
       }
       if (res.status === 412) refresh();
     } catch {
-      setError(t("common.error.backend"));
+      setError(plainFailure(t("common.error.backend")));
     } finally {
       setBusy(false);
     }
@@ -152,23 +156,26 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
 
             {!moving ? (
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field
+                <ContactField
+                  choice={choice}
+                  enabled={hasInbox}
                   label={t("reservas.aform.name")}
                   required
                   requiredLabel={t("reservas.required")}
                   error={touched && !nameOk ? t("reservas.form.nameRequired") : null}
-                >
-                  {(a11y) => <Input {...a11y} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setTouched(true)} maxLength={120} autoComplete="off" />}
-                </Field>
+                  hint={prefill.contactMissing ? t("reservas.contact.missing") : null}
+                  onBlur={() => setTouched(true)}
+                  loading={prefill.contactLoading}
+                />
                 <Field
                   label={t("reservas.form.phone")}
                   required
                   requiredLabel={t("reservas.required")}
-                  hint={t("reservas.form.phone.hint")}
+                  hint={choice.picked && choice.needsPhone ? t("reservas.contact.noPhone", { name: choice.name }) : t("reservas.form.phone.hint")}
                   error={phoneTouched && problem ? t(PHONE_PROBLEM_KEY[problem]) : null}
                 >
                   {(a11y) => (
-                    <Input {...a11y} type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => setPhoneTouched(true)} placeholder={t("reservas.form.phone.placeholder")} maxLength={32} autoComplete="off" />
+                    <Input {...a11y} type="tel" inputMode="tel" value={phone} onChange={(e) => choice.setPhone(e.target.value)} onBlur={() => setPhoneTouched(true)} placeholder={t("reservas.form.phone.placeholder")} maxLength={32} autoComplete="off" />
                   )}
                 </Field>
               </div>
@@ -250,11 +257,7 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
               )}
             </Field>
 
-            {error ? (
-              <p role="alert" className="text-sm text-destructive text-pretty">
-                {error}
-              </p>
-            ) : null}
+            <FailureNote failure={error} />
 
             <DialogFooter className="items-center sm:justify-between">
               <p className="min-w-0 text-sm text-muted-foreground" aria-live="polite">

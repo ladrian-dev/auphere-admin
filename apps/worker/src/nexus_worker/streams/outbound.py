@@ -76,6 +76,7 @@ from nexus_api.db.models import (
 )
 from nexus_api.services import whatsapp_opt_outs
 from nexus_api.services.channel_config import set_health
+from nexus_api.services.contacts.reach import is_bsuid, whatsapp_phone
 from nexus_api.services.inbox_stream import publish_inbox_event
 from nexus_api.services.media_storage import MediaStorageError, get_media_storage
 from nexus_api.services.membership_gate import MEMBERSHIP_INACTIVE, blocks_sending
@@ -111,6 +112,9 @@ _DISPATCHABLE_CHANNEL_TYPES = frozenset(
 )
 # Spec 049: the channels whose sends pass Meta's messaging windows first.
 _META_SOCIAL_TYPES = frozenset({ChannelType.INSTAGRAM, ChannelType.MESSENGER})
+# Spec 086: a WhatsApp row whose contact has no WhatsApp phone (its identifier is
+# the Meta id of an Instagram / Messenger contact). Terminal: never retried.
+NO_WHATSAPP_PHONE = "no_whatsapp_phone"  # failure_code is varchar(20)
 
 log = structlog.get_logger(__name__)
 
@@ -693,6 +697,22 @@ async def _send_one(
     # written to by number; one known only by BSUID, by BSUID (``recipient``).
     if channel_type == ChannelType.WHATSAPP and phone:
         recipient = phone
+    elif channel_type == ChannelType.WHATSAPP and not is_bsuid(recipient):
+        # Spec 086 (R3, 4.3): a bare identifier is written to only when it is a
+        # WhatsApp phone. The Meta id of an Instagram / Messenger contact is
+        # digits too, and on WhatsApp it is somebody else's number, or nobody's.
+        customer = await session.get(Customer, customer_id)
+        if customer is None or await whatsapp_phone(session, customer) is None:
+            msg.status = MessageStatus.FAILED
+            msg.failed_at = datetime.now(UTC)
+            msg.failure_code = NO_WHATSAPP_PHONE
+            msg.last_error = "the contact has no WhatsApp phone: its identifier is not one"
+            log.warning(
+                "outbound.dispatcher.no_whatsapp_phone",
+                tenant_id=str(tenant_id),
+                message_id=str(msg.id),
+            )
+            return
     # Meta Commerce catalog linked to this WABA — used to resolve native
     # product-card messages. Resolved server-side; the LLM never sees it.
     catalog_id = (channel_config or {}).get("catalog_id")

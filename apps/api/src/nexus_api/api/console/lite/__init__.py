@@ -14,6 +14,7 @@ from fastapi import APIRouter
 from . import (
     agents,
     business,
+    contacts,
     corrections,
     home,
     inbox,
@@ -36,6 +37,9 @@ router.include_router(inbox_stream.router)
 router.include_router(inbox_media.router)
 router.include_router(inbox.router)
 router.include_router(notifications.router)
+# Spec 086: los contactos del cliente (módulo ``inbox``), pieza de la agenda, la
+# Bandeja y la futura pestaña Contactos.
+router.include_router(contacts.router)
 # Spec 031: los teléfonos de la persona y lo que solo hace la app.
 router.include_router(phones.router)
 # Spec 043: la agenda del negocio (módulo ``reservas``).

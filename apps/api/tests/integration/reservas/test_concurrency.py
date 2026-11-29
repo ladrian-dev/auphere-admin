@@ -94,7 +94,9 @@ async def test_agent_race_through_the_tool_leaves_one_booking(db_session, consol
     shop = await make_reservas(db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"])
     customers: list[uuid.UUID] = []
     for i in range(N):
-        c = Customer(tenant_id=w["tenant_id"], identifier=f"5691000{i:04d}", preferences={})
+        # Spec 086 (4.4): con teléfono, o el agente lo pide antes de reservar.
+        phone = f"5691000{i:04d}"
+        c = Customer(tenant_id=w["tenant_id"], identifier=phone, phone=phone, preferences={})
         db_session.add(c)
         await db_session.flush()
         customers.append(c.id)

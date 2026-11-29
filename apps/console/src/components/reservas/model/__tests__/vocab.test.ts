@@ -87,9 +87,19 @@ describe("the words of Reservas", () => {
     });
     expect(failureMessage({ status: 403 }).key).toBe("common.forbidden");
     expect(failureMessage({ status: 500 }).key).toBe("common.error.backend");
+    // Spec 086 (UI-3): a write after the session expired says so, and asks to sign in again.
+    expect(failureMessage({ status: 401, code: "session_expired" })).toEqual({ key: "reservas.error.sessionExpired", signIn: true });
+    expect(t("es", "reservas.error.sessionExpired" as MessageKey)).toBe("Tu sesión caducó. Vuelve a iniciar sesión.");
+    expect(t("en", "reservas.error.sessionExpired" as MessageKey)).toBe("Your session expired. Sign in again.");
+    expect(failureMessage({ status: 401 }).key).toBe("common.forbidden");
     for (const code of ["invalid_transition", "hours_missing", "wrong_mode"]) {
       expect(has(failureMessage({ status: 409, code }).key)).toBe(true);
     }
+    // Spec 086 (contract §3): the contact picked is gone, or has no phone and none was written.
+    expect(failureMessage({ status: 404, code: "contact_not_found" }).key).toBe("reservas.error.contactNotFound");
+    expect(failureMessage({ status: 422, code: "phone_required" }).key).toBe("reservas.error.phoneRequired");
+    expect(failureMessage({ status: 422 }).key).toBe("reservas.error.invalid");
+    expect(failureMessage({ status: 404 }).key).toBe("common.error.backend");
   });
 
   it("initials and first names for avatars and sentences", () => {
@@ -158,6 +168,15 @@ describe("a booking's history, in words", () => {
     );
     const failed = eventLine(ev("notify_failed", { data: { why: "no_template" } }), ctx);
     expect(t("es", failed.key as MessageKey, failed.vars)).toContain("No se pudo avisar por WhatsApp");
+  });
+
+  it("spec 086 (4.2): a notice without a channel says the contact has no phone, not that WhatsApp is missing", () => {
+    const line = eventLine(ev("notify_failed", { data: { kind: "reminder", why: "no_channel" } }), ctx);
+    expect(t("es", line.key as MessageKey, line.vars)).toBe("No se avisó: el contacto no tiene un teléfono al que escribir.");
+    expect(t("en", line.key as MessageKey, line.vars)).toBe("Not sent: the contact has no phone to write to.");
+    // The other reasons keep their sentence.
+    const noPhone = eventLine(ev("notify_failed", { data: { why: "no_phone" } }), ctx);
+    expect(noPhone.key).toBe("reservas.event.notifyFailed");
   });
 
   it("the origin: the agent by WhatsApp, a person by phone, the waitlist, a walk-in", () => {

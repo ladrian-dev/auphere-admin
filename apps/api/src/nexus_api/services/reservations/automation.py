@@ -48,13 +48,13 @@ from nexus_api.db.models import (
     ReservationStaff,
     ReservationWaitlist,
 )
+from nexus_api.services.contacts import whatsapp_phone
 from nexus_api.services.reservations import waitlist
 from nexus_api.services.reservations.core import (
     SYSTEM,
     Ctx,
     add_event,
     cancel_booking,
-    phone_digits,
 )
 from nexus_api.services.reservations.templates import VARIABLES as TEMPLATE_CATALOG_VARIABLES
 
@@ -83,7 +83,10 @@ TEMPLATE_LANGUAGE = "es"
 
 #: Razones de ``skipped``. ``stale``: lo que se iba a decir ya no aplica (la
 #: reserva se confirmó o se canceló antes de que saliera la pregunta); no es un
-#: fallo de aviso y no deja ``notify_failed``.
+#: fallo de aviso y no deja ``notify_failed``. ``no_phone``: ni teléfono ni
+#: contacto. ``no_channel``: el negocio no tiene un WhatsApp con el que escribir o,
+#: desde la spec 086 (4.2), el contacto no tiene un WhatsApp al que escribirle (uno
+#: de Instagram o Messenger sin teléfono).
 SKIP_NO_PHONE = "no_phone"
 SKIP_NO_TEMPLATE = "no_template"
 SKIP_OPTED_OUT = "opted_out"
@@ -606,10 +609,11 @@ async def compose(session: AsyncSession, ctx: Ctx, row: ReservationOutbox, now: 
         "detalle": detail,
         "minutos": str(offer.window_minutes) if offer is not None else "",
     }
-    digits = phone_digits(phone)
-    if digits is None and customer_id is not None:
-        customer = await session.get(Customer, customer_id)
-        digits = phone_digits(customer.identifier) if customer is not None else None
+    # Spec 086 (R3): el teléfono de la cita; si no, el del contacto, con la regla
+    # única. Nunca el id de Meta de Instagram o Messenger, ni un BSUID: tampoco el
+    # que una cita del agente de antes guardó como teléfono de la cita.
+    customer = await session.get(Customer, customer_id) if customer_id is not None else None
+    digits = await whatsapp_phone(session, customer, phone)
     return Notice(
         kind=row.kind,
         template=template,

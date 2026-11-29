@@ -20,11 +20,25 @@ const CENT_STEP = MICROS_PER_UNIT / 100;
  * Son la URL (`?days=&client=&line=`): lo que se ve se puede compartir.
  */
 /** El periodo y el cliente — spec 072 (4.2, D3): sin el desplegable de partida. */
-export function SpendFilters({ days, client, clients }: { days: number; client: string; clients: { ref: string; name: string }[] }) {
+export function SpendFilters({
+  days,
+  client,
+  clients,
+  anchor = "gasto",
+}: {
+  days: number;
+  client: string;
+  clients: { ref: string; name: string }[];
+  /** Spec 083 (enmienda, 11.5): encima de toda la pantalla, el filtro no salta a una sección (`null`). */
+  anchor?: string | null;
+}) {
   const t = useT();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  // Spec 086 (UI-5, 7.4): the client on the URL is always an option, so the
+  // selector says what is on screen even when the list does not bring it.
+  const options = client && !clients.some((c) => c.ref === client) ? [...clients, { ref: client, name: client }] : clients;
   const go = (next: Record<string, string>) => {
     const sp = new URLSearchParams(params?.toString() ?? "");
     for (const [k, v] of Object.entries(next)) {
@@ -32,7 +46,7 @@ export function SpendFilters({ days, client, clients }: { days: number; client: 
       else sp.delete(k);
     }
     const qs = sp.toString();
-    router.push(`${pathname}${qs ? `?${qs}` : ""}#gasto`, { scroll: false });
+    router.push(`${pathname}${qs ? `?${qs}` : ""}${anchor ? `#${anchor}` : ""}`, { scroll: false });
   };
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2" data-slot="spend-filters">
@@ -47,7 +61,7 @@ export function SpendFilters({ days, client, clients }: { days: number; client: 
       />
       <NativeSelect wrapperClassName="max-w-56" aria-label={t("money.chart.client")} value={client} onChange={(e) => go({ client: e.target.value })}>
         <option value="">{t("money.chart.allClients")}</option>
-        {clients.map((c) => (
+        {options.map((c) => (
           <option key={c.ref} value={c.ref}>
             {c.name}
           </option>

@@ -86,6 +86,12 @@ SERVER_SIDE_ARGS: Final = frozenset(
         # encender el alta (staging, 2026-11-16). ``quedate.create_host`` sigue
         # fuera: es de equipo y está pendiente de la decisión del /cso del 16.
         ("quedate.register_me", "email"),
+        # Spec 086 (requisitos 4.4 y 2.9, research R9): el teléfono de la propia
+        # persona del turno, que el agente le pide cuando su contacto no tiene uno al
+        # que escribir. Se guarda en ese contacto o, si es de otro, va solo a la cita,
+        # con la misma respuesta. Sin esta entrada el constructor escondería
+        # ``reservas.create`` y el validador la rechazaría.
+        ("reservas.create", "phone"),
     }
 )
 #: Spec 047, 70.2: las herramientas del inventario, que escriben los datos que la

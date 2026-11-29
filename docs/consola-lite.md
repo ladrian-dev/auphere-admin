@@ -258,7 +258,12 @@ frontera. Lo que impide que sea un agujero:
   16 MB (415/413 con el límite), comprobados también en la BFF antes de subir.
 - **Eventos** (`conversation_events`): escalado (con motivo y resumen del
   agente), control tomado, devuelta, resuelta, reabierta. Alimentan el hilo y
-  la actividad del panel. **Nunca texto de mensajes.**
+  la actividad del panel. **Nunca texto de mensajes.** El panel enseña el
+  resumen del último escalado solo si no hay un `resolved` posterior y el
+  escalado no es anterior a `context_from` (spec 082, requisito 4): tras
+  Resolver, o cuando la conversación vuelve a empezar, desaparece. Un escalado
+  nuevo trae el suyo. Es una comparación de fechas en `inbox_view.detail`, sin
+  modelo.
 - **Auditoría** `inbox.*` con `client:<correo>` y sin contenido: longitudes y
   nombres de etiqueta, nunca el texto ni la nota.
 
@@ -342,6 +347,64 @@ comprueba al abrir la línea, no después: por eso la de un **teléfono** (spec
 031) se corta sola a los 5 minutos (`PHONE_LINE_SECONDS`) y un teléfono
 cerrado deja de recibir eventos dentro del plazo de R7.2. La de la web no se
 corta (lo fija `tests/isolation/test_phone_revocation.py`).
+
+**La misma línea lleva Reservas, y la consola abre una sola** (spec 082,
+contrato `specs/082-datos-al-dia/contracts/realtime-082.md`). Toda escritura
+de Reservas que deja historial (`core.add_event`) marca la sesión
+(`reservations/live.mark_changed`), y tras el commit sale
+`reservations.changed` por `inbox:{tenant_id}`, sin datos y una vez por
+transacción. La SSE admite a quien tenga `inbox` **o** `reservas` y reenvía a
+cada persona solo lo de sus módulos: las conversaciones a quien tiene la
+Bandeja, el aviso de reservas a quien tiene Reservas (garantía 1, en
+`tests/isolation/test_082_reservations_changed_scope.py`). La ruta BFF declara
+`maxDuration = 300`, para que la plataforma la corte limpia y el navegador
+reconecte. En la consola, `LiveStreamProvider` (`components/live/`, montado
+por `console-frame.tsx`) abre **una** línea por pestaña y la comparten la
+Bandeja, el contador y la agenda; al volver tras un corte, relee la lista, la
+conversación abierta, el contador y la agenda (`onBack`). Una ráfaga de avisos
+es una sola relectura (300 ms de calma para la agenda, 400 ms para el contador) y,
+aunque los avisos no paren, relee al menos cada 2 s (`LIVE_MAX_WAIT_MS`, spec 086,
+UI-7). El navegador
+reintenta solo, pero se rinde para siempre si un reintento recibe algo que no
+es un 200 con `text/event-stream` (un 502 durante un despliegue) y deja la
+fuente cerrada: entonces la consola la cierra y abre otra tras 1, 2, 5, 10 y
+como mucho 30 s, y vuelve a 1 s en cuanto una abre (`REOPEN_MS`).
+
+**La Bandeja avisa en cualquier pantalla** (spec 082, requisito 3), solo con
+el módulo. Cada entrante suena una vez (`chime.ts`, como mucho una vez cada
+3 s), salvo si esa conversación está abierta y la pestaña se ve; con la
+pestaña oculta sí suena. Con varias pestañas abiertas (spec 086, UI-4;
+`tab-sync.ts`) se ponen de acuerdo por `BroadcastChannel("nexus-inbox")`: cada
+una anuncia la conversación que tiene abierta y a la vista, al cambiar y cada
+10 s, y un anuncio vale 15 s. Si alguna la tiene a la vista, no suena en
+ninguna. Cada `message_id` suena en una sola: la primera que consigue
+`navigator.locks` (`chime:{id}`, `ifAvailable`), que lo retiene 10 s para que el
+mismo aviso llegado tarde a otra no suene; sin Web Locks, una marca en
+`localStorage`. Una pestaña a la que el navegador aún no deja sonar no lo pide, y
+los 3 s entre sonidos cuentan entre pestañas. El sonido se apaga en los ajustes de la Bandeja y se
+guarda en ese navegador (encendido por defecto); si el navegador aún no deja
+sonar, calla sin error hasta el primer toque. El título de la pestaña empieza
+por «(N) » con las no leídas («99+» desde 100). El contador
+(`use-inbox-unread.ts`, `useQuery(["inbox","counts"])`) se relee con cada
+aviso, y cada 60 s solo con la línea caída; con la barra plegada, el número va
+en la esquina del icono, oculto al lector, que ya lee el de la insignia. Verde
+o neutro, nunca ámbar.
+
+**Cada contacto se reconoce** (spec 082, requisito 5). Sin foto, el avatar
+(`contact-avatar.tsx`) lleva las iniciales sobre uno de seis tonos de
+`@nexus/ui` (verdes, el neutro y el azul de información; ni ámbar ni rojo),
+elegido por un hash del id de la conversación: el mismo en la lista, la
+cabecera, el panel y cada mensaje del contacto. Todos pasan 4,5:1 en claro y
+en oscuro (`contact-avatar.test.tsx` lo mide sobre `tokens.css`, y la prueba
+de navegador sobre el color pintado). Un nombre sin letras (solo un número)
+lleva el icono de persona, nunca «·». El detalle trae `contact.username`, y la
+cabecera y el panel lo pintan como «@usuario». El nombre sigue al perfil de
+WhatsApp: `upsert_customer(profile_name=…)` guarda el último en
+`customers.preferences.profile_name` y, si cambia, cambia el nombre, salvo
+que lo haya escrito una persona del equipo (`preferences.name_by: "person"`:
+un alta desde Reservas con el nombre escrito, o la agenda del teléfono del
+negocio que rellena un contacto sin nombre). El agente no marca. Sin
+migración.
 
 **Consola**: lista de 320 px, hilo flexible y panel de contacto plegable (por
 defecto plegado bajo 1280 px, recordado por navegador con respaldo en memoria
@@ -441,6 +504,46 @@ url} | null`:
 
 La consola de partners no tiene Bandeja con conversaciones: el partner ve los
 anuncios en el informe de la pestaña Anuncios del cliente (`docs/console.md`).
+
+### Los contactos del cliente (spec 086, requisito 5)
+
+La búsqueda y la ficha de un contacto son del cliente, no de Reservas: hoy las usan
+el campo de cliente de Reservas y «Crear cita» de la Bandeja, y las reutilizará la
+futura pestaña Contactos. Router `api/console/lite/contacts.py`, servicio
+`services/contacts/search.py`. Mismo permiso que la Bandeja (`lite_scope("inbox")`):
+sin el módulo, 403; un partner, 403. Nada de aquí lleva cuerpos de mensaje.
+
+- **`GET /console/lite/contacts?q=&limit=`** → `{items: [ContactSummary]}`.
+  - `q`, de 2 a 80 caracteres (si no, 422). Compara el nombre, el @usuario (con o
+    sin «@»), el teléfono guardado y el identificador, este último solo si es un
+    teléfono: el de un contacto con conversaciones en Instagram, Messenger, TikTok o
+    Telegram es el id de la plataforma, aunque sean cifras, y no se compara. Un `q`
+    con forma de teléfono y al menos 3 cifras se compara por sus cifras y en sus
+    formas (`52`/`521`, `phone_forms`). Los comodines (`%`, `_`) son texto.
+  - Sin `q`, los de actividad más reciente: el barrido de las lecturas de la consola
+    lite pide un 200 a toda ruta sin parámetros.
+  - `limit`, de 1 a 20; 8 por defecto.
+  - Primero los de actividad más reciente (el último mensaje de cualquiera de sus
+    conversaciones, `conversations.last_message_at`); los que no tienen ninguna, al
+    final.
+- **`GET /console/lite/contacts/{contact_id}`** → un `ContactSummary`, o
+  `404 {"code": "contact_not_found"}`, el mismo para uno que no existe, uno de otro
+  cliente y uno del Playground.
+- **`ContactSummary`**: `id`, `name`, `phone`, `username`, `channels`,
+  `last_activity_at` y `has_avatar`.
+  - `phone` es el teléfono de WhatsApp al que se le escribe, con la regla de
+    `whatsapp_phone` sin la cita (`contact_phone`): el guardado o, si no, el
+    identificador de un contacto de WhatsApp. `null` si no tiene: entonces una cita
+    para él pide uno (`phone_required`, [reservas.md](reservas.md)).
+  - `channels` es la lista de canales en los que tiene conversaciones; con el
+    teléfono guardado (R4), un contacto de Instagram puede tener también WhatsApp.
+  - `name` nunca va vacío: sin nombre, `+teléfono`, `@usuario` o el identificador.
+- **Lo que no sale:** los contactos del Playground, ni sus canales. Los duplicados de
+  antes salen, cada uno con lo suyo: la búsqueda no une ni oculta (5.4, 5.5).
+
+Aislamiento en `tests/isolation/test_086_contacts_scope.py` (la vecina del mismo
+partner, con un contacto igual) y en los barridos de siempre
+(`test_lite_client_vs_client.py` tiene `contact_id` en `_FOREIGN`).
 
 ## Varios agentes por cliente
 
@@ -775,3 +878,23 @@ dos controles separados; los botones de cada reserva salen de `allowed`. El
 Panel enseña su bloque (de `/reservas/summary`) y la fila «N reservas de hoy sin
 confirmar». Todo lo demás —dominio, API, agente, crons, plantillas, Google
 Calendar— está en [reservas.md](reservas.md).
+
+**El cliente es un contacto** (spec 086, requisitos 2 y 3). Con el módulo de
+Bandeja, el campo de cliente de los diálogos ofrece los contactos del cliente
+mientras se escribe, y la cita va al que se elige
+([reservas.md](reservas.md#elegir-el-contacto-en-la-consola-spec-086-requisito-2)).
+Sin la Bandeja, nombre y teléfono, como antes. **«Crear reserva»** sale en el
+panel del contacto de una conversación cuando el detalle trae `contact.can_book`
+y `contact.customer_id`. Enlaza a `/reservas?new=1&contact={customer_id}`.
+Reservas lee esos parámetros una vez (`parseNewParam`) y los quita de la
+dirección. **Abre «Nueva reserva» enseguida**, con un esqueleto en el lugar del
+contacto mientras pide la ficha (`getContactAction` → `GET /console/lite/contacts/{contact_id}`).
+Cuando llega, el contacto queda elegido, salvo que la persona ya haya escrito
+otro: lo escrito manda.
+- Si entre tanto se abrió otra ventana o se cerró esta, no la sustituye ni la
+  vuelve a abrir.
+- Con un id que no vale, el diálogo sigue vacío y dice que no lo encontró.
+- Con la sesión caducada, usa el aviso de iniciar sesión de siempre y vuelve a
+  `?new=1&contact=`.
+- Sin Bandeja, no pide la ficha. El texto vive en el
+carril `reservas` (`reservas.contact.book`), no en `inbox`, que la app genera.

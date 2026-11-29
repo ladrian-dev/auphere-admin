@@ -3,9 +3,12 @@
 import { z } from "zod";
 
 import { validPhone } from "@/components/reservas/model/phone";
+import type { SearchParams } from "@/components/reservas/model/url-state";
+import type { ReservasInitial } from "@/components/reservas/reservas-view";
 import { run, type ActionResult } from "@/lib/actions";
 import { backendFor } from "@/lib/backend";
 import type { Hours } from "@/lib/backend/business-sections";
+import type { ContactSummary, ContactsPage } from "@/lib/backend/contacts";
 import {
   WEEKDAYS,
   type BlockCreated,
@@ -23,7 +26,9 @@ import {
   type WaitlistEntry,
 } from "@/lib/backend/reservas";
 import { checkCategory, checkDay, checkDuration, checkPrice, type Checked, type RuleProblem } from "@/lib/business-rules";
-import { resolvePrincipal } from "@/lib/principal";
+import { resolvePrincipal, type ClientPrincipal } from "@/lib/principal";
+
+import { readReservas } from "./read";
 
 /**
  * Server Actions of Reservas (spec 043, T021). Zod on the server, a fresh 60 s
@@ -38,13 +43,41 @@ import { resolvePrincipal } from "@/lib/principal";
  * Writes that create take the `idempotencyKey` the screen generated for that
  * submit (and keeps on a retry); writes that change a booking or the settings
  * take the `version` the screen read, sent as `If-Match`.
+ *
+ * Spec 086 (UI-3): without a session the answer is `401 session_expired`, so
+ * the screen can send the person to sign in and back; without the module (or a
+ * usable membership) it stays `403`, and the screen says Reservas is gone.
  */
 const forbidden = { ok: false as const, status: 403, message: "forbidden" };
+const sessionExpired = { ok: false as const, status: 401, message: "unauthenticated", code: "session_expired" };
+type Denied = typeof forbidden | typeof sessionExpired;
 
-async function reservasPrincipal() {
+async function reservasPrincipal(): Promise<ClientPrincipal | Denied> {
   const res = await resolvePrincipal();
-  if (res.kind !== "ok" || res.principal.kind !== "client") return null;
-  return res.principal.modules.includes("reservas") ? res.principal : null;
+  if (res.kind === "anonymous") return sessionExpired;
+  if (res.kind !== "ok" || res.principal.kind !== "client") return forbidden;
+  return res.principal.modules.includes("reservas") ? res.principal : forbidden;
+}
+
+function denied(p: ClientPrincipal | Denied): p is Denied {
+  return "ok" in p;
+}
+
+/**
+ * Spec 086 (R6, R7): the client's contacts belong to its Inbox. Searching them,
+ * reading one or sending one picked with a booking needs Reservas **and** the
+ * Inbox — Reservas alone must not become a way to read the Inbox's contacts.
+ * The API answers 403 too; the console says it first.
+ */
+async function contactsPrincipal(): Promise<ClientPrincipal | Denied> {
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  return principal.modules.includes("inbox") ? principal : forbidden;
+}
+
+/** A write that carries a contact picked: Reservas and the Inbox. Without one: Reservas, as always. */
+function writerFor(customerId: string | undefined): Promise<ClientPrincipal | Denied> {
+  return customerId ? contactsPrincipal() : reservasPrincipal();
 }
 
 const id = z.string().uuid();
@@ -67,6 +100,8 @@ const phone = z
  */
 const bookingPhone = z.string().trim().max(32).refine(validPhone);
 const note = z.string().trim().max(500).nullable();
+/** Spec 086 (contract §3): the contact picked in the client field; absent = none. */
+const customerId = id.optional();
 const party = z.number().int().min(1).max(1000);
 
 const range = z
@@ -80,12 +115,35 @@ const weekHours = z.object(Object.fromEntries(WEEKDAYS.map((d) => [d, dayHours])
 
 // ── reads ────────────────────────────────────────────────────────────────
 
+/**
+ * Spec 082 (R1.1, R1.2): what the screen shows for a URL, read again. React
+ * Query calls this on every re-read (after a write, on a `reservations.changed`
+ * notice, every 45 s); it reads **exactly** what the page painted first,
+ * through `readReservas`. `booking` is not part of it: the page's link opens a
+ * panel once, a re-read never does. `date: null` is a URL without a date: the
+ * business's today at the time of the re-read, not of the first paint.
+ */
+const screenSchema = z.object({
+  tab: z.enum(["agenda", "waitlist", "settings"]),
+  view: z.enum(["grid", "list"]),
+  period: z.enum(["day", "week", "month"]),
+  date: day.nullable(),
+  staff: id.nullable(),
+});
+export async function reservasScreenAction(raw: unknown): Promise<ActionResult<ReservasInitial>> {
+  const { staff, date, ...rest } = screenSchema.parse(raw);
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  const sp: SearchParams = { ...rest, ...(date ? { date } : {}), ...(staff ? { staff } : {}) };
+  return run(() => readReservas(principal, sp, new Date().toISOString()));
+}
+
 const idSchema = z.object({ id });
 
 export async function bookingDetailAction(raw: unknown): Promise<ActionResult<BookingDetail>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasBooking(p.id));
 }
 
@@ -93,7 +151,7 @@ const serviceSlotsSchema = z.object({ date: day, service_id: id, staff_id: id.op
 export async function serviceSlotsAction(raw: unknown): Promise<ActionResult<ServicesSlots>> {
   const p = serviceSlotsSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasServiceSlots(p));
 }
 
@@ -101,15 +159,34 @@ const capacitySlotsSchema = z.object({ date: day, party_size: party, walkin: z.b
 export async function capacitySlotsAction(raw: unknown): Promise<ActionResult<CapacitySlots>> {
   const p = capacitySlotsSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasCapacitySlots(p));
 }
 
 export async function cancelPreviewAction(raw: unknown): Promise<ActionResult<CancelPreview>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasCancelPreview(p.id));
+}
+
+// ── the client's contacts (spec 086, R6) ─────────────────────────────────
+
+/** `GET /console/lite/contacts?q=` takes 2 to 80 characters. */
+const contactsSearchSchema = z.object({ q: z.string().trim().min(2).max(80) });
+export async function searchContactsAction(raw: unknown): Promise<ActionResult<ContactsPage>> {
+  const p = contactsSearchSchema.parse(raw);
+  const principal = await contactsPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).searchContacts(p.q));
+}
+
+/** One contact, for «Crear reserva» from the Inbox; 404 when it is not (or no longer) the client's. */
+export async function getContactAction(raw: unknown): Promise<ActionResult<ContactSummary>> {
+  const p = idSchema.parse(raw);
+  const principal = await contactsPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).getContact(p.id));
 }
 
 // ── bookings ─────────────────────────────────────────────────────────────
@@ -120,7 +197,7 @@ const createSchema = z.object({
   staff_id: id.nullable().optional(),
   service_id: id.nullable().optional(),
   party_size: party.nullable().optional(),
-  contact: z.object({ name, phone: bookingPhone }),
+  contact: z.object({ name, phone: bookingPhone, customer_id: customerId }),
   note: note.default(null),
   join_waitlist: z.boolean().default(false),
   notify: z.boolean().default(true),
@@ -128,8 +205,8 @@ const createSchema = z.object({
 });
 export async function createBookingAction(raw: unknown): Promise<ActionResult<Booking>> {
   const { idempotencyKey, ...body } = createSchema.parse(raw);
-  const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  const principal = await writerFor(body.contact.customer_id);
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasCreateBooking(body, idempotencyKey));
 }
 
@@ -147,7 +224,7 @@ const moveSchema = z.object({
 export async function moveBookingAction(raw: unknown): Promise<ActionResult<Booking>> {
   const { id: bookingId, version: v, ...body } = moveSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasMoveBooking(bookingId, body, v));
 }
 
@@ -155,7 +232,7 @@ const cancelSchema = z.object({ id, version, notify: z.boolean().default(true), 
 export async function cancelBookingAction(raw: unknown): Promise<ActionResult<CancelledBooking>> {
   const { id: bookingId, version: v, ...body } = cancelSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasCancelBooking(bookingId, body, v));
 }
 
@@ -167,15 +244,22 @@ const transitionSchema = z.object({
 export async function bookingTransitionAction(raw: unknown): Promise<ActionResult<Booking>> {
   const p = transitionSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasTransition(p.id, p.action, p.version));
 }
 
-const walkinSchema = z.object({ party_size: party, name: name.nullable(), idempotencyKey: key });
+/** Spec 086 (contract §3): a walk-in may carry the contact picked and, optional, a real phone for it. */
+const walkinSchema = z.object({
+  party_size: party,
+  name: name.nullable(),
+  customer_id: customerId,
+  phone: bookingPhone.optional(),
+  idempotencyKey: key,
+});
 export async function walkinAction(raw: unknown): Promise<ActionResult<Booking>> {
   const { idempotencyKey, ...body } = walkinSchema.parse(raw);
-  const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  const principal = await writerFor(body.customer_id);
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasWalkin(body, idempotencyKey));
 }
 
@@ -187,14 +271,14 @@ const blockSchema = z
 export async function createBlockAction(raw: unknown): Promise<ActionResult<BlockCreated>> {
   const { idempotencyKey, ...body } = blockSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasCreateBlock(body, idempotencyKey));
 }
 
 export async function removeBlockAction(raw: unknown): Promise<ActionResult<null>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasRemoveBlock(p.id));
 }
 
@@ -214,6 +298,7 @@ const waitlistSchema = z.union([
       date: day,
       time,
       in_person: z.boolean().default(false),
+      customer_id: customerId,
       idempotencyKey: key,
     })
     .refine((v) => v.in_person || (v.phone !== null && validPhone(v.phone)), { path: ["phone"] }),
@@ -224,34 +309,35 @@ const waitlistSchema = z.union([
     staff_id: id.nullable(),
     date: day.nullable(),
     until: day.nullable(),
+    customer_id: customerId,
     idempotencyKey: key,
   }),
 ]);
 export async function addWaitlistAction(raw: unknown): Promise<ActionResult<WaitlistEntry>> {
   const { idempotencyKey, ...body } = waitlistSchema.parse(raw);
-  const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  const principal = await writerFor(body.customer_id);
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasAddWaitlist(body, idempotencyKey));
 }
 
 export async function removeWaitlistAction(raw: unknown): Promise<ActionResult<null>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasRemoveWaitlist(p.id));
 }
 
 export async function offerWaitlistAction(raw: unknown): Promise<ActionResult<SlotOffer>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasOfferWaitlist(p.id));
 }
 
 export async function stopOfferAction(raw: unknown): Promise<ActionResult<SlotOffer>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasStopOffer(p.id));
 }
 
@@ -319,7 +405,7 @@ const settingsSchema = z.object({ version, patch: patchSchema });
 export async function patchSettingsAction(raw: unknown): Promise<ActionResult<ReservasSettings>> {
   const p = settingsSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasPatchSettings(p.patch, p.version));
 }
 
@@ -349,7 +435,7 @@ const hoursPatchSchema = z
 export async function patchBusinessHoursAction(raw: unknown): Promise<ActionResult<Hours>> {
   const p = hoursPatchSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   const problem = firstProblem(...Object.entries(p.days).map(([day, shifts]) => checkDay(shifts ?? [], day)));
   if (problem) return refused(problem);
   return run(() => backendFor(principal).reservasPatchBusinessHours(p));
@@ -360,7 +446,7 @@ const staffSchema = z.object({ name, email, hours: weekHours.nullable(), idempot
 export async function createStaffAction(raw: unknown): Promise<ActionResult<StaffMember>> {
   const { idempotencyKey, ...body } = staffSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasCreateStaff(body, idempotencyKey));
 }
 
@@ -374,14 +460,14 @@ const staffPatchSchema = z.object({
 export async function updateStaffAction(raw: unknown): Promise<ActionResult<StaffMember>> {
   const { id: staffId, ...body } = staffPatchSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasUpdateStaff(staffId, body));
 }
 
 export async function archiveStaffAction(raw: unknown): Promise<ActionResult<null>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasArchiveStaff(p.id));
 }
 
@@ -392,21 +478,21 @@ const connectCalendarSchema = z.object({ id, share: z.boolean() });
 export async function connectStaffCalendarAction(raw: unknown): Promise<ActionResult<{ redirect_url: string }>> {
   const p = connectCalendarSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasConnectStaffCalendar(p.id, p.share));
 }
 
 export async function refreshStaffCalendarAction(raw: unknown): Promise<ActionResult<StaffMember>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasRefreshStaffCalendar(p.id));
 }
 
 export async function staffCalendarsAction(raw: unknown): Promise<ActionResult<{ calendars: StaffCalendarOption[] }>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasStaffCalendars(p.id));
 }
 
@@ -415,7 +501,7 @@ const staffCalendarSchema = z.object({ id, calendar_id: z.string().trim().min(1)
 export async function staffCalendarAction(raw: unknown): Promise<ActionResult<StaffMember>> {
   const p = staffCalendarSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasSetStaffCalendar(p.id, p.calendar_id));
 }
 
@@ -443,7 +529,7 @@ function serviceProblem(body: { duration_minutes?: number; price?: z.infer<typeo
 export async function createServiceAction(raw: unknown): Promise<ActionResult<ReservasService>> {
   const { idempotencyKey, ...body } = serviceSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   const problem = serviceProblem(body);
   if (problem) return refused(problem);
   return run(() => backendFor(principal).reservasCreateService(body, idempotencyKey));
@@ -464,7 +550,7 @@ const servicePatchSchema = z
 export async function updateServiceAction(raw: unknown): Promise<ActionResult<ReservasService>> {
   const { id: serviceId, ...body } = servicePatchSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   const problem = serviceProblem(body);
   if (problem) return refused(problem);
   return run(() => backendFor(principal).reservasUpdateService(serviceId, body));
@@ -473,6 +559,6 @@ export async function updateServiceAction(raw: unknown): Promise<ActionResult<Re
 export async function archiveServiceAction(raw: unknown): Promise<ActionResult<null>> {
   const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
-  if (!principal) return forbidden;
+  if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasArchiveService(p.id));
 }

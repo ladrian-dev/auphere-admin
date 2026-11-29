@@ -7,7 +7,11 @@ la misma revalidación con candado al escribir.
 Dos ejes de aislamiento, como ``booking.*``: el negocio lo resuelve la RLS
 (``tool_session``); **la persona, el turno** (``current_customer_or_refuse``).
 Ninguna herramienta acepta un cliente. Una reserva de otra persona se lee igual
-que una que no existe.
+que una que no existe. ``reservas.create.phone`` (spec 086, 4.4) es el teléfono de
+la propia persona del turno, que el agente pide si su contacto no tiene uno al que
+escribir. Las reglas son las de la consola, en un solo sitio (``create_booking``
+con ``phone_by="agent"``): se guarda en ese contacto o, si es de otro, va solo a la
+cita, y la respuesta es la misma en los dos casos.
 
 Y un tercero desde la spec 047 (requisito 11.4, garantía 9): **los servicios son
 los del agente del turno** —el que contesta en la conversación (``_turn``): el del
@@ -29,8 +33,10 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
+from datetime import date as Date  # noqa: N812 - como en los esquemas
 from typing import Any
 
 import sqlalchemy as sa
@@ -41,6 +47,7 @@ from nexus_api.core.tenant_context import (
 )
 from nexus_api.db.models import (
     Agent,
+    Channel,
     ClientAccess,
     Conversation,
     Customer,
@@ -48,7 +55,9 @@ from nexus_api.db.models import (
     ReservationService,
     ReservationStaff,
 )
+from nexus_api.db.models.reservation import CHANNELS
 from nexus_api.services.business import services_catalog
+from nexus_api.services.contacts import whatsapp_phone
 from nexus_api.services.reception import agent_for_conversation
 from nexus_api.services.reservations import waitlist
 from nexus_api.services.reservations.core import (
@@ -83,6 +92,8 @@ from nexus_mcp.servers.reservas.names import (
     matches,
 )
 from nexus_mcp.servers.reservas.schemas import (
+    FIRST_FREE_TOP,
+    WEEKDAYS,
     AnswerOfferInput,
     AnswerOfferOutput,
     BookingBrief,
@@ -120,7 +131,14 @@ REFUSALS = {
     "not_bookable",
     "not_offered",
     "no_staff",
+    # Spec 086 (4.4): sin teléfono al que escribir, el agente lo pide antes de
+    # reservar. Lo decide ``create_booking`` (``phone_by="agent"``), como en la consola.
+    "phone_required",
 }
+#: Spec 086 (research R9): los canales que una cita admite (``ck_reservations_channel``).
+#: El de la conversación del turno, si cabe; si no, ``whatsapp``, por donde se avisa.
+BOOKING_CHANNELS: tuple[str, ...] = CHANNELS
+FALLBACK_CHANNEL = "whatsapp"
 
 
 def _now() -> datetime:
@@ -176,11 +194,14 @@ async def _mine(
 
 
 async def _contact(session: AsyncSession, customer_id: uuid.UUID) -> tuple[str | None, str | None]:
+    """El nombre y el teléfono de la persona del turno para la cita. Spec 086 (R3):
+    el teléfono sale de la regla única (``whatsapp_phone``); el id de Meta de
+    Instagram o Messenger y el BSUID nunca son un teléfono."""
     cust = await session.get(Customer, customer_id)
     if cust is None:
         return None, None
-    digits = "".join(ch for ch in cust.identifier if ch.isdigit())
-    return cust.name, (f"+{digits}" if len(digits) >= 7 else None)
+    digits = await whatsapp_phone(session, cust)
+    return cust.name, (f"+{digits}" if digits is not None else None)
 
 
 async def _turn(
@@ -212,6 +233,27 @@ async def _turn(
     # Spec 047 (requisito 53): el que contesta en la conversación —el del número
     # o, si Recepción la derivó, el de destino— con sus servicios.
     return conv.id, await agent_for_conversation(session, conv)
+
+
+async def _booking_channel(session: AsyncSession, conversation_id: uuid.UUID | None) -> str:
+    """El canal de la cita del agente: el de la conversación del turno (la que
+    resolvió ``_turn``, nunca un argumento), si la cita lo admite.
+
+    Spec 086 (research R9) quería el de la conversación en vez de ``whatsapp`` fijo,
+    sin migración. Pero la cita solo admite ``whatsapp``, ``phone`` e ``in_person``
+    (``ck_reservations_channel``, y el esquema y los tipos de la consola), así que una
+    conversación de Instagram o Messenger se queda en ``whatsapp``: es por donde se le
+    avisa, con el teléfono que el agente pide. Admitir esos canales es otra decisión
+    (migración, ``reservas_schemas`` y la consola); ``BOOKING_CHANNELS`` la sigue."""
+    if conversation_id is None:
+        return FALLBACK_CHANNEL
+    kind = await session.scalar(
+        sa.select(Channel.type)
+        .join(Conversation, Conversation.channel_id == Channel.id)
+        .where(Conversation.id == conversation_id)
+    )
+    value = kind.value if kind is not None else None
+    return value if value in BOOKING_CHANNELS else FALLBACK_CHANNEL
 
 
 async def _turn_agent(session: AsyncSession) -> uuid.UUID | None:
@@ -378,11 +420,17 @@ class Services(ToolBase):
 class FindSlots(ToolBase):
     name = "reservas.find_slots"
     description = (
-        "Free times on a day, only within the business's opening hours and its rules. "
+        "Free times, only within the business's opening hours and its rules. "
+        "Leave date out when the customer names no day or asks for the earliest: you get "
+        "the first free times from now on, in order and across days, each with its date "
+        "and weekday; offer them in that order, today's first. Pass date only when the "
+        "customer names a day. "
         "Services mode: pass the service (service_id, or service_name as the customer said "
         "it) and the team member (staff_id or staff_name, or omit both for anyone). Capacity "
         "mode: pass party_size. Offer only the times in slots; if closed or empty, say so "
-        "and suggest first_fit or another day. too_soon lists times that are free but closer "
+        "and suggest another day (in capacity mode, first_fit when it has one); "
+        "why_closed none_in_window means nothing is free in the days you may book. "
+        "too_soon lists times that are free but closer "
         "than the notice this business asks of you: do not offer or book them, and never say "
         "there is no availability while too_soon has times; say the business confirms a time "
         "that soon itself and offer to pass the conversation to a person. "
@@ -402,7 +450,7 @@ class FindSlots(ToolBase):
             ctx = await _ctx(session)
             if ctx.hours is None:
                 return FindSlotsOutput(date=payload.date, closed=True, why_closed="hours_missing")
-            if not ctx.day_ranges(payload.date):
+            if payload.date is not None and not ctx.day_ranges(payload.date):
                 return FindSlotsOutput(date=payload.date, closed=True, why_closed="closed")
             not_before = now + _notice(ctx)
             if ctx.mode == "services":
@@ -436,42 +484,60 @@ class FindSlots(ToolBase):
                     )
                 if not await staff_for_service(session, svc):
                     return FindSlotsOutput(date=payload.date, closed=True, why_closed=NO_STAFF)
-                # Spec 064 (1.5): one read from now on, split by the agent's notice.
-                free = await services_free(
-                    session,
-                    ctx,
-                    day=payload.date,
-                    service=svc,
-                    staff_ids=[picked.staff_id] if picked.staff_id else None,
-                    not_before=now,
-                )
                 names = {s.id: s.name for s in await staff_for_service(session, svc)}
-                mine = {t: ids for t, ids in free.items() if _at(ctx, payload, t) >= not_before}
-                return FindSlotsOutput(
-                    date=payload.date,
-                    closed=False,
-                    slots=[
+
+                async def services_day(day: Date) -> tuple[list[SlotOut], list[str]]:
+                    # Spec 064 (1.5): one read from now on, split by the agent's notice.
+                    free = await services_free(
+                        session,
+                        ctx,
+                        day=day,
+                        service=svc,
+                        staff_ids=[picked.staff_id] if picked.staff_id else None,
+                        not_before=now,
+                    )
+                    mine = {t: ids for t, ids in free.items() if _at(ctx, day, t) >= not_before}
+                    return [
                         SlotOut(time=t, staff=[StaffRef(id=i, name=names.get(i, "—")) for i in ids])
                         for t, ids in mine.items()
-                    ],
-                    too_soon=[t for t in free if t not in mine],
+                    ], [t for t in free if t not in mine]
+
+                if payload.date is None:
+                    return await _first_free(ctx, now, services_day)
+                slots, too_soon = await services_day(payload.date)
+                return FindSlotsOutput(
+                    date=payload.date, closed=False, slots=slots, too_soon=too_soon
                 )
             n = payload.party_size or 1
             if n > (ctx.settings.max_party or n):
                 return FindSlotsOutput(date=payload.date, closed=False, why_closed="too_large")
-            cap = await capacity_day(session, ctx, payload.date)
-            slots: list[SlotOut] = []
-            too_soon: list[str] = []
-            for s in cap.slots:
-                if s.at < now:
-                    continue
-                fit = capacity_fit(cap.slots, cap.blocked, cap.people, cap.rules, s.at, n, now=now)
-                if not fit.fits:
-                    continue
-                if s.at < not_before:
-                    too_soon.append(s.at.strftime("%H:%M"))
-                else:
-                    slots.append(SlotOut(time=s.at.strftime("%H:%M"), left=fit.left))
+
+            async def capacity_on(day: Date) -> tuple[list[SlotOut], list[str], Any]:
+                cap = await capacity_day(session, ctx, day)
+                slots: list[SlotOut] = []
+                too_soon: list[str] = []
+                for s in cap.slots:
+                    if s.at < now:
+                        continue
+                    fit = capacity_fit(
+                        cap.slots, cap.blocked, cap.people, cap.rules, s.at, n, now=now
+                    )
+                    if not fit.fits:
+                        continue
+                    if s.at < not_before:
+                        too_soon.append(s.at.strftime("%H:%M"))
+                    else:
+                        slots.append(SlotOut(time=s.at.strftime("%H:%M"), left=fit.left))
+                return slots, too_soon, cap
+
+            if payload.date is None:
+
+                async def capacity_day_slots(day: Date) -> tuple[list[SlotOut], list[str]]:
+                    slots, too_soon, _cap = await capacity_on(day)
+                    return slots, too_soon
+
+                return await _first_free(ctx, now, capacity_day_slots)
+            slots, too_soon, cap = await capacity_on(payload.date)
             nxt = first_fit(cap.slots, cap.blocked, cap.people, cap.rules, n, now=not_before)
             return FindSlotsOutput(
                 date=payload.date,
@@ -482,13 +548,54 @@ class FindSlots(ToolBase):
             )
 
 
+async def _first_free(
+    ctx: Ctx,
+    now: datetime,
+    on_day: Callable[[Date], Awaitable[tuple[list[SlotOut], list[str]]]],
+) -> FindSlotsOutput:
+    """Spec 080, requisito 3: a search without a date. Day by day from today (the
+    business's), skipping the days it is closed, until ``FIRST_FREE_TOP`` free times
+    or the end of the window the agent may book in (``agent_max_days_ahead``). Each
+    time says its date and weekday; ``too_soon`` says the day too."""
+    horizon = now + timedelta(days=ctx.settings.agent_max_days_ahead)
+    first = ctx.today(now)
+    last = ctx.local(horizon).date()
+    found: list[SlotOut] = []
+    too_soon: list[str] = []
+    day = first
+    while day <= last:
+        if ctx.day_ranges(day):
+            slots, soon = await on_day(day)
+            too_soon.extend(f"{day.isoformat()} {t}" for t in soon)
+            for slot in slots:
+                if _at(ctx, day, slot.time) > horizon:
+                    break
+                found.append(
+                    slot.model_copy(update={"date": day, "weekday": WEEKDAYS[day.weekday()]})
+                )
+            if len(found) >= FIRST_FREE_TOP:
+                break
+        if day == last:
+            break
+        day += timedelta(days=1)
+    return FindSlotsOutput(
+        date=None,
+        searched_from=first,
+        searched_to=day,
+        closed=False,
+        why_closed=None if found else "none_in_window",
+        slots=found[:FIRST_FREE_TOP],
+        too_soon=too_soon,
+    )
+
+
 def _notice(ctx: Ctx) -> timedelta:
     return timedelta(minutes=ctx.settings.agent_min_notice_minutes)
 
 
-def _at(ctx: Ctx, payload: FindSlotsInput, hhmm: str) -> datetime:
-    """A slot's ``HH:MM`` on the searched day, in the business's time zone."""
-    at: datetime = ctx.at(payload.date, time.fromisoformat(hhmm))
+def _at(ctx: Ctx, day: Date, hhmm: str) -> datetime:
+    """A slot's ``HH:MM`` on ``day``, in the business's time zone."""
+    at: datetime = ctx.at(day, time.fromisoformat(hhmm))
     return at
 
 
@@ -543,7 +650,9 @@ class Create(ToolBase):
         "or ask the customer which one; never tell them the time is taken. Only 'slot_taken' "
         "means the time is taken. If refused is 'too_soon', the time is closer than the "
         "notice this business asks of you: say the business confirms a time that soon itself "
-        "and offer to pass the conversation to a person; do not say it is taken. Confirm the "
+        "and offer to pass the conversation to a person; do not say it is taken. If refused "
+        "is 'phone_required', nothing was booked: ask the customer for their own phone "
+        "number with country code and call again with it in `phone`. Confirm the "
         "booking to the customer only when booking is returned."
     )
     input_model = CreateInput
@@ -556,7 +665,6 @@ class Create(ToolBase):
         now = _now()
         async with tool_session() as session:
             ctx = await _ctx(session)
-            name, phone = await _contact(session, customer_id)
             conversation_id, agent_id = await _turn(session, customer_id, payload.conversation_id)
             service_id, staff_id = payload.service_id, payload.staff_id
             if ctx.mode == "services":
@@ -573,6 +681,7 @@ class Create(ToolBase):
                         refused=picked.refused, services=picked.services, staff=picked.staff
                     )
                 service_id, staff_id = picked.service.id, picked.staff_id
+            channel = await _booking_channel(session, conversation_id)
             agent_name = (
                 await session.scalar(sa.select(Agent.name).where(Agent.id == agent_id))
                 if agent_id
@@ -586,9 +695,17 @@ class Create(ToolBase):
                         day=payload.date,
                         at=_hm(payload.time),
                         origin="agent",
-                        channel="whatsapp",
-                        contact_name=name,
-                        contact_phone=phone,
+                        channel=channel,
+                        # Spec 086 (4.4, research R9): el teléfono que la persona del
+                        # turno le da, si lo dio. Las reglas son las de la consola, en
+                        # ``create_booking``: ``phone_required`` si su contacto no
+                        # tiene uno al que escribir; guardarlo en ese contacto o, si es
+                        # de otro, dejarlo solo en la cita. ``phone_kept_on_booking``
+                        # no llega al modelo: sin oráculo de enumeración (garantía 8).
+                        # El contacto es el del turno, nunca este número; su nombre
+                        # lo pone ``create_booking``.
+                        contact_phone=payload.phone,
+                        phone_by="agent",
                         party_size=payload.party_size,
                         staff_id=staff_id,
                         service_id=service_id,
@@ -691,9 +808,22 @@ class Cancel(ToolBase):
         async with tool_session() as session:
             ctx = await _ctx(session)
             res = await _mine(session, payload.booking_id, customer_id)
+            # Spec 080, requisito 4: the customer decided (``by``, which the notices
+            # follow), the agent did it (``actor``, which the history shows).
+            agent_id = await _turn_agent(session)
+            agent_name = (
+                await session.scalar(sa.select(Agent.name).where(Agent.id == agent_id))
+                if agent_id
+                else None
+            )
             try:
                 await cancel_booking(
-                    session, ctx, res, by="customer", actor=Actor("customer"), now=now
+                    session,
+                    ctx,
+                    res,
+                    by="customer",
+                    actor=Actor("agent", str(agent_name) if agent_name else None),
+                    now=now,
                 )
             except ReservationError as exc:
                 raise ToolError(exc.code) from None

@@ -1,6 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { axeViolations } from "@nexus/ui/test/axe";
 
 import { LocaleProvider } from "@/i18n/client";
 
@@ -87,6 +89,44 @@ describe("ContactPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "Guardar nota" }));
     expect(await screen.findByText("No se pudo guardar")).toBeInTheDocument();
     expect(box).toHaveValue("Prefiere que le llamen por la tarde");
+  });
+});
+
+/** Spec 086 (T040, requisito 3): «Crear reserva» from the conversation, only for whoever can book. */
+describe("ContactPanel · «Crear reserva»", () => {
+  const CUSTOMER = "22222222-2222-4222-8222-222222222222";
+  const contact = detail().contact;
+
+  it("with Reservas: links to «Nueva reserva» for this contact", async () => {
+    view({ detail: detail({ contact: { ...contact, customer_id: CUSTOMER, can_book: true } }) });
+    const link = screen.getByRole("link", { name: "Crear reserva" });
+    expect(link).toHaveAttribute("href", `/reservas?new=1&contact=${CUSTOMER}`);
+    // next/link updates itself while axe runs: inside act, so React does not warn.
+    let violations: string[] = [];
+    await act(async () => {
+      violations = await axeViolations();
+    });
+    expect(violations).toEqual([]);
+  });
+
+  it("without Reservas, or from an API that does not say, there is none", () => {
+    const { unmount } = render(
+      <LocaleProvider locale="es">
+        <ContactPanel
+          detail={detail({ contact: { ...contact, customer_id: CUSTOMER, can_book: false } })}
+          initials="AT"
+          suggested={[]}
+          now={NOW}
+          onClose={vi.fn()}
+          onTags={vi.fn(async () => true)}
+          onNote={vi.fn(async () => true)}
+        />
+      </LocaleProvider>,
+    );
+    expect(screen.queryByRole("link", { name: "Crear reserva" })).toBeNull();
+    unmount();
+    view();
+    expect(screen.queryByRole("link", { name: "Crear reserva" })).toBeNull();
   });
 });
 

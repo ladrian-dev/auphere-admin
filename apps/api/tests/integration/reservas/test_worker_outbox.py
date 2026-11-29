@@ -8,7 +8,8 @@ espera y, al tercero, la fila queda ``failed``: nunca se reintenta para siempre.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+import uuid
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 import pytest
@@ -18,8 +19,13 @@ from nexus_worker.streams.reservation_outbox_cron import process_tenant as send_
 from nexus_worker.streams.reservations_cron import process_tenant as reservations_tick
 
 from nexus_api.db.models import (
+    Channel,
+    ChannelStatus,
+    ChannelType,
     Conversation,
+    ConversationStatus,
     Customer,
+    Message,
     MessageDirection,
     MessageStatus,
     Reservation,
@@ -490,3 +496,247 @@ async def test_what_goes_out_is_metered_like_any_message(salon, templates, monke
     assert measure["tenant_id"] == tid
     assert measure["conversation_id"] == conv.id
     assert measure["provider_message_id"] == msg.provider_message_id
+
+
+# ── spec 086 (T028): a quién se le escribe ──────────────────────────────────
+#
+# El teléfono del aviso sale de la regla única (``contacts.reach``): el de la cita;
+# si no, el guardado del contacto; si no, su identificador solo si es un teléfono
+# de WhatsApp. Nunca el id de Meta de Instagram o Messenger, ni un BSUID. Y los
+# avisos de Reservas salen siempre por WhatsApp.
+
+BSUID_086 = "CL.400000000000000001"
+IG_086 = "17841400000000086"
+
+
+async def _contact_086(
+    db_session, tenant_id, identifier: str, *, on: tuple[uuid.UUID, ...] = (), **kw: Any
+) -> tuple[uuid.UUID, list[uuid.UUID]]:
+    """Un contacto con una conversación en cada canal de ``on``."""
+    c = Customer(tenant_id=tenant_id, identifier=identifier, preferences={}, **kw)
+    db_session.add(c)
+    await db_session.commit()
+    convs: list[uuid.UUID] = []
+    for channel_id in on:
+        conv = Conversation(
+            tenant_id=tenant_id,
+            channel_id=channel_id,
+            customer_id=c.id,
+            status=ConversationStatus.OPEN,
+        )
+        db_session.add(conv)
+        await db_session.commit()
+        convs.append(conv.id)
+    return c.id, convs
+
+
+async def _instagram_line(db_session, tenant_id) -> uuid.UUID:
+    ch = Channel(
+        tenant_id=tenant_id,
+        type=ChannelType.INSTAGRAM,
+        provider="meta_instagram",
+        provider_identifier="17841499999999986",
+        status=ChannelStatus.ACTIVE,
+    )
+    db_session.add(ch)
+    await db_session.commit()
+    return ch.id
+
+
+async def _reminder_for(
+    salon,
+    customer_id: uuid.UUID,
+    *,
+    conversation_id: uuid.UUID | None = None,
+    phone: str | None = None,
+) -> uuid.UUID:
+    """Una cita del contacto (sin teléfono en la cita, salvo ``phone``), con su
+    recordatorio en cola."""
+    tid = salon["tenant_id"]
+    async with scoped(tid) as s:
+        ctx = await core.load_ctx(s, tid)
+        assert ctx is not None
+        res, _ = await core.create_booking(
+            s,
+            ctx,
+            core.NewBooking(
+                day=future_day(3),
+                at=time(12, 0),
+                origin="agent",
+                channel="whatsapp",
+                contact_name="Gali",
+                contact_phone=phone,
+                staff_id=salon["marcos"],
+                service_id=salon["corte"],
+                notify=False,
+                status="confirmed",
+                customer_id=customer_id,
+                conversation_id=conversation_id,
+            ),
+            actor=core.Actor("agent"),
+            now=datetime.now(UTC),
+        )
+        await core.enqueue_message(
+            s,
+            tenant_id=tid,
+            kind="reminder",
+            dedupe_key=f"reminder:{res.id}",
+            reservation_id=res.id,
+        )
+        return res.id
+
+
+async def _drain_086(tenant_id) -> list[dict[str, Any]]:
+    from nexus_worker.streams import outbound
+
+    from nexus_api.db.base import get_sessionmaker
+    from tests.integration.channels.conftest import FakeWhatsAppAdapter
+
+    adapter = FakeWhatsAppAdapter()
+    await outbound._drain_tenant(get_sessionmaker(), tenant_id, {"meta": adapter}, batch_size=10)
+    return [*adapter.text_calls, *adapter.template_calls]
+
+
+async def _count_086(tenant_id, model: Any) -> int:
+    async with scoped(tenant_id) as s:
+        return int(await s.scalar(sa.select(sa.func.count()).select_from(model)) or 0)
+
+
+async def test_a_bsuid_contact_gets_the_reminder_at_its_saved_phone(
+    db_session, salon, templates
+) -> None:
+    tid = salon["tenant_id"]
+    ana, _ = await _contact_086(
+        db_session, tid, BSUID_086, bsuid=BSUID_086, phone="56911112222", on=(salon["channel_id"],)
+    )
+    rid = await _reminder_for(salon, ana)
+
+    await _send(tid, datetime.now(UTC) + timedelta(minutes=1))
+
+    row = await _row(tid, f"reminder:{rid}")
+    assert (row.status, row.skip_reason) == ("sent", None)
+    [msg] = await messages(tid)
+    async with scoped(tid) as s:
+        conv = await s.get(Conversation, msg.conversation_id)
+        assert conv is not None and (conv.customer_id, conv.channel_id) == (
+            ana,
+            salon["channel_id"],
+        )
+    [call] = await _drain_086(tid)
+    assert call["recipient"] == "56911112222"
+    assert await _count_086(tid, Customer) == 1
+
+
+async def test_an_instagram_contact_without_phone_gets_no_whatsapp(
+    db_session, salon, templates
+) -> None:
+    tid = salon["tenant_id"]
+    ig_line = await _instagram_line(db_session, tid)
+    gali, [ig_conv] = await _contact_086(db_session, tid, IG_086, name="Gali", on=(ig_line,))
+    rid = await _reminder_for(salon, gali, conversation_id=ig_conv)
+
+    await _send(tid, datetime.now(UTC) + timedelta(minutes=1))
+
+    row = await _row(tid, f"reminder:{rid}")
+    assert (row.status, row.skip_reason) == ("skipped", "no_channel")
+    assert ("notify_failed", "system", {"kind": "reminder", "why": "no_channel"}) in await events(
+        tid, rid
+    )
+    # Nada a medias: ni mensaje, ni conversación de WhatsApp, ni contacto nuevo.
+    assert await messages(tid) == []
+    assert await _count_086(tid, Conversation) == 1
+    assert await _count_086(tid, Customer) == 1
+    assert await _drain_086(tid) == []
+
+
+async def test_a_reservation_notice_never_goes_by_instagram(db_session, salon, templates) -> None:
+    """Una cita que el agente cerró por Instagram, de un contacto al que se le
+    guardó el teléfono: el aviso sale por la línea de WhatsApp, a ese teléfono, en
+    ese mismo contacto; por Instagram no sale nada."""
+    tid = salon["tenant_id"]
+    ig_line = await _instagram_line(db_session, tid)
+    gali, [ig_conv] = await _contact_086(
+        db_session, tid, IG_086, name="Gali", phone="34600111222", on=(ig_line,)
+    )
+    rid = await _reminder_for(salon, gali, conversation_id=ig_conv)
+
+    await _send(tid, datetime.now(UTC) + timedelta(minutes=1))
+
+    assert (await _row(tid, f"reminder:{rid}")).status == "sent"
+    [msg] = await messages(tid)
+    async with scoped(tid) as s:
+        conv = await s.get(Conversation, msg.conversation_id)
+        assert conv is not None
+        assert (conv.customer_id, conv.channel_id) == (gali, salon["channel_id"])
+        on_instagram = await s.scalar(
+            sa.select(sa.func.count())
+            .select_from(Message)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .where(Conversation.channel_id == ig_line)
+        )
+        assert on_instagram == 0
+    [call] = await _drain_086(tid)
+    assert call["recipient"] == "34600111222"
+    assert call["from_phone"] != "17841499999999986"
+
+
+# Las citas del agente de antes de la spec 086 llevan como teléfono las cifras del
+# identificador del contacto (``_contact`` de entonces): en Instagram o Messenger,
+# el id de Meta; con solo BSUID, las cifras del BSUID. La «cita vieja» de la spec:
+# no hay a dónde avisar, y la agenda lo enseña.
+
+
+async def test_an_old_agent_booking_with_the_meta_id_as_phone_gets_no_whatsapp(
+    db_session, salon, templates
+) -> None:
+    tid = salon["tenant_id"]
+    ig_line = await _instagram_line(db_session, tid)
+    gali, [ig_conv] = await _contact_086(db_session, tid, IG_086, name="Gali", on=(ig_line,))
+    rid = await _reminder_for(salon, gali, conversation_id=ig_conv, phone=f"+{IG_086}")
+
+    await _send(tid, datetime.now(UTC) + timedelta(minutes=1))
+
+    row = await _row(tid, f"reminder:{rid}")
+    assert (row.status, row.skip_reason) == ("skipped", "no_channel")
+    assert ("notify_failed", "system", {"kind": "reminder", "why": "no_channel"}) in await events(
+        tid, rid
+    )
+    assert await messages(tid) == []
+    assert await _count_086(tid, Conversation) == 1
+
+
+async def test_an_old_agent_booking_with_the_bsuid_digits_uses_the_saved_phone(
+    db_session, salon, templates
+) -> None:
+    tid = salon["tenant_id"]
+    ana, _ = await _contact_086(
+        db_session, tid, BSUID_086, bsuid=BSUID_086, phone="56911112222", on=(salon["channel_id"],)
+    )
+    rid = await _reminder_for(salon, ana, phone="+400000000000000001")  # cifras del BSUID
+
+    await _send(tid, datetime.now(UTC) + timedelta(minutes=1))
+
+    assert (await _row(tid, f"reminder:{rid}")).status == "sent"
+    [call] = await _drain_086(tid)
+    assert call["recipient"] == "56911112222"
+
+
+async def test_a_console_contact_from_before_still_gets_its_notice(
+    db_session, salon, templates
+) -> None:
+    """Un contacto creado desde la agenda antes de la spec 086: el teléfono en el
+    identificador, sin ``phone`` y sin conversaciones. La cita lleva ese teléfono, y
+    el aviso sale a él."""
+    tid = salon["tenant_id"]
+    legacy, _ = await _contact_086(db_session, tid, DIGITS, name="Ana")
+    rid = await _reminder_for(salon, legacy, phone=PHONE)
+
+    await _send(tid, datetime.now(UTC) + timedelta(minutes=1))
+
+    assert (await _row(tid, f"reminder:{rid}")).status == "sent"
+    [msg] = await messages(tid)
+    async with scoped(tid) as s:
+        conv = await s.get(Conversation, msg.conversation_id)
+        assert conv is not None and conv.customer_id == legacy
+    [call] = await _drain_086(tid)
+    assert call["recipient"] == DIGITS
