@@ -477,6 +477,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/console/lite/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Contacts */
+        get: operations["list_contacts_console_lite_contacts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/lite/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Contact */
+        get: operations["read_contact_console_lite_contacts__contact_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/console/lite/corrections/{correction_id}": {
         parameters: {
             query?: never;
@@ -2130,6 +2164,11 @@ export interface components {
             origin: "agent" | "person" | "waitlist" | "walkin";
             /** Party Size */
             party_size: number;
+            /**
+             * Phone Kept On Booking
+             * @default false
+             */
+            phone_kept_on_booking: boolean;
             price: components["schemas"]["nexus_api__api__console__lite__reservas_schemas__MoneyOut"] | null;
             service: components["schemas"]["BookingServiceOut"] | null;
             staff: components["schemas"]["RefOut"] | null;
@@ -2206,6 +2245,11 @@ export interface components {
             origin: "agent" | "person" | "waitlist" | "walkin";
             /** Party Size */
             party_size: number;
+            /**
+             * Phone Kept On Booking
+             * @default false
+             */
+            phone_kept_on_booking: boolean;
             price: components["schemas"]["nexus_api__api__console__lite__reservas_schemas__MoneyOut"] | null;
             service: components["schemas"]["BookingServiceOut"] | null;
             staff: components["schemas"]["RefOut"] | null;
@@ -2374,6 +2418,11 @@ export interface components {
             origin: "agent" | "person" | "waitlist" | "walkin";
             /** Party Size */
             party_size: number;
+            /**
+             * Phone Kept On Booking
+             * @default false
+             */
+            phone_kept_on_booking: boolean;
             price: components["schemas"]["nexus_api__api__console__lite__reservas_schemas__MoneyOut"] | null;
             service: components["schemas"]["BookingServiceOut"] | null;
             staff: components["schemas"]["RefOut"] | null;
@@ -2488,8 +2537,18 @@ export interface components {
         };
         /** ContactDetailOut */
         ContactDetailOut: {
+            /**
+             * Can Book
+             * @default false
+             */
+            can_book: boolean;
             /** Conversations */
             conversations: number;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
             /** First Message At */
             first_message_at: string | null;
             /** Handle */
@@ -2507,10 +2566,41 @@ export interface components {
         };
         /** ContactIn */
         ContactIn: {
+            /** Customer Id */
+            customer_id?: string | null;
             /** Name */
             name: string;
             /** Phone */
             phone?: string | null;
+        };
+        /** ContactListOut */
+        ContactListOut: {
+            /** Items */
+            items: components["schemas"]["ContactSummaryOut"][];
+        };
+        /**
+         * ContactSummaryOut
+         * @description Un contacto del cliente (contrato §1). ``phone`` es el de WhatsApp al que se
+         *     le escribe, o ``null``: entonces una cita para él pide uno (spec 086, 2.4).
+         */
+        ContactSummaryOut: {
+            /** Channels */
+            channels: string[];
+            /** Has Avatar */
+            has_avatar: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Activity At */
+            last_activity_at: string | null;
+            /** Name */
+            name: string;
+            /** Phone */
+            phone: string | null;
+            /** Username */
+            username: string | null;
         };
         /** ConversationDetailOut */
         ConversationDetailOut: {
@@ -4425,6 +4515,11 @@ export interface components {
             offer: components["schemas"]["EntryOfferOut"] | null;
             /** Party Size */
             party_size: number;
+            /**
+             * Phone Kept On Booking
+             * @default false
+             */
+            phone_kept_on_booking: boolean;
             service: components["schemas"]["BookingServiceOut"] | null;
             staff: components["schemas"]["RefOut"] | null;
             /**
@@ -4435,6 +4530,8 @@ export interface components {
         };
         /** WaitlistIn */
         WaitlistIn: {
+            /** Customer Id */
+            customer_id?: string | null;
             /** Date */
             date?: string | null;
             /**
@@ -4476,10 +4573,14 @@ export interface components {
         };
         /** WalkinIn */
         WalkinIn: {
+            /** Customer Id */
+            customer_id?: string | null;
             /** Name */
             name?: string | null;
             /** Party Size */
             party_size: number;
+            /** Phone */
+            phone?: string | null;
         };
         /** WindowOut */
         WindowOut: {
@@ -5659,6 +5760,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiteAgentChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_contacts_console_lite_contacts_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Name, @username or phone; without it, the most recent contacts */
+                q?: string | null;
+            };
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_contact_console_lite_contacts__contact_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path: {
+                /** @description Contact id (of the session's client) */
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactSummaryOut"];
                 };
             };
             /** @description Validation Error */
