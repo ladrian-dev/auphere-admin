@@ -7,7 +7,11 @@ la misma revalidación con candado al escribir.
 Dos ejes de aislamiento, como ``booking.*``: el negocio lo resuelve la RLS
 (``tool_session``); **la persona, el turno** (``current_customer_or_refuse``).
 Ninguna herramienta acepta un cliente. Una reserva de otra persona se lee igual
-que una que no existe.
+que una que no existe. ``reservas.create.phone`` (spec 086, 4.4) es el teléfono de
+la propia persona del turno, que el agente pide si su contacto no tiene uno al que
+escribir. Las reglas son las de la consola, en un solo sitio (``create_booking``
+con ``phone_by="agent"``): se guarda en ese contacto o, si es de otro, va solo a la
+cita, y la respuesta es la misma en los dos casos.
 
 Y un tercero desde la spec 047 (requisito 11.4, garantía 9): **los servicios son
 los del agente del turno** —el que contesta en la conversación (``_turn``): el del
@@ -43,6 +47,7 @@ from nexus_api.core.tenant_context import (
 )
 from nexus_api.db.models import (
     Agent,
+    Channel,
     ClientAccess,
     Conversation,
     Customer,
@@ -50,7 +55,9 @@ from nexus_api.db.models import (
     ReservationService,
     ReservationStaff,
 )
+from nexus_api.db.models.reservation import CHANNELS
 from nexus_api.services.business import services_catalog
+from nexus_api.services.contacts import whatsapp_phone
 from nexus_api.services.reception import agent_for_conversation
 from nexus_api.services.reservations import waitlist
 from nexus_api.services.reservations.core import (
@@ -124,7 +131,14 @@ REFUSALS = {
     "not_bookable",
     "not_offered",
     "no_staff",
+    # Spec 086 (4.4): sin teléfono al que escribir, el agente lo pide antes de
+    # reservar. Lo decide ``create_booking`` (``phone_by="agent"``), como en la consola.
+    "phone_required",
 }
+#: Spec 086 (research R9): los canales que una cita admite (``ck_reservations_channel``).
+#: El de la conversación del turno, si cabe; si no, ``whatsapp``, por donde se avisa.
+BOOKING_CHANNELS: tuple[str, ...] = CHANNELS
+FALLBACK_CHANNEL = "whatsapp"
 
 
 def _now() -> datetime:
@@ -180,11 +194,14 @@ async def _mine(
 
 
 async def _contact(session: AsyncSession, customer_id: uuid.UUID) -> tuple[str | None, str | None]:
+    """El nombre y el teléfono de la persona del turno para la cita. Spec 086 (R3):
+    el teléfono sale de la regla única (``whatsapp_phone``); el id de Meta de
+    Instagram o Messenger y el BSUID nunca son un teléfono."""
     cust = await session.get(Customer, customer_id)
     if cust is None:
         return None, None
-    digits = "".join(ch for ch in cust.identifier if ch.isdigit())
-    return cust.name, (f"+{digits}" if len(digits) >= 7 else None)
+    digits = await whatsapp_phone(session, cust)
+    return cust.name, (f"+{digits}" if digits is not None else None)
 
 
 async def _turn(
@@ -216,6 +233,27 @@ async def _turn(
     # Spec 047 (requisito 53): el que contesta en la conversación —el del número
     # o, si Recepción la derivó, el de destino— con sus servicios.
     return conv.id, await agent_for_conversation(session, conv)
+
+
+async def _booking_channel(session: AsyncSession, conversation_id: uuid.UUID | None) -> str:
+    """El canal de la cita del agente: el de la conversación del turno (la que
+    resolvió ``_turn``, nunca un argumento), si la cita lo admite.
+
+    Spec 086 (research R9) quería el de la conversación en vez de ``whatsapp`` fijo,
+    sin migración. Pero la cita solo admite ``whatsapp``, ``phone`` e ``in_person``
+    (``ck_reservations_channel``, y el esquema y los tipos de la consola), así que una
+    conversación de Instagram o Messenger se queda en ``whatsapp``: es por donde se le
+    avisa, con el teléfono que el agente pide. Admitir esos canales es otra decisión
+    (migración, ``reservas_schemas`` y la consola); ``BOOKING_CHANNELS`` la sigue."""
+    if conversation_id is None:
+        return FALLBACK_CHANNEL
+    kind = await session.scalar(
+        sa.select(Channel.type)
+        .join(Conversation, Conversation.channel_id == Channel.id)
+        .where(Conversation.id == conversation_id)
+    )
+    value = kind.value if kind is not None else None
+    return value if value in BOOKING_CHANNELS else FALLBACK_CHANNEL
 
 
 async def _turn_agent(session: AsyncSession) -> uuid.UUID | None:
@@ -612,7 +650,9 @@ class Create(ToolBase):
         "or ask the customer which one; never tell them the time is taken. Only 'slot_taken' "
         "means the time is taken. If refused is 'too_soon', the time is closer than the "
         "notice this business asks of you: say the business confirms a time that soon itself "
-        "and offer to pass the conversation to a person; do not say it is taken. Confirm the "
+        "and offer to pass the conversation to a person; do not say it is taken. If refused "
+        "is 'phone_required', nothing was booked: ask the customer for their own phone "
+        "number with country code and call again with it in `phone`. Confirm the "
         "booking to the customer only when booking is returned."
     )
     input_model = CreateInput
@@ -625,7 +665,6 @@ class Create(ToolBase):
         now = _now()
         async with tool_session() as session:
             ctx = await _ctx(session)
-            name, phone = await _contact(session, customer_id)
             conversation_id, agent_id = await _turn(session, customer_id, payload.conversation_id)
             service_id, staff_id = payload.service_id, payload.staff_id
             if ctx.mode == "services":
@@ -642,6 +681,7 @@ class Create(ToolBase):
                         refused=picked.refused, services=picked.services, staff=picked.staff
                     )
                 service_id, staff_id = picked.service.id, picked.staff_id
+            channel = await _booking_channel(session, conversation_id)
             agent_name = (
                 await session.scalar(sa.select(Agent.name).where(Agent.id == agent_id))
                 if agent_id
@@ -655,9 +695,17 @@ class Create(ToolBase):
                         day=payload.date,
                         at=_hm(payload.time),
                         origin="agent",
-                        channel="whatsapp",
-                        contact_name=name,
-                        contact_phone=phone,
+                        channel=channel,
+                        # Spec 086 (4.4, research R9): el teléfono que la persona del
+                        # turno le da, si lo dio. Las reglas son las de la consola, en
+                        # ``create_booking``: ``phone_required`` si su contacto no
+                        # tiene uno al que escribir; guardarlo en ese contacto o, si es
+                        # de otro, dejarlo solo en la cita. ``phone_kept_on_booking``
+                        # no llega al modelo: sin oráculo de enumeración (garantía 8).
+                        # El contacto es el del turno, nunca este número; su nombre
+                        # lo pone ``create_booking``.
+                        contact_phone=payload.phone,
+                        phone_by="agent",
                         party_size=payload.party_size,
                         staff_id=staff_id,
                         service_id=service_id,

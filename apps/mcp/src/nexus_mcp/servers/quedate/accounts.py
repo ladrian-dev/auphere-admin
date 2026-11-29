@@ -32,16 +32,14 @@ from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
     AuditLog,
-    Channel,
-    ChannelType,
     Connector,
-    Conversation,
     Customer,
     CustomerConnectorAccount,
     TenantConnector,
     TenantConnectorStatus,
     TenantCredentials,
 )
+from nexus_api.services.contacts.reach import verified_whatsapp_phone
 from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -253,28 +251,19 @@ class _DbStore:
             await session.commit()
 
     async def customer_phone(self, tenant_id: uuid.UUID, customer_id: uuid.UUID) -> str | None:
-        """El teléfono del canal: ``phone`` si Meta lo dio; si no, ``identifier``, que
-        solo es un teléfono en WhatsApp (en Instagram y Messenger es el id de Meta, y
-        puede ser un BSUID). Nunca lo escribe la persona."""
+        """El teléfono del canal, el que dio Meta (``verified_whatsapp_phone``):
+        ``phone`` si lo dio Meta; si no, ``identifier``, solo si es un teléfono de
+        WhatsApp (en Instagram y Messenger es el id de Meta, y puede ser un BSUID).
+        Nunca uno escrito: desde la spec 086 ``phone`` puede ser un teléfono que la
+        persona dictó al agente o que escribió el equipo (``preferences.phone_by``),
+        y ``_link_existing`` toma este teléfono por prueba de quién es (/cso final)."""
         sm = get_sessionmaker()
         async with sm() as session, tenant_scoped_session(session, tenant_id):
             c = await session.get(Customer, customer_id)
             if c is None:
                 return None
-            raw = c.phone
-            if not raw and (c.identifier or "").isdigit():
-                on_whatsapp = await session.scalar(
-                    select(Conversation.id)
-                    .join(Channel, Channel.id == Conversation.channel_id)
-                    .where(
-                        Conversation.customer_id == customer_id,
-                        Channel.type == ChannelType.WHATSAPP,
-                    )
-                    .limit(1)
-                )
-                raw = c.identifier if on_whatsapp is not None else None
-            digits = "".join(ch for ch in (raw or "") if ch.isdigit())
-            return f"+{digits}" if len(digits) >= 7 else None
+            digits = await verified_whatsapp_phone(session, c)
+            return f"+{digits}" if digits is not None else None
 
     @asynccontextmanager
     async def lock(self, tenant_id: uuid.UUID, customer_id: uuid.UUID) -> AsyncIterator[None]:
