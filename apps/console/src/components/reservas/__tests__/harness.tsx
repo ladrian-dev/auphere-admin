@@ -81,6 +81,11 @@ export function resetMocks() {
   // Spec 082: a re-read is asked for and, unless the test says what it brings, never
   // arrives — the screen keeps what it shows, as a slow network would.
   a.reservasScreenAction.mockImplementation(() => new Promise(() => undefined));
+  // The booking and walk-in dialogs ask for their slots a moment after they open. A test that
+  // does not say what they bring keeps them loading; reset to `undefined`, the late timer threw
+  // in a test that had already passed (CI, PR 82).
+  a.serviceSlotsAction.mockImplementation(() => new Promise(() => undefined));
+  a.capacitySlotsAction.mockImplementation(() => new Promise(() => undefined));
   // Spec 086: the client field searches the contacts as soon as two letters are typed; by
   // default nobody matches, so a test that types a name sees the field of a new name.
   a.searchContactsAction.mockResolvedValue({ ok: true, data: { items: [] } });
