@@ -90,7 +90,8 @@ async def test_the_client_builder_proposes_sections_and_agents_without_writing(
     assert {s.source for s in suggestions} == {"builder"}
     assert not (profile.policies or {}).get("cancellation") and faqs == []
     faq_suggestions = [s for s in suggestions if s.pointer == "/faqs/-"]
-    assert all(s.proposed_value["suggested"] is True for s in faq_suggestions)
+    # Spec 084 (6.1): estar pendiente ya es «por confirmar»; sin una segunda marca.
+    assert faq_suggestions and all("suggested" not in s.proposed_value for s in faq_suggestions)
 
     # 18.2: aceptar, editar o descartar, dato a dato.
     policy = next(s for s in suggestions if s.pointer == "/policies/cancellation")

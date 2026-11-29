@@ -328,6 +328,40 @@ sección; nada entra en el prompt hasta aceptarse. Los agentes que propone se
 guardan en `suggested_agents` y la pestaña Agentes los enseña («Sugerido», «Crear
 este agente» y «Descartar»). Lo descartado no vuelve.
 
+**Pocas, distintas y a petición** (spec 084):
+
+- **Pocas.** Una pasada deja como mucho **2** preguntas nuevas (`MAX_FAQS`), de las
+  **3** candidatas que pide al modelo (`ASK_FAQS`), en el orden en que llegan. El
+  resultado del trabajo cuenta las que dejó (`sections.faqs`) y, en `discarded`, una
+  línea por cada candidata que no dejó por repetir.
+- **Distintas.** «Repetida» es la misma pregunta **normalizada**
+  (`normalize_question`: sin mayúsculas, tildes, signos ni espacios de más) que
+  cualquier pregunta del cliente (confirmada, sugerida o quitada) o cualquier
+  propuesta de pregunta (pendiente, aceptada, editada o descartada), venga de donde
+  venga (`seen_questions`). Dos iguales en la misma pasada: la primera. Lo
+  equivalente con otras palabras se le pide al modelo: además de la ficha, recibe
+  vallado lo **pendiente** (`<pendientes>`) y lo **descartado o quitado**
+  (`<descartadas>`), las 40 más recientes de cada lista, una por línea. Ningún texto
+  de la web, de la ficha, del nicho ni de las listas abre o cierra esas etiquetas
+  (`inert`).
+- **De una en una al escribir.** Dos pasadas del mismo cliente escriben sus
+  propuestas por turnos (`pg_advisory_xact_lock` por cliente), así que la segunda ve
+  lo que dejó la primera.
+- **«Sugerir otra».** Es el mismo trabajo, pedido para una sola pregunta:
+  `POST …/business/builder` con `{"only": "faq"}` (con otra clave, 422) deja
+  `progress.input = {"only": "faq", "reason": "another"}`. Pide solo preguntas, deja
+  como mucho **1** y no toca políticas ni agentes sugeridos; sin modelo, deja la
+  primera del sector que no repite. Con otro igual en marcha del mismo cliente, o en
+  cola desde hace menos de 2 minutos (`REUSE_QUEUED_S`), la API devuelve ese y no
+  encola (ni paga) otro; uno en cola más viejo no lo cogió nadie y el siguiente clic
+  encola otro. No cuenta para la huella
+  de la pasada completa. Paga «Construcción y pruebas» como la pasada (sin partida,
+  `402 build_budget_exhausted` y nada encolado), medido con origen `builder`, tarea
+  `build` y turno `job:{id}`.
+- **Una sola marca.** Lo propuesto es `{q, a}`: estar pendiente ya es «por
+  confirmar». Las propuestas guardadas antes con `suggested: true` se siguen
+  deduplicando y confirmando al aceptarlas.
+
 ## Políticas y preguntas frecuentes
 
 Enmienda del 2026-10-29 (requisito 60.4). Lo que ya entraba en el prompt de todos
