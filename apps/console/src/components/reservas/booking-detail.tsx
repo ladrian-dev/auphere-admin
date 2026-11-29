@@ -320,5 +320,8 @@ function History({ detail: b }: { detail: BookingDetail }) {
   );
 }
 
-/** `notify_failed.data.why` of the contract; anything else reads as «the send failed». */
-const WHY = new Set(["no_phone", "no_template", "opted_out", "no_channel", "send_failed"]);
+/**
+ * `notify_failed.data.why` of the contract; anything else reads as «the send
+ * failed». `no_channel` has a sentence of its own (`events.ts`).
+ */
+const WHY = new Set(["no_phone", "no_template", "opted_out", "send_failed"]);

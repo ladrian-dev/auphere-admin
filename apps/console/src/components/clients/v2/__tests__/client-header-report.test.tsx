@@ -44,7 +44,7 @@ const DETAIL: ClientDetailV2 = {
 /**
  * Spec 083, enmienda del 2026-11-27 (T023; requisito 11.7, D22): la ficha del
  * cliente ya no tiene la pestaña «Informe». Las cifras viven en Métricas, y
- * `/clients/{ref}/report` lleva allí (prueba de `report/page.tsx`).
+ * `/clients/{ref}/report` lleva allí (prueba de `report/route.ts`).
  */
 describe("ClientHeaderV2 · sin la pestaña Informe", () => {
   it("las pestañas son las de antes de la 083, también con todos los permisos", () => {

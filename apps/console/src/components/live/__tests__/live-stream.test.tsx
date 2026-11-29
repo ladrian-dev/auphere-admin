@@ -82,6 +82,31 @@ describe("LiveStreamProvider", () => {
     expect(heard).toContainEqual({ name: "message.new", data: { event: "message.new", conversation_id: "c1", direction: "inbound" } });
   });
 
+  // Spec 086 (UI-7, 6.5): the wait for calm has a ceiling. Without it, events
+  // that never stop for 300 ms (a busy hour) never re-read anything.
+  it.each([
+    ["reservations.changed", keys.reservas],
+    ["message.new", keys.inboxCounts],
+  ] as const)("con %s sin parar, relee al menos cada 2 s sin esperar a que paren (6.5)", (name, key) => {
+    const spy = mount();
+    const es = FakeEventSource.last!;
+    const at: number[] = [];
+    spy.mockImplementation(async (filters) => {
+      if (JSON.stringify(filters?.queryKey) === JSON.stringify(key)) at.push(Date.now());
+    });
+    const start = Date.now();
+    // One event every 100 ms for 5 s.
+    for (let i = 0; i < 50; i++) {
+      act(() => es.emit(name, { event: name, conversation_id: "c1", direction: "inbound" }));
+      act(() => void vi.advanceTimersByTime(100));
+    }
+    const offsets = at.map((t) => t - start);
+    expect(offsets.length).toBeGreaterThanOrEqual(2);
+    // Never more than 2 s without a re-read, from the first event on.
+    for (const [i, t] of offsets.entries()) expect(t - (i === 0 ? 0 : offsets[i - 1]!)).toBeLessThanOrEqual(2_000);
+    expect(5_000 - offsets.at(-1)!).toBeLessThanOrEqual(2_000);
+  });
+
   it("al volver tras un corte relee Reservas y la Bandeja y avisa con back (3.10)", () => {
     const spy = mount();
     const es = FakeEventSource.last!;

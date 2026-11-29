@@ -80,6 +80,7 @@ export function ConversationsSection({
   previous: Report | null;
 }) {
   const t = useT();
+  const locale = useLocale();
   const router = useRouter();
   const headingId = React.useId();
   usePrintInLight();
@@ -129,7 +130,7 @@ export function ConversationsSection({
       {conv.total === 0 ? <EmptyState readonly title={t("metrics.empty")} /> : null}
 
       <Block title={t("metrics.chart.day")}>
-        <Chart title={t("metrics.chart.day")} column={t("metrics.chart.col.day")} columns={dayColumns(t, conv, today)} />
+        <Chart title={t("metrics.chart.day")} column={t("metrics.chart.col.day")} columns={dayColumns(t, conv, today, locale)} />
       </Block>
 
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2 print:grid-cols-2 print:gap-4">
@@ -137,7 +138,7 @@ export function ConversationsSection({
           <Chart title={t("metrics.chart.hour")} column={t("metrics.chart.col.hour")} columns={hourColumns(conv)} />
         </Block>
         <Block title={t("metrics.chart.weekday")}>
-          <Chart title={t("metrics.chart.weekday")} column={t("metrics.chart.col.day")} columns={weekdayColumns(conv)} />
+          <Chart title={t("metrics.chart.weekday")} column={t("metrics.chart.col.day")} columns={weekdayColumns(conv, locale)} />
         </Block>
       </div>
 

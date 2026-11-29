@@ -12,7 +12,8 @@ import type { Booking, CancelPreview } from "@/lib/backend/reservas";
 
 import { useReservas, useWords } from "./context";
 import { formatMinutes } from "./model/dates";
-import { failureMessage, firstName } from "./model/vocab";
+import { firstName } from "./model/vocab";
+import { FailureNote, plainFailure, writeFailure, type WriteFailure } from "./shared";
 
 type Preview = { kind: "loading" } | { kind: "none" } | { kind: "ok"; data: CancelPreview };
 
@@ -29,7 +30,7 @@ export function CancelDialog({ booking: b, onClose }: { booking: Booking; onClos
   const [offer, setOffer] = React.useState<"yes" | "no">("yes");
   const [preview, setPreview] = React.useState<Preview>(mode === "services" ? { kind: "loading" } : { kind: "none" });
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<WriteFailure | null>(null);
   const name = b.contact.name ?? t("reservas.detail.walkinName");
 
   React.useEffect(() => {
@@ -64,11 +65,10 @@ export function CancelDialog({ booking: b, onClose }: { booking: Booking; onClos
         onClose();
         return;
       }
-      const f = failureMessage(res);
-      setError(t(f.key as MessageKey, f.vars));
+      setError(writeFailure(t, res));
       if (res.status === 412 || res.status === 409) refresh();
     } catch {
-      setError(t("common.error.backend"));
+      setError(plainFailure(t("common.error.backend")));
     } finally {
       setBusy(false);
     }
@@ -130,11 +130,7 @@ export function CancelDialog({ booking: b, onClose }: { booking: Booking; onClos
             </p>
           ) : null}
 
-          {error ? (
-            <p role="alert" className="text-sm text-destructive text-pretty">
-              {error}
-            </p>
-          ) : null}
+          <FailureNote failure={error} />
 
           <DialogFooter>
             <Button variant="outline" onClick={guard.close} disabled={busy} autoFocus>

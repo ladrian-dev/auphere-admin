@@ -68,6 +68,14 @@ describe("Consumo · como el prototipo", () => {
     expect(nav.push).toHaveBeenCalledWith("/usage?days=7#gasto", { scroll: false });
   });
 
+  // Spec 086 (UI-5, 7.4): el selector dice el cliente que se está viendo, aunque no venga en la lista.
+  it("el cliente de la dirección sale en el selector y elegido, aunque no esté en la lista", () => {
+    wrap(<SpendFilters days={30} client="nuevo" clients={[{ ref: "flor", name: "Flor" }]} anchor={null} />);
+    const select = screen.getByRole("combobox", { name: "Cliente" }) as HTMLSelectElement;
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Todos los clientes", "Flor", "nuevo"]);
+    expect(select.value).toBe("nuevo");
+  });
+
   it("la tabla: la moneda de la bolsa bajo el nombre y «Abrir ficha del cliente» al final del ⋯", async () => {
     const user = userEvent.setup();
     const { container } = wrap(<UsageClientsTable canWrite days={30} clients={[client(), client({ ref: "cultor", name: "Cultor", bag: M(10) })]} />);

@@ -70,6 +70,28 @@ export function bookingHref(id: string): string {
   return `/reservas?booking=${encodeURIComponent(id)}`;
 }
 
+/**
+ * «Nueva reserva» to open on arrival (spec 086, requisito 3): the Inbox's
+ * «Crear reserva» links to `/reservas?new=1&contact={customer_id}`. `contact`
+ * is the contact's id when it is a UUID; `missing` says a contact came that is
+ * not one (the screen opens «Nueva reserva» empty and says so). Like
+ * `booking`, it is not part of `ReservasUrl`: the screen takes it off the
+ * address once read, and no link of the screen carries it.
+ */
+export type NewArrival = { contact: string | null; missing: boolean };
+
+export function parseNewParam(sp: SearchParams): NewArrival | null {
+  if (one(sp.new) !== "1") return null;
+  const contact = one(sp.contact);
+  if (!contact) return { contact: null, missing: false };
+  return UUID_RE.test(contact) ? { contact, missing: false } : { contact: null, missing: true };
+}
+
+/** `/reservas` opening «Nueva reserva» for a contact (the Inbox's «Crear reserva»). */
+export function newBookingHref(customerId: string): string {
+  return `/reservas?new=1&contact=${encodeURIComponent(customerId)}`;
+}
+
 /** The `/reservas` link for `state` changed by `patch`, without the parts that are the default. */
 export function reservasHref(
   state: ReservasUrl,

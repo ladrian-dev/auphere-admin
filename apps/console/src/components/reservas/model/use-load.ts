@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from "react";
 
 import type { ActionResult } from "@/lib/actions";
 
-export type Loaded<T> = { kind: "idle" } | { kind: "loading" } | { kind: "error" } | { kind: "ok"; data: T };
+/**
+ * `error` carries the refusal's `status` and `code` when the action answered
+ * one (spec 086, UI review): a session that expired or a 403 is told apart from
+ * a read that failed. A throw has neither.
+ */
+export type Loaded<T> =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "error"; status?: number; code?: string | null }
+  | { kind: "ok"; data: T };
 
 /**
  * A read through a Server Action, keyed by what it asks for (spec 043): a
@@ -31,7 +40,7 @@ export function useActionLoad<T>(
       loadRef
         .current()
         .then((res) => {
-          if (live) setResult({ key, value: res.ok ? { kind: "ok", data: res.data } : { kind: "error" } });
+          if (live) setResult({ key, value: res.ok ? { kind: "ok", data: res.data } : { kind: "error", status: res.status, code: res.code ?? null } });
         })
         .catch(() => {
           if (live) setResult({ key, value: { kind: "error" } });

@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import type { Locale, MessageKey } from "@/i18n/messages";
+import type { ContactSummary } from "@/lib/backend/contacts";
 import type {
   Booking,
   BookingsPage,
@@ -38,8 +39,22 @@ export type ReservasData = {
 
 export type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
-/** A new booking, prefilled from a free cell, an hour of the map, or nothing. */
-export type NewPrefill = { date?: string; time?: string; staffId?: string };
+/**
+ * A new booking, prefilled from a free cell, an hour of the map, or nothing.
+ * Spec 086 (3.2): from the Inbox's «Crear reserva», with the conversation's
+ * contact already picked — or `contactMissing` when that contact could not be
+ * found, so the dialog opens empty and says so. `contactLoading`: the dialog
+ * opened at once and that contact is still being read; it lands in this same
+ * dialog (UI review).
+ */
+export type NewPrefill = {
+  date?: string;
+  time?: string;
+  staffId?: string;
+  contact?: ContactSummary;
+  contactMissing?: boolean;
+  contactLoading?: boolean;
+};
 
 export type Overlay =
   | { kind: "detail"; id: string; booking: Booking | null }
@@ -72,6 +87,12 @@ export type ReservasCtx = {
   open: (overlay: Overlay | null) => void;
   /** Mark a booking optimistically while its action travels; `null` takes the mark away. */
   touch: (id: string, patch: Partial<Booking> | null) => void;
+  /**
+   * Spec 086 (6.1): the session expired while something is open — where to sign
+   * in and come back. The open dialog says so where the person is; `null` (or
+   * absent) otherwise.
+   */
+  signIn?: string | null;
 };
 
 const Ctx = React.createContext<ReservasCtx | null>(null);

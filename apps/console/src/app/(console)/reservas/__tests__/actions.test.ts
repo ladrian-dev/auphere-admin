@@ -226,6 +226,96 @@ describe("reservas actions", () => {
     expect(h.backend.reservasCapacitySlots).toHaveBeenCalledWith({ date: "2026-10-23", party_size: 4, walkin: true });
   });
 
+  it("spec 086 (T039, R6, R7): the contacts are for whoever has Reservas and the Inbox, nobody else", async () => {
+    const CONTACT = "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
+    const summary = { id: CONTACT, name: "Gali", phone: null, username: "gali.ok", channels: ["instagram"], last_activity_at: null, has_avatar: true };
+    h.setClient(["reservas", "inbox"]);
+    h.backend.searchContacts.mockResolvedValue({ items: [summary] });
+    expect(await actions.searchContactsAction({ q: "  gal " })).toEqual({ ok: true, data: { items: [summary] } });
+    expect(h.backend.searchContacts).toHaveBeenCalledWith("gal");
+    h.backend.getContact.mockResolvedValue(summary);
+    expect(await actions.getContactAction({ id: CONTACT })).toEqual({ ok: true, data: summary });
+    expect(h.backend.getContact).toHaveBeenCalledWith(CONTACT);
+    // A contact that is not the client's, or does not exist: the API's 404 travels back as it is.
+    h.fail("getContact", 404, "", null);
+    expect(await actions.getContactAction({ id: CONTACT })).toMatchObject({ ok: false, status: 404 });
+    // The API takes from 2 to 80 characters.
+    await expect(actions.searchContactsAction({ q: "g" })).rejects.toThrow();
+    await expect(actions.searchContactsAction({ q: "x".repeat(81) })).rejects.toThrow();
+    await expect(actions.getContactAction({ id: "gali" })).rejects.toThrow();
+
+    // Reservas without the Inbox (or the Inbox without Reservas), and a partner: no contacts.
+    h.backend.searchContacts.mockClear();
+    h.backend.getContact.mockClear();
+    for (const modules of [["reservas"], ["inbox"]]) {
+      h.setClient(modules);
+      expect(await actions.searchContactsAction({ q: "gal" })).toEqual(forbidden);
+      expect(await actions.getContactAction({ id: CONTACT })).toEqual(forbidden);
+    }
+    h.setRole("owner");
+    expect(await actions.searchContactsAction({ q: "gal" })).toEqual(forbidden);
+    expect(h.backend.searchContacts).not.toHaveBeenCalled();
+    expect(h.backend.getContact).not.toHaveBeenCalled();
+  });
+
+  it("spec 086 (T039, contract §3): the contact picked travels with a booking, a waitlist entry and a walk-in", async () => {
+    const CONTACT = "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
+    h.setClient(["reservas", "inbox"]);
+    await actions.createBookingAction({
+      date: "2026-10-23",
+      time: "10:00",
+      staff_id: STAFF,
+      service_id: SERVICE,
+      contact: { name: "Gali", phone: "+34 600 111 222", customer_id: CONTACT },
+      idempotencyKey: KEY,
+    });
+    expect(h.backend.reservasCreateBooking).toHaveBeenLastCalledWith(
+      expect.objectContaining({ contact: { name: "Gali", phone: "+34 600 111 222", customer_id: CONTACT } }),
+      KEY,
+    );
+    await actions.addWaitlistAction({ name: "Gali", phone: "+34 600 111 222", service_id: SERVICE, staff_id: null, date: null, until: null, customer_id: CONTACT, idempotencyKey: KEY });
+    expect(h.backend.reservasAddWaitlist).toHaveBeenLastCalledWith(
+      { name: "Gali", phone: "+34 600 111 222", service_id: SERVICE, staff_id: null, date: null, until: null, customer_id: CONTACT },
+      KEY,
+    );
+    await actions.addWaitlistAction({ name: "Gali", phone: null, party_size: 2, date: "2026-10-23", time: "20:30", in_person: true, customer_id: CONTACT, idempotencyKey: KEY });
+    expect(h.backend.reservasAddWaitlist).toHaveBeenLastCalledWith(
+      { name: "Gali", phone: null, party_size: 2, date: "2026-10-23", time: "20:30", in_person: true, customer_id: CONTACT },
+      KEY,
+    );
+    await actions.walkinAction({ party_size: 2, name: "Gali", customer_id: CONTACT, phone: "+34 600 111 222", idempotencyKey: KEY });
+    expect(h.backend.reservasWalkin).toHaveBeenLastCalledWith({ party_size: 2, name: "Gali", customer_id: CONTACT, phone: "+34 600 111 222" }, KEY);
+    // The walk-in's phone is optional, but when it is there it is a real one.
+    await expect(actions.walkinAction({ party_size: 2, name: "Gali", customer_id: CONTACT, phone: "600", idempotencyKey: KEY })).rejects.toThrow();
+    await expect(
+      actions.createBookingAction({ date: "2026-10-23", time: "10:00", contact: { name: "Gali", phone: "+34 600 111 222", customer_id: "gali" }, idempotencyKey: KEY }),
+    ).rejects.toThrow();
+
+    // Without the Inbox, a contact is not something to send: refused before asking the API.
+    h.backend.reservasCreateBooking.mockClear();
+    h.backend.reservasAddWaitlist.mockClear();
+    h.backend.reservasWalkin.mockClear();
+    h.setClient(["reservas"]);
+    expect(
+      await actions.createBookingAction({
+        date: "2026-10-23",
+        time: "10:00",
+        contact: { name: "Gali", phone: "+34 600 111 222", customer_id: CONTACT },
+        idempotencyKey: KEY,
+      }),
+    ).toEqual(forbidden);
+    expect(
+      await actions.addWaitlistAction({ name: "Gali", phone: "+34 600 111 222", service_id: SERVICE, staff_id: null, date: null, until: null, customer_id: CONTACT, idempotencyKey: KEY }),
+    ).toEqual(forbidden);
+    expect(await actions.walkinAction({ party_size: 2, name: "Gali", customer_id: CONTACT, idempotencyKey: KEY })).toEqual(forbidden);
+    expect(h.backend.reservasCreateBooking).not.toHaveBeenCalled();
+    expect(h.backend.reservasAddWaitlist).not.toHaveBeenCalled();
+    expect(h.backend.reservasWalkin).not.toHaveBeenCalled();
+    // Without a contact, Reservas alone books as it always did.
+    await actions.walkinAction({ party_size: 2, name: null, idempotencyKey: KEY });
+    expect(h.backend.reservasWalkin).toHaveBeenCalledWith({ party_size: 2, name: null }, KEY);
+  });
+
   it("deny a client without Reservas and a partner member, without calling the backend", async () => {
     h.backend.reservasBooking.mockClear();
     h.backend.reservasCreateBooking.mockClear();
@@ -262,6 +352,29 @@ describe("reservas actions", () => {
     await expect(actions.reservasScreenAction({ ...screen, tab: "bookings" })).rejects.toThrow();
     await expect(actions.reservasScreenAction({ ...screen, date: "22/10/2026" })).rejects.toThrow();
     await expect(actions.reservasScreenAction({ ...screen, staff: "not-a-uuid" })).rejects.toThrow();
+  });
+
+  it("spec 086 (UI-3, 6.1 y 6.2): without a session it is a 401 session_expired; without Reservas, the usual 403", async () => {
+    const screen = { tab: "agenda", view: "grid", period: "day", date: "2026-10-22", staff: null };
+    h.backend.reservasSettings.mockClear();
+    h.backend.reservasBooking.mockClear();
+    h.setClient(["reservas"]);
+    h.principalModule.resolvePrincipal.mockResolvedValueOnce({ kind: "anonymous" } as never);
+    expect(await actions.reservasScreenAction(screen)).toMatchObject({ ok: false, status: 401, code: "session_expired" });
+    // Every action of Reservas says the same: the API would answer 401 too.
+    h.principalModule.resolvePrincipal.mockResolvedValueOnce({ kind: "anonymous" } as never);
+    expect(await actions.bookingDetailAction({ id: ID })).toMatchObject({ ok: false, status: 401, code: "session_expired" });
+    // A session without the module, or without a usable membership, is not an expired one.
+    for (const kind of ["no-membership", "suspended", "disabled"]) {
+      h.principalModule.resolvePrincipal.mockResolvedValueOnce({ kind } as never);
+      expect(await actions.reservasScreenAction(screen)).toEqual(forbidden);
+    }
+    h.setClient(["panel", "inbox"]);
+    expect(await actions.reservasScreenAction(screen)).toEqual(forbidden);
+    h.setRole("owner");
+    expect(await actions.reservasScreenAction(screen)).toEqual(forbidden);
+    expect(h.backend.reservasSettings).not.toHaveBeenCalled();
+    expect(h.backend.reservasBooking).not.toHaveBeenCalled();
   });
 
   it("revisión UI-2: without a date the re-read is the business's today; with one it stays on it", async () => {

@@ -276,7 +276,7 @@ describe("Servicios · new booking", () => {
     renderView(data());
     await userEvent.click(screen.getByRole("button", { name: "Nueva reserva" }));
     const dialog = await screen.findByRole("dialog", { name: "Nueva reserva" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Cliente/ }), "Rosa Díaz");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Cliente/ }), "Rosa Díaz");
     await userEvent.type(within(dialog).getByRole("textbox", { name: /Teléfono/ }), "+56 9 3333 4444");
     await userEvent.click(within(dialog).getByRole("button", { name: "Corte y barba · 45 min" }));
     await userEvent.click(await within(dialog).findByRole("button", { name: "18:30" }));
@@ -318,16 +318,39 @@ describe("Servicios · new booking", () => {
     expect(within(dialog).getByText("Elige una hora")).toBeInTheDocument();
   });
 
+  it("a session that expired says so in the dialog, with a link to sign in and come back; the dialog stays with what was typed (spec 086, UI-3)", async () => {
+    window.history.replaceState(null, "", "/reservas?tab=agenda&date=2026-10-22");
+    try {
+      const dialog = await fillAndPick();
+      a.createBookingAction.mockResolvedValueOnce({ ok: false, status: 401, message: "unauthenticated", code: "session_expired" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Guardar reserva" }));
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert).toHaveTextContent("Tu sesión caducó. Vuelve a iniciar sesión.");
+      expect(alert).not.toHaveTextContent("Tu rol no permite esta acción.");
+      const link = within(alert).getByRole("link", { name: "Iniciar sesión" });
+      const to = new URL(link.getAttribute("href")!, "https://console.test");
+      expect(to.pathname).toBe("/login");
+      expect(to.searchParams.get("from")).toBe("/reservas?tab=agenda&date=2026-10-22");
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog", { name: "Nueva reserva" })).toBe(dialog);
+      expect(within(dialog).getByRole("combobox", { name: /Cliente/ })).toHaveValue("Rosa Díaz");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("closing with a name written asks before discarding it (spec 056, historia 6)", async () => {
     a.serviceSlotsAction.mockResolvedValue({ ok: true, data: { date: TODAY, closed: false, slots: [] } });
     renderView(data());
     await userEvent.click(screen.getByRole("button", { name: "Nueva reserva" }));
     const dialog = await screen.findByRole("dialog", { name: "Nueva reserva" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Cliente/ }), "Rosa");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Cliente/ }), "Rosa");
+    // Spec 086: the first Escape closes the list of contacts the name opened (the dialog stays).
+    await userEvent.keyboard("{Escape}");
     await userEvent.keyboard("{Escape}");
     const ask = await screen.findByRole("dialog", { name: "¿Descartar lo que escribiste?" });
     await userEvent.click(within(ask).getByRole("button", { name: "Seguir editando" }));
-    expect(within(screen.getByRole("dialog", { name: "Nueva reserva" })).getByRole("textbox", { name: /Cliente/ })).toHaveValue("Rosa");
+    expect(within(screen.getByRole("dialog", { name: "Nueva reserva" })).getByRole("combobox", { name: /Cliente/ })).toHaveValue("Rosa");
     await userEvent.keyboard("{Escape}");
     await userEvent.click(await screen.findByRole("button", { name: "Descartar" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Nueva reserva" })).toBeNull());
@@ -432,7 +455,7 @@ describe("Servicios · el teléfono es obligatorio (spec 064)", () => {
     renderView(data());
     await userEvent.click(screen.getByRole("button", { name: "Nueva reserva" }));
     const dialog = await screen.findByRole("dialog", { name: "Nueva reserva" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: /Cliente/ }), "Rosa Díaz");
+    await userEvent.type(within(dialog).getByRole("combobox", { name: /Cliente/ }), "Rosa Díaz");
     await userEvent.click(within(dialog).getByRole("button", { name: "Corte y barba · 45 min" }));
     await userEvent.click(await within(dialog).findByRole("button", { name: "18:30" }));
     return dialog;
@@ -453,7 +476,7 @@ describe("Servicios · el teléfono es obligatorio (spec 064)", () => {
 
   it("leaving the name does not say anything about the phone yet", async () => {
     const dialog = await pickWithoutPhone();
-    await userEvent.click(within(dialog).getByRole("textbox", { name: /Cliente/ }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: /Cliente/ }));
     await userEvent.tab();
     expect(within(dialog).queryByText("Escribe el teléfono de quien reserva.")).toBeNull();
     await userEvent.click(within(dialog).getByRole("button", { name: "Guardar reserva" }));
