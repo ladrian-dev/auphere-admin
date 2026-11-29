@@ -32,6 +32,17 @@ export async function startClientBuilderAction(raw: unknown): Promise<ActionResu
   return run(() => backendFor(principal).startClientBuilder(body.ref));
 }
 
+/**
+ * Spec 084 (4.1): «Sugerir otra» en Preguntas frecuentes. El mismo trabajo, pedido para
+ * una sola pregunta; con uno igual en marcha, la API devuelve ese (no se paga dos veces).
+ */
+export async function suggestFaqAction(raw: unknown): Promise<ActionResult<{ job_id: string }>> {
+  const body = z.object({ ref }).parse(raw);
+  const principal = await partner("clients:write");
+  if (!principal) return forbidden;
+  return run(() => backendFor(principal).startClientBuilder(body.ref, { only: "faq" }));
+}
+
 /** El trabajo `client_builder`, para la espera creciente. */
 export async function clientBuilderJobAction(raw: unknown): Promise<ActionResult<QualityJob>> {
   const body = z.object({ ref, job: z.string().uuid() }).parse(raw);
