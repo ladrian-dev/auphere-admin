@@ -1,7 +1,7 @@
 """Bug «aceptar una FAQ la deja sugerida» (``.specify/bugs/aceptar-una-faq-la-deja-sugerida``).
 
-Una pregunta frecuente que propone el constructor llega a ``business_suggestions`` con
-``{"q", "a", "suggested": true}``. Aceptarla es la decisión de una persona: la pregunta
+Una pregunta frecuente que propone el constructor llega a ``business_suggestions`` (hoy
+``{"q", "a"}``; antes de la spec 084, con ``"suggested": true``). Aceptarla es la decisión de una persona: la pregunta
 queda **confirmada**, sale entre las confirmadas, ninguna sugerencia queda pendiente y entra
 en el prompt de los agentes activos del cliente (requisitos 18.2 y 18.3).
 
@@ -88,8 +88,9 @@ async def test_accepting_a_faq_of_the_builder_confirms_it_and_it_reaches_the_pro
     )
     await _client_builder(client, biz, fake_redis)
     first, second, *_rest = await _faq_suggestions(db_session, biz)
-    # La forma que guarda el constructor (y que hay en prod, pendiente de decidir).
-    assert first.proposed_value["suggested"] is True
+    # Spec 084 (6.1): el constructor guarda ``{q, a}``. La forma vieja, con ``suggested``,
+    # que sigue pendiente en prod, la cubre test_084_faq_suggestions (6.2).
+    assert "suggested" not in first.proposed_value
 
     await _decide(client, biz, first.id, {"decision": "accept"})
     await _decide(

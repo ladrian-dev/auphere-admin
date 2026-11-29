@@ -317,7 +317,21 @@ Con la enmienda del 2026-10-29 (T209; requisitos 57.5, 60.4 y 60.5):
   presentarse, lo que ya entraba en el prompt de todos sus agentes; «Editar» las
   escribe las cuatro (`PUT …/policies`, que las sustituye).
 - **Preguntas frecuentes** (`faqs-section.tsx`): las confirmadas, con «Editar» y
-  «Quitar», y «Añadir pregunta»; debajo, «Por confirmar».
+  «Quitar», y «Añadir pregunta»; debajo, «Por confirmar». Spec 084: quien puede
+  escribir ve **dos** por confirmar (las guardadas como sugeridas y luego las
+  propuestas, las más antiguas primero), con el total en el título («Por confirmar ·
+  6»); al decidir una, ocupa su sitio la siguiente. «Sugerir otra» enseña la
+  siguiente que espera sin llamar a nada; sin ninguna esperando, pide una al
+  constructor (`suggestFaqAction`, `POST …/business/builder` con `{only: "faq"}`) y
+  espera el trabajo (como mucho 3 minutos; una consulta que falla no la deja pensando):
+  esqueleto del tamaño de una tarjeta, la lista con `aria-busy` y
+  el botón ocupado con `aria-disabled` (no `disabled`, para que el foco se quede en
+  él). La nueva se enseña aunque ya hubiera dos a la vista y se anuncia en una región
+  `role="status"` siempre montada. Si no sale ninguna distinta, lo dice; si falla,
+  `role="alert"` con «Reintentar»; sin partida, el texto de «Construcción y pruebas»
+  (`money.build.blocked`), sin reintentar. Sin ninguna por confirmar, el botón dice
+  «Sugerir una pregunta». Sin la ficha o sin permiso, no hay botón; quien solo lee ve
+  todas.
 - **Lo sugerido** (`suggestion-card.tsx`, `proposals-model.ts`): cada propuesta
   pendiente de `GET /business` (`/policies/{clave}`, `/faqs/-`) va en su sección,
   marcada «Sugerido · confirma», con de dónde sale («Propuesto a partir de la

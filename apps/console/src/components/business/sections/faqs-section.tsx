@@ -1,17 +1,22 @@
 "use client";
 
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Loader2, Plus, Sparkles } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Button, Field, Input, Textarea, cn } from "@nexus/ui";
+import { Button, Field, Input, Skeleton, Textarea, cn } from "@nexus/ui";
 
 import { archiveFaqAction, createFaqAction, reloadSectionAction, updateFaqAction } from "@/app/(console)/clients/[ref]/business/actions";
-import { decideSuggestionAction } from "@/app/(console)/clients/[ref]/client-v2-actions";
+import { clientBuilderJobAction, suggestFaqAction } from "@/app/(console)/clients/[ref]/business/client-builder-actions";
+import { decideSuggestionAction, getBusinessAction } from "@/app/(console)/clients/[ref]/client-v2-actions";
+import { sleep } from "@/components/builder/builder-model";
+import { waitForJob } from "@/components/builder/quality-model";
 import { RowActions } from "@/components/row-actions";
 import { useT } from "@/i18n/client";
+import type { ClientBuilderResult } from "@/lib/backend/agent-life-types";
+import type { QualityJob } from "@/lib/backend/agent-quality-types";
 import type { Faq, FaqBody, FaqPatch, Faqs, SectionState } from "@/lib/backend/business-sections";
-import type { Suggestion } from "@/lib/backend/client-records";
+import type { BusinessRecord, Suggestion } from "@/lib/backend/client-records";
 
 import { matchesText } from "./business-search";
 import { asFaq, faqSuggestions, sourceKey, type FaqValue } from "./proposals-model";
@@ -24,15 +29,48 @@ export type FaqsActions = {
   archive: (body: { ref: string; revision: number; id: string }) => Promise<Result<Faqs>>;
   decide: (body: { ref: string; id: string; decision: Decision; value?: unknown }) => Promise<Result<unknown>>;
   reload: (body: { ref: string; section: "faqs" }) => Promise<Result<unknown>>;
+  /** Spec 084 (4.1): «Sugerir otra» — el constructor, pedido para una sola pregunta. */
+  suggest: (body: { ref: string }) => Promise<Result<{ job_id: string }>>;
+  poll: (body: { ref: string; job: string }) => Promise<Result<QualityJob>>;
+  load: (body: { ref: string }) => Promise<Result<BusinessRecord>>;
 };
 
+// Flechas perezosas: un test que simula el módulo sin alguna acción solo falla si la usa.
 const SERVER_ACTIONS: FaqsActions = {
   create: (b) => createFaqAction(b),
   update: (b) => updateFaqAction(b),
   archive: (b) => archiveFaqAction(b),
   decide: (b) => decideSuggestionAction(b),
   reload: (b) => reloadSectionAction(b),
+  suggest: (b) => suggestFaqAction(b),
+  poll: (b) => clientBuilderJobAction(b),
+  load: (b) => getBusinessAction(b),
 };
+
+/** Spec 084 (3.1): las que ve a la vez quien decide. */
+const SHOWN = 2;
+/** Lo más que se espera al trabajo antes de decir que no se pudo (los reintentos del modelo caben de sobra). */
+const JOB_WAIT_MS = 180_000;
+
+/** Una por confirmar: guardada como sugerida (`suggested`) o propuesta pendiente (`/faqs/-`). */
+type Pending = { kind: "saved"; faq: Faq } | { kind: "proposal"; suggestion: Suggestion };
+
+/** Spec 084 (3.1): las guardadas como sugeridas y después las propuestas, las más antiguas primero. */
+function pendingQueue(saved: readonly Faq[], proposals: readonly Suggestion[]): Pending[] {
+  const oldest = [...proposals].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return [...saved.map((faq) => ({ kind: "saved" as const, faq })), ...oldest.map((suggestion) => ({ kind: "proposal" as const, suggestion }))];
+}
+
+function pendingId(p: Pending): string {
+  return p.kind === "saved" ? p.faq.id : p.suggestion.id;
+}
+
+function pendingQuestion(p: Pending): string {
+  return p.kind === "saved" ? p.faq.q : (asFaq(p.suggestion.proposed_value)?.q ?? "");
+}
+
+/** «Sugerir otra»: nada en marcha, pensando, sin ninguna distinta o con un fallo que se puede reintentar. */
+type More = { phase: "idle" } | { phase: "thinking" } | { phase: "none" } | { phase: "failed"; message: string; retry: (() => void) | null };
 
 /**
  * «Preguntas frecuentes» de Negocio (spec 047, enmienda del 2026-10-29;
@@ -43,6 +81,12 @@ const SERVER_ACTIONS: FaqsActions = {
  * (`/faqs/-`), marcadas «Sugerido · confirma» con su procedencia y aceptar,
  * editar o descartar. Una guardada como sugerida se acepta con `suggested:
  * false` y se descarta archivándola; una propuesta, con `POST …/decide`.
+ *
+ * Spec 084 (requisito 3): quien decide ve como mucho dos por confirmar, con el total en
+ * el título; al decidir una, ocupa su sitio la siguiente. «Sugerir otra» enseña primero
+ * la siguiente que espera, sin llamar a nada; sin ninguna esperando, pide una al
+ * constructor (esqueleto mientras piensa, la nueva anunciada y el foco en el botón).
+ * Quien solo lee las ve todas, sin botones.
  */
 export function FaqsSection({
   refId,
@@ -53,6 +97,7 @@ export function FaqsSection({
   onStateChange,
   confirmable = false,
   query = "",
+  wait = sleep,
 }: {
   refId: string;
   faqs: Faqs;
@@ -64,6 +109,8 @@ export function FaqsSection({
   confirmable?: boolean;
   /** Spec 073 (4.1): lo buscado arriba de Negocio; las que coinciden salen abiertas. */
   query?: string;
+  /** La espera entre consultas del trabajo; los tests pasan una que no espera. */
+  wait?: (ms: number) => Promise<void>;
 }) {
   const t = useT();
   const suggestedId = React.useId();
@@ -74,8 +121,111 @@ export function FaqsSection({
   const searching = query.trim() !== "";
   const confirmed = faqs.items.filter((f) => !f.suggested && (!searching || matchesText(query, f.q, f.a)));
   const savedSuggested = faqs.items.filter((f) => f.suggested);
-  const proposals = suggestions ?? [];
-  const toConfirm = savedSuggested.length + proposals.length;
+  const queue = pendingQueue(savedSuggested, suggestions ?? []);
+  const toConfirm = queue.length;
+  const [shown, setShown] = React.useState(SHOWN);
+  const visible = canWrite ? queue.slice(0, shown) : queue;
+  const [more, setMore] = React.useState<More>({ phase: "idle" });
+  const [announced, setAnnounced] = React.useState("");
+  const thinking = more.phase === "thinking";
+  // 3.11: sin la ficha no se sabría enseñar lo nuevo; sin permiso, no hay botón (3.10).
+  const canAsk = canWrite && suggestions !== null;
+  const moreRef = React.useRef<HTMLButtonElement>(null);
+  const alive = React.useRef(true);
+  React.useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  function failed(res: { status?: number; code?: string | null } | null, retry: () => void) {
+    const blocked = res?.code === "build_budget_exhausted" || res?.status === 402;
+    setAnnounced("");
+    // 3.9: sin partida, reintentar no sirve; lo dice con el texto de la partida.
+    setMore({ phase: "failed", message: blocked ? t("money.build.blocked") : t("business.faqs.more.failed"), retry: blocked ? null : retry });
+  }
+
+  /** 3.3–3.5: primero lo que espera, sin coste; si no queda nada, el constructor. */
+  function askForAnother() {
+    if (thinking) return;
+    const next = queue[shown];
+    if (next) {
+      setShown(shown + 1);
+      setMore({ phase: "idle" });
+      setAnnounced(t("business.faqs.more.added", { q: pendingQuestion(next) }));
+      return;
+    }
+    void think();
+  }
+
+  /** «Reintentar» se desmonta al pulsarlo: el foco vuelve a «Sugerir otra» (2.4.3). */
+  function retryWith(step: () => Promise<void>) {
+    return () => {
+      moreRef.current?.focus();
+      void step();
+    };
+  }
+
+  function startThinking() {
+    setMore({ phase: "thinking" });
+    setAnnounced(t("business.faqs.more.thinking"));
+  }
+
+  async function think() {
+    startThinking();
+    const again = retryWith(think);
+    const started = await actions.suggest({ ref: refId }).catch(() => null);
+    if (!alive.current) return;
+    if (!started?.ok) return failed(started, again);
+    // Una consulta que revienta (red, despliegue) o que no acaba no deja la tarjeta pensando para siempre.
+    let waited = 0;
+    const done = await waitForJob(() => actions.poll({ ref: refId, job: started.data.job_id }), {
+      wait: (ms) => {
+        waited += ms;
+        return wait(ms);
+      },
+      cancelled: () => !alive.current || waited > JOB_WAIT_MS,
+    }).catch(() => null);
+    if (!alive.current) return;
+    if (!done) return failed(null, again);
+    if (!done.ok) return failed(done, again);
+    if (done.data.status !== "done") return failed({ code: done.data.error_code }, again);
+    const ids = (done.data.result as Partial<ClientBuilderResult> | null)?.sections?.faqs ?? [];
+    if (!ids.length) {
+      setMore({ phase: "none" });
+      setAnnounced(t("business.faqs.more.none"));
+      return;
+    }
+    await reveal(ids);
+  }
+
+  /** La nueva ya está en la ficha: se lee y se enseña, aunque ya hubiera dos a la vista (3.4). */
+  async function reveal(ids: readonly string[]) {
+    const record = await actions.load({ ref: refId }).catch(() => null);
+    if (!alive.current) return;
+    // Reintentar solo vuelve a leer (la pregunta ya está pagada), y enseña que piensa.
+    if (!record?.ok)
+      return failed(
+        record,
+        retryWith(async () => {
+          startThinking();
+          await reveal(ids);
+        }),
+      );
+    const next = faqSuggestions(record.data.suggestions);
+    setSuggestions(next);
+    const fresh = pendingQueue(savedSuggested, next);
+    const at = fresh.findIndex((p) => ids.includes(pendingId(p)));
+    if (at < 0) {
+      setMore({ phase: "none" });
+      setAnnounced(t("business.faqs.more.none"));
+      return;
+    }
+    setShown((n) => Math.max(n, at + 1));
+    setMore({ phase: "idle" });
+    setAnnounced(t("business.faqs.more.added", { q: pendingQuestion(fresh[at]!) }));
+  }
 
   /** Tras un 412: la lista de ahora (con su revisión); lo que se estaba escribiendo se queda. */
   async function reloadAfterConflict(): Promise<boolean> {
@@ -170,24 +320,28 @@ export function FaqsSection({
         <p className="text-sm text-muted-foreground">{t("business.faqs.empty")}</p>
       ) : null}
 
-      {toConfirm ? (
+      {toConfirm || thinking ? (
         <div className="grid min-w-0 gap-2">
           <h3 id={suggestedId} className="text-sm font-medium text-balance">
-            {t("business.faqs.suggested")}
+            {toConfirm ? t("business.faqs.suggested.count", { count: toConfirm }) : t("business.faqs.suggested")}
           </h3>
-          <ul aria-labelledby={suggestedId} className="grid min-w-0 gap-2">
-            {savedSuggested.map((faq) => (
-              <SuggestionCard
-                key={faq.id}
-                title={faq.q}
-                value={{ q: faq.q, a: faq.a }}
-                sourceLabel={t("business.suggested.from.other")}
-                canWrite={canWrite}
-                onDecide={(decision, value) => decideSaved(faq, decision, typeof value === "object" ? value : undefined)}
-                onDecided={() => undefined}
-              />
-            ))}
-            {proposals.map((s) => {
+          <ul aria-labelledby={suggestedId} aria-busy={thinking || undefined} className="grid min-w-0 gap-2">
+            {visible.map((p) => {
+              if (p.kind === "saved") {
+                const faq = p.faq;
+                return (
+                  <SuggestionCard
+                    key={faq.id}
+                    title={faq.q}
+                    value={{ q: faq.q, a: faq.a }}
+                    sourceLabel={t("business.suggested.from.other")}
+                    canWrite={canWrite}
+                    onDecide={(decision, value) => decideSaved(faq, decision, typeof value === "object" ? value : undefined)}
+                    onDecided={() => undefined}
+                  />
+                );
+              }
+              const s = p.suggestion;
               const value = asFaq(s.proposed_value) ?? { q: "", a: "" };
               return (
                 <SuggestionCard
@@ -201,11 +355,61 @@ export function FaqsSection({
                 />
               );
             })}
+            {thinking ? <SuggestionSkeleton /> : null}
           </ul>
+        </div>
+      ) : null}
+      {canAsk ? (
+        <div className="grid min-w-0 gap-2">
+          <div>
+            {/* El foco se queda aquí mientras piensa (3.4): ocupado con aria-disabled, no con disabled, que lo soltaría. */}
+            <Button
+              ref={moreRef}
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-busy={thinking || undefined}
+              aria-disabled={thinking || undefined}
+              className="aria-disabled:cursor-progress"
+              onClick={askForAnother}
+            >
+              {thinking ? <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <Sparkles aria-hidden="true" />}
+              {toConfirm ? t("business.faqs.more") : t("business.faqs.more.first")}
+            </Button>
+          </div>
+          {/* Siempre montada: una región que nace con su texto a menudo no se anuncia. */}
+          <p role="status" className={more.phase === "none" ? "text-sm text-pretty text-muted-foreground" : "sr-only"}>
+            {announced}
+          </p>
+          {more.phase === "failed" ? (
+            <div role="alert" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-pretty text-destructive">
+              <p className="min-w-0 flex-1 basis-48">{more.message}</p>
+              {more.retry ? (
+                <Button type="button" size="sm" variant="outline" onClick={more.retry}>
+                  {t("business.faqs.more.retry")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {suggestions === null ? <p className="text-xs text-pretty text-muted-foreground">{t("business.suggested.unavailable")}</p> : null}
     </SectionFrame>
+  );
+}
+
+/** Spec 084 (3.6): lo que ocupa una sugerencia mientras el constructor piensa. */
+function SuggestionSkeleton() {
+  return (
+    <li aria-hidden="true" data-slot="faq-suggestion-skeleton" className="grid min-w-0 gap-2 rounded-md border border-dashed border-input bg-card p-3">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+        <Skeleton className="h-5 w-3/5 motion-reduce:animate-none" />
+        <Skeleton className="h-5 w-28 motion-reduce:animate-none" />
+      </div>
+      <Skeleton className="h-4 w-2/5 motion-reduce:animate-none" />
+      <Skeleton className="h-5 w-full motion-reduce:animate-none" />
+      <Skeleton className="h-8 w-56 max-w-full motion-reduce:animate-none" />
+    </li>
   );
 }
 
