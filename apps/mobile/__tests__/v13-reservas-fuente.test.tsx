@@ -172,7 +172,9 @@ describe("the example source serves the new actions (R23, for the integrator)", 
   it("moves a reservation to a free slot, and refuses one that is taken", async () => {
     const demo = createDemo("services", null);
     const { today, items } = await pendingAhead(demo);
-    const r = items.find((x) => x.moreActions?.includes("move") && x.date > today);
+    // With a phone, so moving it notifies: the example data gives one to 70 % of
+    // the customers by a draw that changes with the date.
+    const r = items.find((x) => x.moreActions?.includes("move") && x.date > today && x.customer.phone);
     expect(r).toBeTruthy();
     // The first later day with room for the same service and person (Sunday is closed).
     let tomorrow = r!.date;
@@ -184,7 +186,7 @@ describe("the example source serves the new actions (R23, for the integrator)", 
     expect(slot).toBeTruthy();
     const moved = await run(demo.move(r!, { date: tomorrow, time: slot!.time, proId: r!.pro!.id, notify: true }));
     expect(moved).toMatchObject({ date: tomorrow, start: slot!.time });
-    expect(moved.events.at(-2)?.kind ?? moved.events.at(-1)?.kind).toBe("moved");
+    expect(moved.events.slice(-2).map((e) => e.kind)).toEqual(["moved", "notified"]);
     await expect(run(demo.move(moved, { date: tomorrow, time: 0, notify: false }))).rejects.toBeInstanceOf(ApiError);
   });
 
