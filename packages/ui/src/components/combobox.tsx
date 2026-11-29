@@ -132,7 +132,11 @@ export function Combobox({
                 <ComboboxPrimitive.Item
                   key={item}
                   value={item}
-                  className="relative flex w-full cursor-default items-center rounded-md py-1 pr-8 pl-2 text-sm outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                  // La señalada se ve por algo más que el color (WCAG 2.4.7 y
+                  // 1.4.11): `bg-accent` solo daba ~1,7:1 en claro y ~1,1:1 en
+                  // oscuro. El anillo interior es el del foco, a 3:1 sobre el
+                  // acento y sobre el popover (`contrast.test.ts`).
+                  className="relative flex w-full cursor-default items-center rounded-md py-1 pr-8 pl-2 text-sm outline-none select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:ring-2 data-highlighted:ring-ring data-highlighted:ring-inset"
                 >
                   <span className="truncate">{item}</span>
                   <ComboboxPrimitive.ItemIndicator

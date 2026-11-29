@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import { cn } from "../lib/utils";
 
@@ -11,6 +11,13 @@ type EmptyStateProps = {
    *  the 5-states rule unless ``readonly`` is set (analyst views). */
   action?: ReactNode;
   readonly?: boolean;
+  /** The title as a heading, when the empty state is what the page is about
+   *  (it replaces the page's content); a paragraph otherwise. */
+  titleAs?: "h2" | "h3";
+  /** With ``titleAs``: the heading takes ``tabIndex={-1}`` so the screen can
+   *  move focus to it when this state replaces what was there, and focus does
+   *  not fall to the body (WCAG 2.4.3, 4.1.3). */
+  titleRef?: Ref<HTMLHeadingElement>;
   className?: string;
 };
 
@@ -18,7 +25,8 @@ type EmptyStateProps = {
  * "Empty with an action" (Scott Hurff). Dashed frame, centred, one clear
  * next step. Used inside tables (as a full-width row), cards and pages.
  */
-function EmptyState({ icon: Icon, title, description, action, readonly, className }: EmptyStateProps) {
+function EmptyState({ icon: Icon, title, description, action, readonly, titleAs, titleRef, className }: EmptyStateProps) {
+  const Heading = titleAs;
   return (
     <div
       data-slot="empty-state"
@@ -33,7 +41,14 @@ function EmptyState({ icon: Icon, title, description, action, readonly, classNam
           <Icon className="size-5" aria-hidden="true" />
         </span>
       ) : null}
-      <p className="text-sm font-medium text-balance">{title}</p>
+      {Heading ? (
+        // Focused only from code (never by Tab): no ring, as it is not a control.
+        <Heading ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="text-sm font-medium text-balance outline-none">
+          {title}
+        </Heading>
+      ) : (
+        <p className="text-sm font-medium text-balance">{title}</p>
+      )}
       {description ? (
         <p className="max-w-prose text-sm text-pretty text-muted-foreground">{description}</p>
       ) : null}

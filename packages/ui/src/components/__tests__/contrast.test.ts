@@ -103,6 +103,11 @@ const PARES: Par[] = [
   { fg: "--color-status-info", bg: "--card", min: NO_TEXTUAL, nota: "punto de info sobre tarjeta" },
   { fg: "--ring", bg: "--background", min: NO_TEXTUAL, nota: "anillo de foco" },
   { fg: "--ring", bg: "--card", min: NO_TEXTUAL, nota: "anillo de foco sobre tarjeta" },
+  // Spec 086 (revisión de UI): la opción señalada de una lista (Combobox, el
+  // campo de contacto) lleva un anillo interior de `--ring` sobre `bg-accent`,
+  // dentro de un popover. Tiene que verse contra los dos.
+  { fg: "--ring", bg: "--popover", min: NO_TEXTUAL, nota: "anillo de la opción señalada sobre el popover" },
+  { fg: "--ring", bg: "--accent", min: NO_TEXTUAL, nota: "anillo de la opción señalada sobre su fondo" },
   // WCAG 1.4.11 pide 3:1 a lo que **identifica un componente**: el borde de un
   // control entra, una línea de separación no. Por eso se mide `--input` y no
   // `--border`, que es decoración y pedirle 3:1 dejaría la interfaz cargada.

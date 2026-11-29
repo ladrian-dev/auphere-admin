@@ -56,6 +56,21 @@ describe("Combobox", () => {
     expect(screen.getByTestId("valor")).toHaveTextContent("America/Bogota");
   });
 
+  it("la opción señalada se ve por algo más que su color: un anillo interior del color del foco (WCAG 2.4.7, 1.4.11)", async () => {
+    // `bg-accent` solo daba ~1,7:1 en claro y ~1,1:1 en oscuro sobre el
+    // popover: con el teclado no se sabía qué línea iba a elegir Enter.
+    const user = userEvent.setup();
+    render(<Controlado />);
+    const campo = screen.getByRole("combobox", { name: "Zona horaria" });
+    await user.clear(campo);
+    await user.type(campo, "Europe");
+    await screen.findAllByRole("option");
+    await user.keyboard("{ArrowDown}");
+    const señalada = screen.getAllByRole("option").find((o) => o.hasAttribute("data-highlighted"));
+    expect(señalada).toBeDefined();
+    expect(señalada).toHaveClass("data-highlighted:ring-2", "data-highlighted:ring-inset", "data-highlighted:ring-ring");
+  });
+
   it("lo tecleado que no está en la lista no se queda guardado", async () => {
     const user = userEvent.setup();
     render(<Controlado />);
