@@ -188,6 +188,7 @@ async def run_turn(
     timeout_s: float = TURN_TIMEOUT_S,
     model_policy: dict[str, Any] | None = None,
     agenda_ready: bool | None = None,
+    agent_id: uuid.UUID | None = None,
 ) -> TurnOutcome:
     """Un mensaje del cliente simulado y lo que el agente hace con él. El mundo
     cambia en el sitio (agenda, hora, lo que habría hecho). ``model_policy``: la
@@ -198,7 +199,12 @@ async def run_turn(
     dicho por quien llama; el manejador lo usa en vez de leerlo. El playground pasa
     la de verdad («así lo verá su cliente»); la suite del agente, ``True``: mide el
     texto del agente, no lo que le falta al cliente. ``None``: se lee, como en el
-    canal."""
+    canal.
+
+    ``agent_id`` (spec 086, CSO-1, 8.2; garantía 7): el agente que se prueba. Si la
+    versión es de otro, el turno no corre (``LookupError("version_of_another_agent")``)
+    antes de cargar nada más ni llamar a ningún modelo: la RLS deja la versión dentro
+    del negocio, no dentro del agente, y contestaría el otro. ``None``: no se comprueba."""
     from langgraph.checkpoint.memory import MemorySaver
     from nexus_api.core.llm_proxy import (
         llm_proxy_partner_scope,
@@ -215,6 +221,8 @@ async def run_turn(
         cfg = await session.get(AgentConfig, version_id)
         if cfg is None:
             raise LookupError("unknown_version")
+        if agent_id is not None and cfg.agent_id != agent_id:
+            raise LookupError("version_of_another_agent")
         cfg_agent_id = cfg.agent_id
         bundle = await bundle_of(session, tenant_id, cfg)
         connector_tools = await load_connector_tools(session)
