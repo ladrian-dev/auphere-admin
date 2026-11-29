@@ -79,7 +79,10 @@ HANDOFF_EVENTS: Final = ("escalated", "takeover")
 TAKEOVER_AUDITS: Final = ("inbox.takeover", "conversation.takeover")
 #: El freno de reservas (spec 056, ``runtime/booking_brake.AUDIT_ACTION``).
 BRAKE_AUDIT: Final = "agent.booking_brake"
-HANDOFF_AUDITS: Final = (*TAKEOVER_AUDITS, BRAKE_AUDIT)
+#: Spec 086 (BE-3): el único desenlace del freno que pasa la conversación a una
+#: persona. Los otros que audita, ``retried`` y ``grader_fallback``, no: el agente
+#: rehízo la respuesta o usó la de reserva, y nadie del equipo intervino.
+BRAKE_HANDED_OFF: Final = "handed_off"
 #: Quién escribe como persona del negocio (R2): la Bandeja, el panel, el dueño…
 PERSON_ACTORS: Final = ("member", "operator", "owner")
 #: …y lo que la plataforma marca como suyo, el eco de la app incluido.
@@ -167,19 +170,29 @@ def _conversation_target() -> sa.ColumnElement[str]:
     return sa.func.concat(TARGET_PREFIX, sa.cast(Conversation.id, sa.Text))
 
 
+def person_audit() -> sa.ColumnElement[bool]:
+    """Una auditoría que dice que la conversación pasó a una persona: la tomó la
+    Bandeja o el panel, o el freno la pasó (``handed_off``; spec 086, BE-3). Un
+    freno que solo reintentó o usó la respuesta de reserva no."""
+    return sa.or_(
+        AuditLog.action.in_(TAKEOVER_AUDITS),
+        sa.and_(
+            AuditLog.action == BRAKE_AUDIT,
+            AuditLog.after_json["outcome"].astext == BRAKE_HANDED_OFF,
+        ),
+    )
+
+
 def handed_to_person() -> sa.ColumnElement[bool]:
     """«Pasada a una persona» **por historial** (spec 083, requisito 3): en algún
-    momento de la vida de la fila hubo un escalado, un takeover o un freno. Una
-    expresión sobre ``Conversation``, para la lista y las sugerencias."""
+    momento de la vida de la fila hubo un escalado, un takeover o un freno que la
+    pasó. Una expresión sobre ``Conversation``, para la lista y las sugerencias."""
     return sa.or_(
         sa.exists().where(
             ConversationEvent.conversation_id == Conversation.id,
             ConversationEvent.kind.in_(HANDOFF_EVENTS),
         ),
-        sa.exists().where(
-            AuditLog.action.in_(HANDOFF_AUDITS),
-            AuditLog.target == _conversation_target(),
-        ),
+        sa.exists().where(person_audit(), AuditLog.target == _conversation_target()),
         sa.exists().where(Message.conversation_id == Conversation.id, person_wrote()),
     )
 
@@ -361,7 +374,7 @@ def assemble_incidents(
     es su escalado ``booking_unbacked`` (D6). De la más reciente a la más antigua."""
     found = [(conv, at, escalation_cause(actor, reason)) for conv, at, actor, reason in escalations]
     found += [
-        (conv, at, "booking_brake") for conv, at, outcome in brakes if outcome != "handed_off"
+        (conv, at, "booking_brake") for conv, at, outcome in brakes if outcome != BRAKE_HANDED_OFF
     ]
     out: list[Incident] = []
     for conv, at, cause in found:
@@ -437,7 +450,7 @@ async def person_signals(
     for target, at in (
         await session.execute(
             sa.select(AuditLog.target, AuditLog.created_at).where(
-                AuditLog.action.in_(HANDOFF_AUDITS),
+                person_audit(),
                 AuditLog.target.in_(targets),
                 AuditLog.created_at >= since,
             )
@@ -787,6 +800,7 @@ async def agent_conversations(
 
 __all__ = [
     "BRAKE_AUDIT",
+    "BRAKE_HANDED_OFF",
     "DEFAULT_DAYS",
     "MAX_DAYS",
     "SIGNAL_SLACK",
@@ -816,6 +830,7 @@ __all__ = [
     "local_midnight",
     "owns_signal",
     "period_cycles",
+    "person_audit",
     "person_signals",
     "person_wrote",
     "price_micros",

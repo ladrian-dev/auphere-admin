@@ -6,7 +6,8 @@ Una siembra que fija cada bloque del informe de un cliente de Caracas:
   Playground, ni lo importado, ni un ciclo que empezó antes del periodo, ni un
   aviso que nadie contestó;
 - **con persona**, por historial: Bandeja (evento y auditoría, una vez), panel de
-  operador, eco de coexistencia, escalado del agente, puerta y freno;
+  operador, eco de coexistencia, escalado del agente, puerta y el freno que pasó la
+  conversación; el que solo reintentó no (spec 086, BE-3);
 - **primera respuesta**: hasta que el proveedor aceptó el envío del agente;
 - **incidencias**: el freno que pasó la conversación es una, y el texto del
   agente nunca sale;
@@ -208,10 +209,31 @@ class Pilot:
                 )
             )
 
-    async def reservas(self) -> None:
+    async def reservas(self, *, module: bool = True) -> None:
+        """La configuración de reservas y, con ``module``, el módulo encendido (spec
+        086, BE-4: el informe mira el módulo, no la configuración)."""
         async with self.db.begin():
             await _scoped(self.db, self.tenant_id)
             self.db.add(ReservationSettings(tenant_id=self.tenant_id, mode="services"))
+        if module:
+            await self.access(["reservas"])
+
+    async def access(self, modules: list[str]) -> None:
+        """El acceso del cliente con ``modules``, como lo deja el panel de operador."""
+        async with self.db.begin():
+            row = await self.db.get(ClientAccess, self.tenant_id)
+            if row is None:
+                self.db.add(
+                    ClientAccess(
+                        tenant_id=self.tenant_id,
+                        partner_id=self.partner_id,
+                        enabled=False,
+                        modules=modules,
+                        updated_by="operator:tests",
+                    )
+                )
+            else:
+                row.modules = modules
 
     async def reservation(self) -> uuid.UUID:
         rid = uuid.uuid4()
@@ -353,7 +375,8 @@ async def _seed(p: Pilot) -> None:
     f = await p.conversation(T + h(6))
     await p.contact(f, T + h(6))
     await p.event(f, "escalated", "system", T + h(6), {"reason": "no_balance"})
-    # G — el freno paró una respuesta y el agente la rehízo.
+    # G — el freno paró una respuesta y el agente la rehízo: nadie del equipo
+    # intervino, así que es sin persona (spec 086, BE-3).
     g = await p.conversation(T + h(7))
     await p.contact(g, T + h(7))
     await p.audit(g, "agent.booking_brake", T + h(7) + s(7), {"outcome": "retried"})
@@ -402,21 +425,22 @@ async def test_the_report_of_a_pilot(client, db_session, console_world) -> None:
     }
 
     conv = body["conversations"]
-    assert (conv["total"], conv["without_person"], conv["with_person"]) == (10, 3, 7)
-    assert conv["without_person_pct"] == 30.0
+    assert (conv["total"], conv["without_person"], conv["with_person"]) == (10, 4, 6)
+    assert conv["without_person_pct"] == 40.0
     series = {row["day"]: row for row in conv["series"]}
     assert len(series) == 7
     assert series[BASE.isoformat()] == {
         "day": BASE.isoformat(),
-        "without_person": 2,
-        "with_person": 7,
+        "without_person": 3,
+        "with_person": 6,
     }
     nxt = (BASE + timedelta(days=1)).isoformat()
     assert series[nxt] == {"day": nxt, "without_person": 1, "with_person": 0}
 
     # Enmienda 2026-11-27 (13.1): por hora local del primer mensaje y por día de la
     # semana (ISO, lunes = 1). A cuenta dos veces a las 12 (dos ciclos), B a las 12:01,
-    # C a H de 14 a 20 con persona y K a las 23:30 de Caracas, no a las 3:30 UTC.
+    # C a F y H con persona, G a las 19 sin persona (solo la frenó el freno) y K a
+    # las 23:30 de Caracas, no a las 3:30 UTC.
     by_hour = {row["hour"]: (row["without_person"], row["with_person"]) for row in conv["by_hour"]}
     assert [row["hour"] for row in conv["by_hour"]] == list(range(24))
     assert {hr: v for hr, v in by_hour.items() if v != (0, 0)} == {
@@ -425,7 +449,7 @@ async def test_the_report_of_a_pilot(client, db_session, console_world) -> None:
         15: (0, 1),
         16: (0, 1),
         18: (0, 1),
-        19: (0, 1),
+        19: (1, 0),
         20: (0, 1),
         23: (1, 0),
     }
@@ -434,7 +458,7 @@ async def test_the_report_of_a_pilot(client, db_session, console_world) -> None:
     }
     assert [row["weekday"] for row in conv["by_weekday"]] == list(range(1, 8))
     assert {wd: v for wd, v in by_weekday.items() if v != (0, 0)} == {
-        BASE.isoweekday(): (2, 7),
+        BASE.isoweekday(): (3, 6),
         (BASE + timedelta(days=1)).isoweekday(): (1, 0),
     }
 
@@ -520,6 +544,38 @@ async def test_agenda_reminders_and_spend(client, db_session, console_world) -> 
     assert spend["client_tests"]["amount_micros"] == 500_000
     assert spend["per_conversation"]["amount_micros"] == 3_000_000
     assert spend["approx"] is False
+
+
+async def test_without_the_reservas_module_there_is_no_agenda(
+    client, db_session, console_world
+) -> None:
+    """Spec 086 (BE-4, 7.2): el informe decide si el cliente tiene Reservas por el
+    módulo, no por su configuración. Con la configuración guardada y sin el módulo
+    (sin acceso, o con solo la Bandeja) no hay Agenda ni Recordatorios."""
+    w = console_world["a"]
+    p = await Pilot(db_session, w["tenant_id"], w["partner_id"]).setup()
+    await p.reservas(module=False)
+    rid = await p.reservation()
+    await p.booking_event(rid, "created", "agent", T)
+    await p.notice(rid, "reminder", "sent", T + h(1))
+
+    r = await _report(client, w)
+    assert r.status_code == 200, r.text
+    assert r.json()["agenda"] is None
+
+    await p.access(["inbox"])
+    r = await _report(client, w)
+    assert r.status_code == 200, r.text
+    assert r.json()["agenda"] is None
+
+    # Con el módulo encendido, la misma siembra sí sale.
+    await p.access(["inbox", "reservas"])
+    r = await _report(client, w)
+    assert r.status_code == 200, r.text
+    agenda = r.json()["agenda"]
+    assert agenda is not None
+    assert agenda["created"]["total"] == 1
+    assert agenda["reminders"][0] == {"kind": "reminder", "sent": 1, "failed": 0, "skipped": 0}
 
 
 async def test_accepting_a_waitlist_offer_counts_as_a_move(

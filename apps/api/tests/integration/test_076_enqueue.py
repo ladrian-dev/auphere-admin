@@ -266,7 +266,14 @@ async def test_a_click_on_another_number_does_not_attribute(db_session, console_
 async def test_no_click_and_no_phone_means_nothing(db_session, console_world) -> None:
     # Una persona con nombre de usuario de WhatsApp: solo BSUID, sin teléfono.
     world = await _world(db_session, console_world, identifier="ES.100000000000000001", phone=None)
-    await _book(world)
+    # Spec 086 (4.4): sin teléfono, el agente lo pide antes de reservar. Si el que da
+    # ya es de otro contacto, va solo a la cita y el contacto sigue sin teléfono.
+    other = "34600000001"
+    db_session.add(
+        Customer(tenant_id=world["tenant_id"], identifier=other, phone=other, preferences={})
+    )
+    await db_session.commit()
+    await _book(world, phone=f"+{other}")
     assert await _events(world) == []
 
 

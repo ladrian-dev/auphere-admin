@@ -10,7 +10,6 @@ dos peticiones a la vez no se quedan la misma hora (CE-001).
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -40,6 +39,15 @@ from nexus_api.services import ad_conversions, push_events
 from nexus_api.services.business import hours as business_hours
 from nexus_api.services.business import services_catalog
 from nexus_api.services.business_hours import WEEKDAYS, parse_business_hours
+from nexus_api.services.contacts import (
+    PhoneBy,
+    attach_phone,
+    find_person,
+    has_bsuid,
+    phone_key,
+    sendable_by_bsuid,
+    whatsapp_phone,
+)
 from nexus_api.services.reservations import engine
 from nexus_api.services.reservations.live import mark_changed
 
@@ -374,11 +382,9 @@ async def capacity_day(session: AsyncSession, ctx: Ctx, day: date) -> CapacityDa
 # ── contactos ───────────────────────────────────────────────────────────────
 
 
-def phone_digits(phone: str | None) -> str | None:
-    if not phone:
-        return None
-    digits = re.sub(r"\D", "", phone)
-    return digits if len(digits) >= 7 else None
+#: Spec 086: las cifras de un teléfono viven en ``services.contacts``; el nombre de
+#: antes se queda para quien ya lo llama.
+phone_digits = phone_key
 
 
 async def contact_customer(
@@ -392,22 +398,133 @@ async def contact_customer(
     """El contacto del negocio con ese teléfono, o uno nuevo. Sin teléfono, nadie
     a quien escribir.
 
+    Spec 086 (requisito 1): la persona se encuentra con la regla única
+    (``find_person``): el teléfono, en sus formas, contra el teléfono guardado y el
+    identificador de cada contacto. Un contacto nuevo guarda el teléfono como
+    identificador y también como su teléfono (1.6).
+
     Spec 082 (5.5): un contacto nuevo con el nombre que escribió una persona del
     equipo queda ``name_by: "person"``, y el nombre de perfil de WhatsApp ya no lo
     cambia (``upsert_customer`` del worker). El del agente no se marca."""
-    digits = phone_digits(phone)
+    digits = phone_key(phone)
     if digits is None:
         return None
-    found = await session.scalar(
-        sa.select(Customer.id).where(Customer.identifier.in_((digits, f"+{digits}"))).limit(1)
-    )
+    found = await find_person(session, phone=digits)
     if found is not None:
-        return uuid.UUID(str(found))
+        return found.id
     prefs = {"name_by": "person"} if by_person and name else {}
-    cust = Customer(tenant_id=ctx.tenant_id, identifier=digits, name=name, preferences=prefs)
+    cust = Customer(
+        tenant_id=ctx.tenant_id, identifier=digits, phone=digits, name=name, preferences=prefs
+    )
     session.add(cust)
     await session.flush()
     return cust.id
+
+
+async def chosen_contact(session: AsyncSession, ctx: Ctx, customer_id: uuid.UUID) -> Customer:
+    """Spec 086 (2.7): el contacto que se eligió, si es del cliente. Uno que no
+    existe, uno de otro cliente y uno borrado entre tanto (la retención de Meta)
+    responden lo mismo, ``contact_not_found``, antes de escribir nada: sin oráculo
+    de enumeración (garantías 1 y 8). Antes, ``create_booking`` lo tomaba sin
+    mirar y uno ajeno acababa en la violación de la FK compuesta (un 500).
+
+    El contacto queda con candado de clave hasta el final de la transacción: un
+    borrado a la vez espera a que la cita exista, en vez de romperla."""
+    found: Customer | None = await session.scalar(
+        sa.select(Customer)
+        .where(Customer.id == customer_id, Customer.tenant_id == ctx.tenant_id)
+        .with_for_update(read=True, key_share=True)
+    )
+    if found is None:
+        raise ReservationError(404, "contact_not_found")
+    return found
+
+
+async def contact_reach(
+    session: AsyncSession, contact: Customer, phone: str | None, *, required: bool
+) -> str | None:
+    """Spec 086 (2.4): el teléfono de WhatsApp del contacto elegido (sus cifras,
+    con la regla de ``whatsapp_phone``), o ``None``. Sin él y sin uno escrito,
+    ``phone_required`` si ``required``: en una cita y en la lista de espera; en una
+    llegada sin cita, no, porque la persona ya está en el local. Tampoco a un
+    contacto de WhatsApp al que se le escribe por su BSUID (``sendable_by_bsuid``):
+    ya hay por dónde hablarle, y un teléfono escrito no se le guarda (/cso final).
+    Solo lee."""
+    reach = await whatsapp_phone(session, contact)
+    if (
+        required
+        and reach is None
+        and phone_key(phone) is None
+        and not await sendable_by_bsuid(session, contact)
+    ):
+        raise ReservationError(422, "phone_required")
+    return reach
+
+
+async def keep_typed_phone(
+    session: AsyncSession,
+    contact: Customer,
+    phone: str | None,
+    reach: str | None,
+    *,
+    by: PhoneBy,
+) -> tuple[str | None, bool]:
+    """Spec 086 (2.5, 2.6, R4): el teléfono que lleva la cita o la entrada de un
+    contacto elegido y si quedó **solo** en ella porque es de otro contacto.
+
+    - Nada escrito: el del contacto, con «+», para poder avisarle.
+    - El contacto ya tiene teléfono: si lo escribió alguien del equipo, va en la
+      cita y el contacto no cambia, como hoy. Si se lo dictaron al agente, se
+      ignora y la cita lleva el del contacto: el agente no desvía los avisos de
+      quien ya tiene por dónde recibirlos, y al modelo no se le dice nada (/cso
+      final).
+    - El contacto tiene BSUID: el escrito va solo en la cita y el contacto no
+      cambia (``attach_phone`` no se lo guarda: el envío dejaría de usar su BSUID).
+      No es de otro contacto: el segundo valor es ``False``.
+    - El contacto no tiene: el escrito se le guarda (``attach_phone``, con quién y
+      cuándo), salvo que sea de otro contacto; entonces queda solo en la cita y el
+      segundo valor es ``True``, para que la consola lo diga.
+
+    Escribe en el contacto: se llama justo antes de guardar la cita, cuando ya no
+    queda nada que la pueda rechazar."""
+    if phone_key(phone) is None:
+        return (f"+{reach}" if reach else (phone or None)), False
+    if reach is not None:
+        return (f"+{reach}" if by == "agent" else phone), False
+    if has_bsuid(contact):
+        return phone, False
+    return phone, not await attach_phone(session, contact, phone, by=by)
+
+
+async def agent_known_phone(session: AsyncSession, contact: Customer) -> str | None:
+    """Spec 086 (4.4): el teléfono que el contacto ya dio en su última cita, para
+    una cita del agente sin teléfono escrito y sin uno al que escribir.
+
+    Cierra la sonda: dar un número al agente y reservar otra vez sin él respondería
+    distinto si el número se le guardó (libre) o quedó solo en la cita (de otro). Con
+    esto las dos reservan, y quien ya dio su teléfono no lo repite en cada cita.
+
+    Solo el agente: la consola lo sigue pidiendo (2.4). Solo las citas de ese
+    contacto (garantía 8), y nunca las cifras de su propio identificador, que el
+    agente guardaba en la cita antes de la 086 (el id de Meta o el BSUID)."""
+    if await whatsapp_phone(session, contact) is not None:
+        return None
+    own = phone_key(contact.identifier)
+    rows = await session.scalars(
+        sa.select(Reservation.contact_phone)
+        .where(
+            Reservation.tenant_id == contact.tenant_id,
+            Reservation.customer_id == contact.id,
+            Reservation.contact_phone.is_not(None),
+        )
+        .order_by(Reservation.created_at.desc(), Reservation.id.desc())
+        .limit(20)
+    )
+    for raw in rows:
+        digits = phone_key(raw)
+        if digits is not None and digits != own:
+            return raw
+    return None
 
 
 # ── historial, mensajes al cliente final, avisos al negocio ────────────────
@@ -501,6 +618,17 @@ class NewBooking:
     #: Las reglas del agente: antelación mínima y máxima, máximo por grupo.
     as_agent: bool = False
     extra_events: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    #: Spec 086 (2.4 a 2.6): quién escribió el teléfono de un contacto elegido
+    #: (``customer_id``). La consola, que es la app también (``person``), y
+    #: ``reservas.create`` (``agent``, 4.4): pide teléfono si el contacto no tiene
+    #: (salvo en una llegada sin cita) y le guarda el escrito. El agente, antes de
+    #: pedirlo, usa el de la última cita del contacto (``agent_known_phone``); y a
+    #: un contacto con teléfono le ignora el escrito (``keep_typed_phone``). Sin
+    #: esto (una oferta aceptada) el ``customer_id`` solo se comprueba.
+    phone_by: PhoneBy | None = None
+    #: Lo escribe ``create_booking``: el teléfono escrito es de otro contacto y
+    #: quedó solo en la cita (2.6).
+    phone_kept_on_booking: bool = False
 
 
 async def _service(session: AsyncSession, service_id: uuid.UUID | None) -> ReservationService:
@@ -539,6 +667,15 @@ async def create_booking(
     start = ctx.at(req.day, req.at)
     if req.as_agent:
         _agent_window(ctx, start, now)
+    # Spec 086: el contacto elegido se comprueba antes de tomar ningún candado ni
+    # escribir nada; su teléfono se le guarda abajo, con la cita ya decidida.
+    picked = await chosen_contact(session, ctx, req.customer_id) if req.customer_id else None
+    reach: str | None = None
+    typed = req.contact_phone
+    if picked is not None and req.phone_by is not None:
+        if req.phone_by == "agent" and phone_key(typed) is None:
+            typed = await agent_known_phone(session, picked) or typed
+        reach = await contact_reach(session, picked, typed, required=not walkin)
 
     res = Reservation(
         id=uuid.uuid4(),
@@ -549,7 +686,7 @@ async def create_booking(
         created_by_kind=actor.kind,
         created_by_name=actor.name,
         contact_name=(req.contact_name or "").strip()[:120] or None,
-        contact_phone=(req.contact_phone or "").strip()[:32] or None,
+        contact_phone=(typed or "").strip()[:32] or None,
         note=(req.note or "").strip()[:500] or None,
         idempotency_key=req.idempotency_key,
         conversation_id=req.conversation_id,
@@ -615,8 +752,14 @@ async def create_booking(
         res.starts_at = start
         res.ends_at = start + rules.stay
 
-    if req.customer_id is not None:
-        res.customer_id = req.customer_id
+    if picked is not None:
+        res.customer_id = picked.id
+        if req.phone_by is not None:
+            phone, req.phone_kept_on_booking = await keep_typed_phone(
+                session, picked, res.contact_phone, reach, by=req.phone_by
+            )
+            res.contact_phone = (phone or "")[:32] or None
+        res.contact_name = res.contact_name or ((picked.name or "").strip()[:120] or None)
     else:
         res.customer_id = await contact_customer(
             session,
@@ -979,15 +1122,19 @@ __all__ = [
     "NewBooking",
     "ReservationError",
     "add_event",
+    "agent_known_phone",
     "allowed_actions",
     "cancel_booking",
     "capacity_day",
     "capacity_rules",
     "check_version",
+    "chosen_contact",
     "contact_customer",
+    "contact_reach",
     "create_booking",
     "enqueue_message",
     "get_booking",
+    "keep_typed_phone",
     "late_minutes",
     "load_ctx",
     "lock",

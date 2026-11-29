@@ -254,3 +254,61 @@ async def test_the_panel_month_spend_adds_up_to_its_parts(client: Any, db_sessio
     )
     summary = (await client.get("/console/usage/summary", headers=world.headers())).json()
     assert spend["total"] == summary["month_spend"]
+
+
+async def test_the_clients_of_consumo_for_whoever_reads_usage(
+    client: Any, db_session: Any, console_world: dict[str, Any]
+) -> None:
+    """Spec 086 (UI-5, 7.3 y 7.4): el selector de cliente de Consumo sale de
+    ``GET /console/usage/clients``, no de la lectura de dinero. Lo lee cualquiera con
+    ``usage:read`` (facturación incluida, que no tiene ``clients:read``): todos los
+    clientes del partner, ordenados por nombre, los mismos que ya da el resumen.
+    Ninguno de otro partner."""
+    from nexus_api.db.models import PartnerTenant, Tenant, TenantPlan, TenantStatus
+    from tests.conftest import add_console_member
+
+    a, b = console_world["a"], console_world["b"]
+    for ref, name in (("academia-norte", "Academia Norte"), ("zz-sin-nombre", None)):
+        tenant_id = uuid.uuid4()
+        db_session.add(
+            Tenant(
+                id=tenant_id,
+                name=name or ref,
+                slug=f"t-{tenant_id.hex[:12]}",
+                plan=TenantPlan.PRO,
+                status=TenantStatus.ACTIVE,
+                partner_id=a["partner_id"],
+            )
+        )
+        await db_session.flush()
+        db_session.add(
+            PartnerTenant(
+                partner_id=a["partner_id"],
+                external_client_ref=ref,
+                tenant_id=tenant_id,
+                client_name=name,
+            )
+        )
+    await db_session.commit()
+    billing = await add_console_member(db_session, partner_id=a["partner_id"], role="billing")
+
+    resp = await client.get("/console/usage/clients", headers=billing["headers"]())
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "items": [
+            {"ref": "academia-norte", "name": "Academia Norte"},
+            {"ref": a["ref"], "name": "Client A One"},
+            # Sin nombre, la referencia: el selector siempre tiene qué enseñar.
+            {"ref": "zz-sin-nombre", "name": "zz-sin-nombre"},
+        ]
+    }
+    assert b["ref"] not in resp.text and "Client B One" not in resp.text
+
+    # No expone nada nuevo: son los clientes del resumen de dinero.
+    summary = await client.get("/console/usage/summary", headers=billing["headers"]())
+    assert summary.status_code == 200, summary.text
+    assert {c["ref"] for c in summary.json()["clients"]} == {c["ref"] for c in resp.json()["items"]}
+
+    other = await client.get("/console/usage/clients", headers=b["headers"]())
+    assert other.status_code == 200, other.text
+    assert other.json() == {"items": [{"ref": b["ref"], "name": "Client B One"}]}

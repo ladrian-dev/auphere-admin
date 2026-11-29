@@ -41,10 +41,12 @@ from nexus_api.db.models import (
     Message,
     MessageDirection,
 )
+
+# El canal del Playground: pruebas del partner, nunca conversaciones del negocio.
+# La lista de canales internos es la de la cuota (spec 086, 8.3).
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
 from nexus_api.services.meta_window import AGENT_WINDOW, person_window
 
-#: El canal del Playground: pruebas del partner, nunca conversaciones del negocio.
-PLAYGROUND_PROVIDER = "qa_playground"
 #: La ventana de WhatsApp para escribir sin plantilla (R10.2).
 WINDOW = timedelta(hours=24)
 PREVIEW_CHARS = 140
@@ -100,7 +102,7 @@ def unread_expr(user_id: str) -> sa.ColumnElement[bool]:
 
 
 def _not_playground() -> sa.ColumnElement[bool]:
-    return Channel.provider != PLAYGROUND_PROVIDER
+    return Channel.provider.not_in(INTERNAL_PROVIDERS)
 
 
 def _in_inbox() -> sa.ColumnElement[bool]:
@@ -921,7 +923,6 @@ async def thread(
 
 
 __all__ = [
-    "PLAYGROUND_PROVIDER",
     "WINDOW",
     "Author",
     "Detail",

@@ -44,7 +44,6 @@ from nexus_api.db.models import (
     ConversationEvent,
     ReservationEvent,
     ReservationOutbox,
-    ReservationSettings,
     Tenant,
 )
 from nexus_api.services.console_traffic import customer_facing_channel
@@ -398,7 +397,7 @@ async def _incidents(
     totals: Counter[str] = Counter(i.cause for i in found)
     resolved: Counter[str] = Counter(i.cause for i in found if i.resolved_at is not None)
     done = sum(resolved.values())
-    handed = sum(1 for row in brake_rows if row[2] == "handed_off")
+    handed = sum(1 for row in brake_rows if row[2] == perf.BRAKE_HANDED_OFF)
     return (
         Incidents(
             total=len(found),
@@ -420,7 +419,10 @@ async def _incidents(
 async def _agenda(
     session: AsyncSession, tenant_id: uuid.UUID, since: datetime, until: datetime
 ) -> Agenda | None:
-    if await session.get(ReservationSettings, tenant_id) is None:
+    """Agenda y Recordatorios, solo si el cliente tiene el módulo de Reservas
+    (spec 086, BE-4): su configuración guardada no basta, como en ``_autoclose``."""
+    access = await session.get(ClientAccess, tenant_id)
+    if access is None or not access.reservas_on:
         return None
     events = [
         AgendaEvent(rid, kind, actor_kind, actor_name, at)

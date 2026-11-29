@@ -123,6 +123,8 @@ async def _neighbourhood(db_session, console_world) -> dict[str, Any]:
         "neighbour": neighbour,
         "notification_id": foreign_notice.id,
         "conversation_id": inbox["conversations"][0],
+        # Spec 086: el contacto de esa conversación, para la ficha de contacto.
+        "contact_id": inbox["customers"][0],
         "message_id": media.id,
         "reply_id": reply.id,
         **spec_047,
@@ -205,6 +207,8 @@ _FOREIGN: dict[str, Callable[[dict[str, Any]], str]] = {
     "service_id": lambda w: str(w["service_id"]),
     "change_id": lambda w: str(w["change_id"]),
     "correction_id": lambda w: str(w["correction_id"]),
+    # Spec 086.
+    "contact_id": lambda w: str(w["contact_id"]),
 }
 
 

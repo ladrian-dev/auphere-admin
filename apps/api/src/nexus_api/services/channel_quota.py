@@ -17,11 +17,13 @@ from nexus_channels.meta_social import META_SOCIAL_PROVIDERS
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.db.models import Channel, ChannelStatus, ChannelType
+from nexus_api.db.models.channel import QA_PLAYGROUND_PROVIDER
 
 #: Platform-internal pseudo-channels (the QA playground's ``web`` channel,
 #: ``api/qa.py::_QA_CHANNEL_PROVIDER``). Not the partner's, never shown,
-#: never counted against ``max_channels_per_client``.
-INTERNAL_PROVIDERS: frozenset[str] = frozenset({"qa_playground"})
+#: never counted against ``max_channels_per_client``. Spec 086 (8.3): the one
+#: list; every module that leaves internal channels out imports it from here.
+INTERNAL_PROVIDERS: frozenset[str] = frozenset({QA_PLAYGROUND_PROVIDER})
 
 
 async def count_connected_channels(session: AsyncSession) -> int:

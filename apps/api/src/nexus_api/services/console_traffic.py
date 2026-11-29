@@ -14,12 +14,18 @@ import uuid
 import sqlalchemy as sa
 
 from nexus_api.db.models import Channel, Conversation
+
+# ``QA_PLAYGROUND_PROVIDER`` names the provider the Playground's channel is
+# created with (re-exported for those who create or recognise it). Which
+# providers are internal is the quota service's one list (spec 086, 8.3).
 from nexus_api.db.models.channel import QA_PLAYGROUND_PROVIDER
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
 
 
 def customer_facing_channel() -> sa.ColumnElement[bool]:
-    """Predicate on ``Channel``: anything that is not the Playground."""
-    return Channel.provider != QA_PLAYGROUND_PROVIDER
+    """Predicate on ``Channel``: anything that is not an internal channel (the
+    Playground)."""
+    return Channel.provider.not_in(INTERNAL_PROVIDERS)
 
 
 def customer_conversation_ids() -> sa.Select[tuple[uuid.UUID]]:
