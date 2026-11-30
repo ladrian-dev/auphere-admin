@@ -177,7 +177,7 @@ se retienen hasta que exista la pregunta desde la consola, que es spec aparte.
 - [x] **T039** [P] Retención del historial: la misma ventana que los mensajes, sin tocar lo medido.
 
   _Requisitos: 12.2, 12.3_
-- [ ] **T040** El recorrido de [quickstart.md](quickstart.md), de punta a punta, contra la base de la feature.
+- [x] **T040** El recorrido de [quickstart.md](quickstart.md), de punta a punta, contra la base de la feature.
 
   _Requisitos: todos los de P1 y P2_
 - [x] **T041** Documentación viva: `docs/agentes.md` y `docs/console.md` recogen qué es una rutina, de qué bolsa sale y qué no puede hacer.

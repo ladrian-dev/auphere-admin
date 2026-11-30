@@ -20,12 +20,12 @@ import * as React from "react";
 import { useT } from "@/i18n/client";
 import type { Cadence } from "@/lib/backend/schedules-types";
 
+import { WEEKDAY_KEYS, atTheBusiness } from "./when-model";
+
 import { createScheduleAction, previewScheduleAction } from "@/app/(console)/schedules/actions";
 
 export const NAME_MAX = 60;
 export const INSTRUCTION_MAX = 2000;
-/** Lunes 0, como la API; la fila se pinta en ese mismo orden. */
-export const WEEKDAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
 export type AgentChoice = { id: string; name: string; attending: boolean };
 
@@ -71,10 +71,15 @@ const EMPTY: State = {
 export function NewScheduleSheet({
   refId,
   agents,
+  timezone,
+  locale,
   onTry,
 }: {
   refId: string;
   agents: AgentChoice[];
+  /** La del negocio: las próximas se leen en su hora, no en la de quien mira. */
+  timezone: string;
+  locale: string;
   onTry?: (agentId: string, instruction: string) => void;
 }) {
   const t = useT();
@@ -328,7 +333,7 @@ export function NewScheduleSheet({
               ) : (
                 <ul className="mt-1 space-y-1 tabular-nums text-muted-foreground">
                   {next.map((iso) => (
-                    <li key={iso}>{new Date(iso).toLocaleString()}</li>
+                    <li key={iso}>{atTheBusiness(iso, timezone, locale)}</li>
                   ))}
                 </ul>
               )}

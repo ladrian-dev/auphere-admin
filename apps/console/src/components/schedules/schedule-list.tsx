@@ -5,11 +5,15 @@ import { Badge, Card, EmptyState } from "@nexus/ui";
 
 import type { Schedule, SchedulePage, ScheduleState } from "@/lib/backend/schedules-types";
 
+import { atTheBusiness, hhmm } from "./when-model";
+
 export type ListCopy = {
   filters: { everyAgent: string; all: string; active: string; paused: string; archived: string };
   columns: { routine: string; agent: string; when: string; next: string; runs: string; state: string };
   states: Record<ScheduleState, string>;
   reasons: Record<string, string>;
+  when: { daily: (t: string) => string; weekly: (d: string, t: string) => string; monthly: (d: string, t: string) => string; once: (d: string, t: string) => string };
+  days: string[];
   noMatch: string;
   empty: { title: string; body: string };
   toolsNote: string;
@@ -34,6 +38,7 @@ export function ScheduleList({
   state,
   agent,
   agents,
+  locale,
   newAction,
   copy,
 }: {
@@ -42,6 +47,7 @@ export function ScheduleList({
   state: string;
   agent: string;
   agents: { id: string; name: string }[];
+  locale: string;
   /** «Nueva rutina», o nada cuando quien mira solo puede leer. */
   newAction?: ReactNode;
   copy: ListCopy;
@@ -132,7 +138,16 @@ export function ScheduleList({
                 </td>
               </tr>
             ) : (
-              page.schedules.map((row) => <Row key={row.id} row={row} refId={refId} copy={copy} />)
+              page.schedules.map((row) => (
+                <Row
+                  key={row.id}
+                  row={row}
+                  refId={refId}
+                  timezone={page.timezone}
+                  locale={locale}
+                  copy={copy}
+                />
+              ))
             )}
           </tbody>
         </table>
@@ -144,7 +159,19 @@ export function ScheduleList({
   );
 }
 
-function Row({ row, refId, copy }: { row: Schedule; refId: string; copy: ListCopy }) {
+function Row({
+  row,
+  refId,
+  timezone,
+  locale,
+  copy,
+}: {
+  row: Schedule;
+  refId: string;
+  timezone: string;
+  locale: string;
+  copy: ListCopy;
+}) {
   return (
     <tr className="border-t align-top">
       <td className="p-3">
@@ -154,9 +181,9 @@ function Row({ row, refId, copy }: { row: Schedule; refId: string; copy: ListCop
         <span className="block max-w-[36ch] truncate text-muted-foreground">«{row.instruction}»</span>
       </td>
       <td className="p-3">{row.agent.name}</td>
-      <td className="p-3">{whenText(row)}</td>
+      <td className="p-3">{whenText(row, copy)}</td>
       <td className="p-3 tabular-nums">
-        {row.next_run_at ? new Date(row.next_run_at).toLocaleString() : copy.never}
+        {row.next_run_at ? atTheBusiness(row.next_run_at, timezone, locale) : copy.never}
       </td>
       <td className="p-3 tabular-nums">{row.month.runs}</td>
       <td className="p-3">
@@ -171,17 +198,17 @@ function Row({ row, refId, copy }: { row: Schedule; refId: string; copy: ListCop
   );
 }
 
-/** El cuándo, en una línea. Los días llegan con lunes 0: en JavaScript no. */
-function whenText(row: Schedule): string {
-  const { cadence, local_time: time, weekdays, day_of_month: day, run_date: date } = row.when;
-  if (cadence === "daily") return `${time}`;
-  if (cadence === "weekly") return `${(weekdays ?? []).map(dayName).join(", ")}, ${time}`;
-  if (cadence === "monthly") return `${day}, ${time}`;
-  return `${date ?? ""}, ${time}`;
-}
-
-const DAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
-
-function dayName(index: number): string {
-  return DAYS[index] ?? String(index);
+/** El cuándo, en una línea y con sus palabras. Los días llegan con **lunes 0**,
+ *  que es como los cuenta la API; JavaScript cuenta desde el domingo, y esa es
+ *  exactamente la resta que pone un informe un día antes. */
+function whenText(row: Schedule, copy: ListCopy): string {
+  const { cadence, local_time, weekdays, day_of_month: day, run_date: date } = row.when;
+  const time = hhmm(local_time);
+  if (cadence === "daily") return copy.when.daily(time);
+  if (cadence === "weekly") {
+    const days = (weekdays ?? []).map((i) => copy.days[i] ?? String(i)).join(", ");
+    return copy.when.weekly(days, time);
+  }
+  if (cadence === "monthly") return copy.when.monthly(String(day ?? ""), time);
+  return copy.when.once(date ?? "", time);
 }

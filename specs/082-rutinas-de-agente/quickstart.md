@@ -22,11 +22,13 @@ Las dos tablas nuevas entran solas en ese barrido. Si alguna se escapó, la suit
 
 ## 2. Un cliente con un agente que atiende
 
-El fixture de la feature siembra lo mismo que la maqueta: un cliente en `America/Santiago` con dos agentes, uno atendiendo y otro en pausa, y una bolsa con saldo.
+Sobre un cliente que ya exista (el de la semilla de desarrollo sirve), dos rutinas de ejemplo —una diaria y una semanal— creadas **por el mismo servicio que la consola**, así que la próxima ejecución, el límite y la pausa heredada del agente son las de verdad:
 
 ```bash
-uv run python -m tests.fixtures.seed_082
+uv run python scripts/dev_seed_rutinas.py --client flor-y-encanto
 ```
+
+Imprime cuándo le toca a cada una, en la hora del negocio. Si el cliente no tiene agente, lo dice en vez de crear una rutina colgando de nada.
 
 ## 3. Una rutina, ejecutada a mano
 
@@ -47,7 +49,9 @@ Responde `202` con su `run_id`. El historial, en cuanto el runner lo recoja:
 curl localhost:8000/console/clients/muna/schedules/$ID/runs -H "Authorization: Bearer $CONSOLE_TOKEN"
 ```
 
-Lo que hay que ver ahí: `status` en `done`, la respuesta en texto, `tools_used` con lo que usó y `cost` con lo que costó. Y en la bolsa del cliente, un asiento `debit_schedule` por ese importe.
+Lo que hay que ver ahí: `status` en `done`, la respuesta en texto, `tools_used` con lo que usó y `spend` con lo que salió de la bolsa —`null` mientras el medidor no haya cobrado, que es un momento después: un cero diría que fue gratis—. Y en la bolsa del cliente, un asiento `debit_schedule` por ese importe.
+
+Sin modelo (en local, con el proveedor en memoria) la ejecución falla con `no_model` en vez de inventarse una respuesta. Es lo correcto, y es lo que se ve si no hay claves puestas.
 
 ## 4. Que se dispare sola
 
@@ -71,7 +75,8 @@ En el siguiente tic aparece una ejecución nueva con `trigger: "schedule"`, y `n
 La comprobación que de verdad importa, y que conviene hacer a mano una vez:
 
 ```bash
-cd apps/api && uv run pytest tests/isolation/test_082_schedule_turn_has_no_end_customer.py -q
+cd apps/api && uv run pytest tests/isolation/test_082_schedule_turn_has_no_end_customer.py \
+  tests/isolation/test_082_schedules_rls.py -q
 ```
 
 Barre el registro entero de herramientas y comprueba que ninguna que exija `conversation_id` llega a ofrecerse en un turno de rutina. Si alguien añade mañana una herramienta que hable con un cliente final, esa suite se pone roja antes de que llegue a producción.

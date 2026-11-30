@@ -4,6 +4,7 @@ import { PageHeader } from "@nexus/ui";
 
 import { ClientPicker } from "@/components/schedules/client-picker";
 import { NewScheduleSheet } from "@/components/schedules/new-schedule-sheet";
+import { WEEKDAY_KEYS } from "@/components/schedules/when-model";
 import { NoAgentState } from "@/components/schedules/no-agent-state";
 import { ScheduleList } from "@/components/schedules/schedule-list";
 import { pageTitle } from "@/i18n/metadata";
@@ -89,7 +90,14 @@ export default async function SchedulesPage({
     .filter((a) => a.status === "active")
     .map((a) => ({ id: a.id, name: a.name, attending: (a.lifecycle ?? "") === "published" }));
   const writes = can(principal.role, "schedules:write");
-  const newRoutine = writes ? <NewScheduleSheet refId={client} agents={choices} /> : undefined;
+  const newRoutine = writes ? (
+    <NewScheduleSheet
+      refId={client}
+      agents={choices}
+      timezone={page.timezone}
+      locale={principal.locale}
+    />
+  ) : undefined;
   return (
     <>
       <PageHeader
@@ -106,6 +114,7 @@ export default async function SchedulesPage({
         state={state ?? "all"}
         agent={agent ?? ""}
         agents={choices.map((a) => ({ id: a.id, name: a.name }))}
+        locale={principal.locale}
         newAction={newRoutine}
         copy={{
           filters: {
@@ -134,6 +143,13 @@ export default async function SchedulesPage({
             no_balance: t("schedules.reason.no_balance"),
             failures: t("schedules.reason.failures"),
           },
+          when: {
+            daily: (time) => t("schedules.when.daily", { time }),
+            weekly: (days, time) => t("schedules.when.weekly", { days, time }),
+            monthly: (day, time) => t("schedules.when.monthly", { day, time }),
+            once: (date, time) => t("schedules.when.once", { date, time }),
+          },
+          days: WEEKDAY_KEYS.map((key) => t(`schedules.day.${key}`)),
           noMatch: t("schedules.filter.none"),
           empty: {
             title: t("schedules.empty.title", { client: name }),

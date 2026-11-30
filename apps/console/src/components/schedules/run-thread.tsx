@@ -7,6 +7,7 @@ import { useT } from "@/i18n/client";
 import type { ScheduleRun, ScheduleRunPage } from "@/lib/backend/schedules-types";
 
 import { listRunsAction, runScheduleAction } from "@/app/(console)/schedules/actions";
+import { atTheBusiness } from "./when-model";
 
 /**
  * El hilo de una rutina (spec 082, requisito 14).
@@ -23,11 +24,15 @@ export function RunThread({
   scheduleId,
   first,
   canRun,
+  timezone,
+  locale,
 }: {
   refId: string;
   scheduleId: string;
   first: ScheduleRunPage;
   canRun: boolean;
+  timezone: string;
+  locale: string;
 }) {
   const t = useT();
   const [runs, setRuns] = React.useState<ScheduleRun[]>(first.runs);
@@ -48,10 +53,22 @@ export function RunThread({
   async function runNow() {
     setBusy(true);
     const res = await runScheduleAction({ ref: refId, id: scheduleId });
-    setBusy(false);
+    if (!res.ok) {
+      setBusy(false);
+      return;
+    }
     // La respuesta no llega en esta llamada: se encola y se contesta a su
     // ritmo. Decir «en marcha» es lo honesto; decir «hecho» sería mentir.
-    if (res.ok) setQueued(true);
+    setQueued(true);
+    // Pero la ejecución ya existe, así que la tarjeta aparece **ahora**, en
+    // «Ejecutándose». Un hilo que sigue vacío después de pulsar deja a quien
+    // mira sin saber si pasó algo, y se pulsa otra vez.
+    const page = await listRunsAction({ ref: refId, id: scheduleId });
+    if (page.ok) {
+      setRuns(page.data.runs);
+      setCursor(page.data.next_cursor);
+    }
+    setBusy(false);
   }
 
   return (
@@ -83,7 +100,7 @@ export function RunThread({
         <ol className="space-y-3">
           {runs.map((run) => (
             <li key={run.id}>
-              <RunCard run={run} />
+              <RunCard run={run} timezone={timezone} locale={locale} />
             </li>
           ))}
         </ol>
@@ -105,13 +122,21 @@ const TONE: Record<ScheduleRun["status"], "default" | "secondary" | "destructive
   failed: "destructive",
 };
 
-function RunCard({ run }: { run: ScheduleRun }) {
+function RunCard({
+  run,
+  timezone,
+  locale,
+}: {
+  run: ScheduleRun;
+  timezone: string;
+  locale: string;
+}) {
   const t = useT();
   return (
     <Card className="space-y-2 p-4">
       <header className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <time dateTime={run.scheduled_for} className="tabular-nums">
-          {new Date(run.scheduled_for).toLocaleString()}
+          {atTheBusiness(run.scheduled_for, timezone, locale)}
         </time>
         <Badge variant={TONE[run.status]}>{t(`schedules.run.status.${run.status}`)}</Badge>
         <span>{t(`schedules.run.trigger.${run.trigger}`)}</span>

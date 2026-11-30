@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { Badge, Card, PageHeader } from "@nexus/ui";
 
 import { RunThread } from "@/components/schedules/run-thread";
+import { atTheBusiness } from "@/components/schedules/when-model";
 import { ScheduleActions } from "@/components/schedules/schedule-actions";
 import { pageTitle } from "@/i18n/metadata";
 import { getT } from "@/i18n/server";
@@ -44,10 +45,15 @@ export default async function ScheduleDetailPage({
   if (!client) notFound();
 
   const api = backendFor(principal);
-  const [schedule, runs] = await Promise.all([
+  const [schedule, runs, detail] = await Promise.all([
     api.getSchedule(client, id),
     api.listRuns(client, id),
+    // Solo por su zona: la rutina corre a la hora del negocio, no a la de
+    // quien mira. Pedir la lista entera para sacar un huso sería pagar una
+    // consulta de más por un dato que el cliente ya lleva encima.
+    api.getClient(client).catch(() => null),
   ]);
+  const timezone = detail?.timezone ?? "UTC";
   const writes = can(principal.role, "schedules:write");
 
   return (
@@ -75,14 +81,21 @@ export default async function ScheduleDetailPage({
           {schedule.pause_reason ? <span>{t(reasonKey(schedule.pause_reason))}</span> : null}
           <span className="tabular-nums">
             {schedule.next_run_at
-              ? new Date(schedule.next_run_at).toLocaleString()
+              ? atTheBusiness(schedule.next_run_at, timezone, principal.locale)
               : t("schedules.when.never")}
           </span>
         </p>
         <p className="text-sm text-muted-foreground">{t("schedules.tools.note")}</p>
       </Card>
 
-      <RunThread refId={client} scheduleId={id} first={runs} canRun={writes} />
+      <RunThread
+        refId={client}
+        scheduleId={id}
+        first={runs}
+        canRun={writes}
+        timezone={timezone}
+        locale={principal.locale}
+      />
     </>
   );
 }
