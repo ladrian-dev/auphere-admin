@@ -220,9 +220,11 @@ async def _month_of(scope: ClientScope, schedule_id: uuid.UUID) -> ScheduleMonth
     return ScheduleMonthOut(runs=int(runs or 0))
 
 
-async def _out(scope: ClientScope, schedule: Schedule) -> ScheduleOut:
+async def _out(
+    scope: ClientScope, schedule: Schedule, *, bag_empty: bool | None = None
+) -> ScheduleOut:
     agent = await scope.session.get(Agent, schedule.agent_id)
-    state, reason = await service.effective_state(scope.session, schedule)
+    state, reason = await service.effective_state(scope.session, schedule, bag_empty=bag_empty)
     return ScheduleOut(
         id=schedule.id,
         name=schedule.name,
@@ -271,7 +273,10 @@ async def list_schedules(
             .order_by(Schedule.created_at.desc())
         )
     ).all()
-    out = [await _out(scope, row) for row in rows]
+    # La bolsa se lee **una vez** para toda la lista: es del cliente, no de cada
+    # rutina, y sin saldo todas están paradas por lo mismo (requisito 8.4).
+    empty = not await _bag_has_money(scope) if rows else False
+    out = [await _out(scope, row, bag_empty=empty) for row in rows]
     counts = ScheduleCountsOut(
         all=len(out),
         active=sum(1 for s in out if s.state == "active"),
@@ -326,7 +331,8 @@ async def read_schedule(
     schedule_id: uuid.UUID,
     scope: ClientScope = Depends(client_scope("schedules:read")),
 ) -> ScheduleOut:
-    return await _out(scope, await _find(scope, schedule_id))
+    schedule = await _find(scope, schedule_id)
+    return await _out(scope, schedule, bag_empty=not await _bag_has_money(scope))
 
 
 @router.get("/{schedule_id}/runs", response_model=ScheduleRunsOut)

@@ -28,6 +28,7 @@ import structlog
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Job, Schedule, ScheduleRun
+from nexus_api.services import jobs as jobs_service
 from nexus_api.services.schedules import runs as runs_service
 
 from nexus_worker.jobs.registry import (
@@ -177,12 +178,35 @@ def make_schedule_run_handler(*, provider_factory: Any = None) -> JobHandler:
 
 
 async def _fail(ctx: JobContext, run_id: uuid.UUID, code: str) -> None:
-    """Deja la ejecución cerrada con su motivo. Una ejecución que se queda en
-    ``running`` para siempre es la que hace que el partner no sepa si esperar."""
+    """Un intento se cayó: o se lanza el siguiente, o la ejecución se cierra
+    con su motivo (requisitos 7.1 a 7.4, 7.6).
+
+    **Cada intento es un trabajo nuevo**, y a propósito: la cola de la spec 047
+    no reintenta a ciegas lo que falló, y está bien que no lo haga. Quien sabe
+    si vale la pena volver a intentarlo es la rutina —le quedan intentos, y la
+    hora todavía sirve—, no la cola.
+
+    Una ejecución que se queda en ``running`` para siempre es la que hace que
+    el partner no sepa si esperar, así que el último intento la cierra.
+    """
     async with get_sessionmaker()() as session, tenant_scoped_session(session, ctx.tenant_id):
         row = await session.get(ScheduleRun, run_id)
-        if row is not None and row.finished_at is None:
-            await runs_service.fail(session, row, error_code=code)
+        if row is None or row.finished_at is not None:
+            return
+        schedule = await session.get(Schedule, row.schedule_id)
+        if schedule is None or not await runs_service.retry_or_fail(session, row, error_code=code):
+            return
+        job = await jobs_service.create_job(
+            session, kind=KIND, agent_id=schedule.agent_id, created_by=None
+        )
+        job.progress = {
+            "step": None,
+            "blocks": [],
+            "input": runs_service.as_input(schedule.id, row.id),
+        }
+        row.job_id = job.id
+        await session.flush()
+        jobs_service.enqueue_after_commit(session, job)
 
 
 def register(registry: JobRegistry = default_registry) -> None:

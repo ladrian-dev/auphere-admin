@@ -143,20 +143,20 @@ se retienen hasta que exista la pregunta desde la consola, que es spec aparte.
 
 ## Fase 6: Historia 4 — que no se desmande (P4)
 
-- [ ] **T032** Integración `test_failures.py`, en rojo:
+- [x] **T032** Integración `test_failures.py`, en rojo:
   - un intento que falla lanza otro, hasta tres, y los tres cuelgan de **una sola** ejecución;
   - no se lanza ningún intento pasada la hora de gracia, queden o no;
   - tres **ejecuciones** seguidas fallidas pausan la rutina con su motivo, y el contador no cuenta intentos;
   - una ejecución que no llegó a empezar en su hora queda `skipped` con su motivo, nunca tarde.
 
   _Requisitos: 7.1, 7.2, 7.3, 7.4, 7.5, 7.6_
-- [ ] **T033** Implementa los intentos y la ventana de gracia en `services/schedules/runs.py` y en el disparador. Cada intento es un trabajo nuevo. T032 en verde.
+- [x] **T033** Implementa los intentos y la ventana de gracia en `services/schedules/runs.py` y en el disparador. Cada intento es un trabajo nuevo. T032 en verde.
 
   _Requisitos: 7.1, 7.2, 7.3, 7.4, 7.6_
-- [ ] **T034** [P] Integración `test_agent_state.py`, en rojo y luego en verde: un agente que deja de atender deja sus rutinas sin ejecutarse con el motivo escrito, vuelve a atender y vuelven solas, una rutina creada para un agente en pausa nace en pausa, y la pausa manual no la deshace el sistema. La bolsa vacía las para y el saldo las devuelve.
+- [x] **T034** [P] Integración `test_agent_state.py`, en rojo y luego en verde: un agente que deja de atender deja sus rutinas sin ejecutarse con el motivo escrito, vuelve a atender y vuelven solas, una rutina creada para un agente en pausa nace en pausa, y la pausa manual no la deshace el sistema. La bolsa vacía las para y el saldo las devuelve.
 
   _Requisitos: 8.1, 8.2, 8.3, 8.4, 15.3_
-- [ ] **T035** El motivo de la pausa, visible en la lista sin abrir la rutina.
+- [x] **T035** El motivo de la pausa, visible en la lista sin abrir la rutina.
 
   _Requisitos: 14.5_
 

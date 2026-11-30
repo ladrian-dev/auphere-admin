@@ -23,9 +23,9 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.db.models import Schedule, ScheduleRun
-from nexus_api.db.models.schedule import FAILURES_BEFORE_PAUSE
+from nexus_api.db.models.schedule import FAILURES_BEFORE_PAUSE, GRACE, MAX_ATTEMPTS
 
-__all__ = ["close", "fail", "open_run", "start"]
+__all__ = ["close", "fail", "open_run", "retry_or_fail", "skip", "start"]
 
 
 async def open_run(
@@ -113,6 +113,52 @@ async def fail(
     run.cost_micros = cost_micros
     run.finished_at = datetime.now(UTC)
     await _after(session, run, ok=False)
+    return run
+
+
+async def retry_or_fail(
+    session: AsyncSession,
+    run: ScheduleRun,
+    *,
+    error_code: str,
+    detail: str | None = None,
+    now: datetime | None = None,
+) -> bool:
+    """Un intento se cayó. Devuelve si queda otro por delante.
+
+    Dos cosas lo cierran, y la segunda es la que no se ve venir:
+
+    - **los intentos**, tres por ejecución y no por rutina: los tres cuelgan de
+      la misma fila, porque hubo una pregunta y habrá una respuesta;
+    - **la hora**. Aunque queden intentos, pasada la ventana de gracia no se
+      lanza ninguno más (7.6): nadie quiere a las dos de la tarde el informe de
+      las nueve, y reintentar a ciegas es la forma de acabar mandándolo.
+
+    Quien llame a esto encola el intento siguiente. Aquí solo se decide y se
+    deja apuntado, para que la decisión sea la misma venga de donde venga.
+    """
+    moment = now or datetime.now(UTC)
+    if run.attempts >= MAX_ATTEMPTS or moment - run.scheduled_for > GRACE:
+        await fail(session, run, error_code=error_code, detail=detail)
+        return False
+    run.attempts += 1
+    # El trabajo del intento que falló ya no es el suyo: el siguiente trae otro.
+    run.job_id = None
+    await session.flush()
+    return True
+
+
+async def skip(session: AsyncSession, run: ScheduleRun, *, reason: str) -> ScheduleRun:
+    """La ejecución no llegó a empezar a su hora, y se deja dicho.
+
+    **No cuenta como fallo.** Saltarse una hora no es que la rutina esté rota:
+    si contara, tres cortes de luz la pararían. Pero la fila se escribe igual,
+    porque un hueco en el hilo deja al partner sin saber si esperar.
+    """
+    run.status = "skipped"
+    run.error_code = reason
+    run.finished_at = datetime.now(UTC)
+    await session.flush()
     return run
 
 

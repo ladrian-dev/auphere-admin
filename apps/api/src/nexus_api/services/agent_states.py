@@ -194,6 +194,12 @@ async def resume(
         )
     )
     await session.flush()
+    # Spec 082 (8.2): sus rutinas se pararon porque él no atendía, así que
+    # vuelven con él. Las que paró una persona se quedan donde están.
+    if target == "published":
+        from nexus_api.services.schedules.service import resume_for_agent
+
+        await resume_for_agent(session, agent.id)
     return agent
 
 

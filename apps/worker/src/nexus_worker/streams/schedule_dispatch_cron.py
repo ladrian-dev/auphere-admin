@@ -80,7 +80,11 @@ async def _fire(tenant_id: uuid.UUID, schedule_id: uuid.UUID, slot: datetime) ->
 
         now = datetime.now(UTC)
         if now - slot > GRACE:
-            # 7.6: no se ejecuta tarde. Se deja dicho y se espera a la siguiente.
+            # 7.5 y 7.6: no se ejecuta tarde, y se deja escrito que esa hora se
+            # saltó. La fila importa tanto como el no ejecutarla: un hueco en el
+            # hilo deja al partner sin saber si esperar. No cuenta como fallo.
+            run = await runs_service.open_run(session, schedule=schedule, scheduled_for=slot)
+            await runs_service.skip(session, run, reason="too_late")
             log.info(
                 "schedule_dispatch.too_late",
                 tenant_id=str(tenant_id),
@@ -88,6 +92,7 @@ async def _fire(tenant_id: uuid.UUID, schedule_id: uuid.UUID, slot: datetime) ->
                 slot=slot.isoformat(),
             )
             schedule.next_run_at = await _recompute(session, schedule)
+            await session.flush()
             return False
 
         run = await runs_service.open_run(session, schedule=schedule, scheduled_for=slot)

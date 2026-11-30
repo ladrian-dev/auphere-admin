@@ -52,6 +52,7 @@ __all__ = [
     "recompute_for_tenant",
     "restore",
     "resume",
+    "resume_for_agent",
     "update",
 ]
 
@@ -344,6 +345,34 @@ async def effective_state(
     if bag_empty:
         return "paused", "no_balance"
     return "active", None
+
+
+async def resume_for_agent(session: AsyncSession, agent_id: uuid.UUID) -> int:
+    """Las rutinas que el sistema paró por este agente vuelven solas.
+
+    Requisito 8.2, y la otra mitad de 8.1: si el barrido las paró porque su
+    agente no atendía, al volver él tienen que volver ellas **sin que nadie se
+    acuerde**. Deshace solo su propia pausa: una que puso una persona
+    (``manual``) se queda como está, porque nadie ha dicho que la quiera de
+    vuelta (requisito 15.3).
+    """
+    rows = (
+        await session.scalars(
+            sa.select(Schedule).where(
+                Schedule.agent_id == agent_id,
+                Schedule.state == "paused",
+                Schedule.pause_reason == "agent_unavailable",
+            )
+        )
+    ).all()
+    for schedule in rows:
+        schedule.state = "active"
+        schedule.pause_reason = None
+        schedule.consecutive_failures = 0
+        schedule.next_run_at = await _next_run(session, schedule)
+    if rows:
+        await session.flush()
+    return len(rows)
 
 
 async def next_run_for(session: AsyncSession, schedule: Schedule) -> datetime | None:
