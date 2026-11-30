@@ -77,6 +77,24 @@ export const noticesMessages = {
     es: "{client}: tras un cambio en Negocio fallan pruebas de un agente.",
     en: "{client}: after a change in Business, an agent’s tests are failing.",
   },
+  // ── rutinas (spec 082, requisito 10) ──
+  "notif.kind.schedule.run.done": {
+    es: "{client}: «{schedule}» ya tiene respuesta.",
+    en: "{client}: «{schedule}» has an answer.",
+  },
+  "notif.kind.schedule.run.partial": {
+    es: "{client}: «{schedule}» contestó a medias, le faltó alguna herramienta.",
+    en: "{client}: «{schedule}» answered partially, a tool was missing.",
+  },
+  "notif.kind.schedule.run.failed": {
+    es: "{client}: «{schedule}» no pudo ejecutarse.",
+    en: "{client}: «{schedule}» could not run.",
+  },
+  "notif.kind.schedule.paused": {
+    es: "{client}: «{schedule}» se ha parado sola.",
+    en: "{client}: «{schedule}» stopped on its own.",
+  },
+
   "notif.kind.agent.suggestions.ready": {
     es: "{client}: hay sugerencias nuevas para un agente.",
     en: "{client}: there are new suggestions for an agent.",

@@ -76,6 +76,8 @@ async def _fire(tenant_id: uuid.UUID, schedule_id: uuid.UUID, slot: datetime) ->
         if agent is None or agent.lifecycle != schedules_service.ATTENDING:
             # 8.1: se pausa sola con su motivo, y vuelve cuando el agente vuelva.
             await schedules_service.pause(session, schedule, reason="agent_unavailable")
+            name, sid = schedule.name, str(schedule.id)
+            await _tell_paused(tenant_id, sid, name, "agent_unavailable")
             return False
 
         now = datetime.now(UTC)
@@ -114,6 +116,27 @@ async def _fire(tenant_id: uuid.UUID, schedule_id: uuid.UUID, slot: datetime) ->
         await session.flush()
         jobs_service.enqueue_after_commit(session, job)
         return True
+
+
+async def _tell_paused(tenant_id: uuid.UUID, schedule_id: str, name: str, reason: str) -> None:
+    """La rutina se paró sola, y se dice (requisito 10).
+
+    Una rutina que deja de ejecutarse en silencio es la que el partner descubre
+    un mes después, cuando ya nadie recuerda qué pedía. El aviso lleva el
+    nombre y el motivo, nunca la respuesta de nadie.
+    """
+    from nexus_api.services.channel_config import announce
+
+    try:
+        await announce(
+            tenant_id=tenant_id,
+            kind="schedule.paused",
+            data={"schedule_id": schedule_id, "schedule": name, "reason": reason},
+            severity="warning",
+            dedupe_key=f"schedule.paused:{schedule_id}:{reason}",
+        )
+    except Exception as exc:  # pragma: no cover - defensivo
+        log.warning("schedule_dispatch.notice_failed", error=type(exc).__name__)
 
 
 async def _recompute(

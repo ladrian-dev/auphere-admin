@@ -117,6 +117,16 @@ class NotificationKind(str, enum.Enum):
     CHANNEL_ACCOUNT_REVIEW = "channel.account_review"
     CHANNEL_ACCOUNT_ALERT = "channel.account_alert"
     CHANNEL_NAME_REJECTED = "channel.name_rejected"
+    # Spec 082 — una rutina contestó, contestó a medias, no pudo, o se paró
+    # sola. Una parcial y una fallida **no se anuncian como hechas**: quien lee
+    # la campana decide si entra a mirar, y para eso tiene que poder fiarse.
+    # payload: {external_client_ref, schedule_id, schedule, run_id} (+ withheld
+    # en la parcial, error_code en la fallida, reason en la pausa). Nunca la
+    # respuesta (C8) ni lo que nos costó (C9).
+    SCHEDULE_RUN_DONE = "schedule.run.done"
+    SCHEDULE_RUN_PARTIAL = "schedule.run.partial"
+    SCHEDULE_RUN_FAILED = "schedule.run.failed"
+    SCHEDULE_PAUSED = "schedule.paused"
 
 
 class NotificationAudience(str, enum.Enum):

@@ -150,9 +150,14 @@ def make_schedule_run_handler(*, provider_factory: Any = None) -> JobHandler:
 
         elapsed = int((time.monotonic() - started) * 1000)
         if run_id is not None:
+            name = ""
+            closed = False
+            wants_email = False
+            author: str | None = None
             async with sm() as session, tenant_scoped_session(session, ctx.tenant_id):
                 row = await session.get(ScheduleRun, run_id)
                 if row is not None:
+                    closed = True
                     await runs_service.close(
                         session,
                         row,
@@ -162,6 +167,23 @@ def make_schedule_run_handler(*, provider_factory: Any = None) -> JobHandler:
                         partial=answer.partial,
                         duration_ms=elapsed,
                     )
+                    schedule = await session.get(Schedule, row.schedule_id)
+                    name = schedule.name if schedule is not None else ""
+                    wants_email = bool(schedule and schedule.email)
+                    author = schedule.created_by if schedule is not None else None
+            if closed:
+                await _tell(
+                    ctx,
+                    "schedule.run.partial" if answer.partial else "schedule.run.done",
+                    schedule_id=str(data["schedule_id"]),
+                    name=name,
+                    run_id=str(run_id),
+                    extra={"withheld": [w.as_dict() for w in answer.withheld]}
+                    if answer.partial
+                    else None,
+                    email=wants_email,
+                    to_email=author,
+                )
         return JobOutcome(
             result={
                 "run_id": str(run_id) if run_id else None,
@@ -207,6 +229,50 @@ async def _fail(ctx: JobContext, run_id: uuid.UUID, code: str) -> None:
         row.job_id = job.id
         await session.flush()
         jobs_service.enqueue_after_commit(session, job)
+
+
+async def _tell(
+    ctx: JobContext,
+    kind: str,
+    *,
+    schedule_id: str,
+    name: str,
+    run_id: str,
+    extra: dict[str, Any] | None = None,
+    severity: str = "info",
+    email: bool = False,
+    to_email: str | None = None,
+) -> None:
+    """El aviso a la campana del partner (requisito 10).
+
+    Lleva **el nombre de la rutina, nunca la respuesta**: la campana dice que
+    hay algo que leer y el hilo lo enseña. Meter la respuesta aquí sería sacar
+    contenido del cliente a un sitio que no es suyo (C8), y lo que costó
+    tampoco viaja (C9).
+
+    No lanza: un aviso que falla no puede deshacer una ejecución que ya pasó.
+    """
+    from nexus_api.services.channel_config import announce
+
+    try:
+        await announce(
+            tenant_id=ctx.tenant_id,
+            kind=kind,
+            data={
+                "schedule_id": schedule_id,
+                "schedule": name,
+                "run_id": run_id,
+                **(extra or {}),
+            },
+            severity=severity,
+            dedupe_key=f"{kind}:{run_id}",
+            # Requisito 10.2: el correo solo si la rutina lo pidió, y a quien
+            # la puso. Quien no lo pidió tiene su campana y nada más.
+            email=True if email else None,
+            to_email=to_email if email else None,
+        )
+    except Exception as exc:  # pragma: no cover - defensivo
+        log.warning("schedule_run.notice_failed", kind=kind, error=type(exc).__name__)
 
 
 def register(registry: JobRegistry = default_registry) -> None:

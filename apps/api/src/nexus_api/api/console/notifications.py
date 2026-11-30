@@ -134,8 +134,8 @@ def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
 
 
 #: Spec 047 (events.md §3): el enlace al arreglo de cada aviso nuevo. ``{ref}``
-#: es el cliente; ``{agent}``, ``{channel}`` y ``{connection}``, los ids que trae
-#: el aviso.
+#: es el cliente; ``{agent}``, ``{channel}``, ``{connection}`` y ``{schedule}``,
+#: los ids que trae el aviso.
 LINKS: dict[str, str] = {
     "client.wallet.low": "/clients/{ref}?assign=1",
     "client.wallet.not_enough": "/clients/{ref}?assign=1",
@@ -157,6 +157,11 @@ LINKS: dict[str, str] = {
     "agent.tests.failing": "/clients/{ref}/agents/{agent}?tab=tests",
     "agent.suggestions.ready": "/clients/{ref}/agents/{agent}?tab=performance",
     "agent.correction.proposed": "/clients/{ref}/agents/{agent}?tab=improvements",
+    # Spec 082: el hilo de la rutina, que es donde está la respuesta.
+    "schedule.run.done": "/schedules/{schedule}?client={ref}",
+    "schedule.run.partial": "/schedules/{schedule}?client={ref}",
+    "schedule.run.failed": "/schedules/{schedule}?client={ref}",
+    "schedule.paused": "/schedules/{schedule}?client={ref}",
     "build.budget.warning": "/usage",
     "build.budget.exhausted": "/usage",
     "model.retirement": "/clients/{ref}/agents/{agent}?tab=quality",
@@ -199,8 +204,14 @@ def link_for(
         "agent": data.get("agent_id"),
         "channel": data.get("channel_id"),
         "connection": data.get("connection_id"),
+        # Spec 082: la rutina, para abrir su hilo y no la lista entera.
+        "schedule": data.get("schedule_id"),
     }
-    needed = [k for k in ("ref", "agent", "channel", "connection") if "{" + k + "}" in template]
+    needed = [
+        k
+        for k in ("ref", "agent", "channel", "connection", "schedule")
+        if "{" + k + "}" in template
+    ]
     if any(not values[k] for k in needed):
         # Sin el agente o el canal, la página del cliente; sin cliente, nada.
         if values["ref"] and "{ref}" in template:

@@ -162,10 +162,10 @@ se retienen hasta que exista la pregunta desde la consola, que es spec aparte.
 
 ## Fase 7: Historia 5 — que te llegue sin entrar a mirar (P5)
 
-- [ ] **T036** Los cuatro avisos nuevos en `NotificationKind` (`schedule.run.done`, `schedule.run.partial`, `schedule.run.failed`, `schedule.paused`) con su texto en el catálogo, y la emisión al cerrar cada ejecución. Una parcial o una fallida lo dicen, y no se anuncian como hechas.
+- [x] **T036** Los cuatro avisos nuevos en `NotificationKind` (`schedule.run.done`, `schedule.run.partial`, `schedule.run.failed`, `schedule.paused`) con su texto en el catálogo, y la emisión al cerrar cada ejecución. Una parcial o una fallida lo dicen, y no se anuncian como hechas.
 
   _Requisitos: 10.1, 10.2, 10.4_
-- [ ] **T037** [P] El correo a quien creó la rutina cuando lo tiene encendido: aviso con enlace a la respuesta, por la plantilla genérica.
+- [x] **T037** [P] El correo a quien creó la rutina cuando lo tiene encendido: aviso con enlace a la respuesta, por la plantilla genérica.
 
   _Requisitos: 10.3_
 
