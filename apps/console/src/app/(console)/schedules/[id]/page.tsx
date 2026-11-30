@@ -1,0 +1,88 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+
+import { Badge, Card, PageHeader } from "@nexus/ui";
+
+import { RunThread } from "@/components/schedules/run-thread";
+import { ScheduleActions } from "@/components/schedules/schedule-actions";
+import { pageTitle } from "@/i18n/metadata";
+import { getT } from "@/i18n/server";
+import { backendFor } from "@/lib/backend";
+import { can, requirePartnerPrincipal } from "@/lib/principal";
+
+export const generateMetadata = () => pageTitle("nav.schedules");
+
+/** Los cuatro motivos por los que una rutina está parada. Uno que no
+ *  conozcamos se enseña con su clave antes que dejar el hueco en blanco. */
+function reasonKey(reason: string) {
+  const known = ["manual", "agent_unavailable", "no_balance", "failures"];
+  return (known.includes(reason) ? `schedules.reason.${reason}` : "schedules.reason.manual") as never;
+}
+
+/**
+ * El detalle de una rutina (spec 082, requisito 14.2).
+ *
+ * Arriba la rutina: qué pide, a quién y cuándo. Debajo el hilo de lo que ha
+ * contestado, que es para lo que se entra aquí.
+ *
+ * El cliente viaja en `?client=`: una rutina vive dentro de un cliente, y sin
+ * él no hay a quién preguntar por ella. Sin ese parámetro esta página no
+ * existe, en vez de enseñar una rutina desgajada de su negocio.
+ */
+export default async function ScheduleDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ client?: string }>;
+}) {
+  const principal = await requirePartnerPrincipal();
+  if (!can(principal.role, "schedules:read")) redirect("/");
+  const { t } = await getT(principal.locale);
+  const { id } = await params;
+  const { client } = await searchParams;
+  if (!client) notFound();
+
+  const api = backendFor(principal);
+  const [schedule, runs] = await Promise.all([
+    api.getSchedule(client, id),
+    api.listRuns(client, id),
+  ]);
+  const writes = can(principal.role, "schedules:write");
+
+  return (
+    <>
+      <PageHeader
+        size="display"
+        title={schedule.name}
+        description={t("schedules.detail.of", { agent: schedule.agent.name })}
+        actions={
+          writes ? <ScheduleActions refId={client} schedule={schedule} /> : undefined
+        }
+      />
+      <p className="mb-4 text-sm">
+        <Link href={`/schedules?client=${encodeURIComponent(client)}`} className="underline-offset-2 hover:underline">
+          {t("schedules.detail.back")}
+        </Link>
+      </p>
+
+      <Card className="mb-6 space-y-2 p-4">
+        <p className="text-sm">«{schedule.instruction}»</p>
+        <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <Badge variant={schedule.state === "active" ? "default" : "secondary"}>
+            {t(`schedules.state.${schedule.state}`)}
+          </Badge>
+          {schedule.pause_reason ? <span>{t(reasonKey(schedule.pause_reason))}</span> : null}
+          <span className="tabular-nums">
+            {schedule.next_run_at
+              ? new Date(schedule.next_run_at).toLocaleString()
+              : t("schedules.when.never")}
+          </span>
+        </p>
+        <p className="text-sm text-muted-foreground">{t("schedules.tools.note")}</p>
+      </Card>
+
+      <RunThread refId={client} scheduleId={id} first={runs} canRun={writes} />
+    </>
+  );
+}

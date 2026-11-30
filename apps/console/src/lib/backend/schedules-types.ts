@@ -1,3 +1,5 @@
+import type { Money } from "./money-types";
+
 /**
  * Rutinas de agente (spec 082, `contracts/console-api.md`).
  *
@@ -79,8 +81,10 @@ export type SchedulePreview = {
   timezone: string;
 };
 
-/** Lo que salió de la bolsa del cliente: un precio, nunca un coste (C9). */
-export type ScheduleMoney = { amount_micros: number; currency: string };
+/** Lo que salió de la bolsa del cliente: un precio, nunca un coste (C9). Es el
+ *  mismo `Money` que el resto de la consola, para que lo pinte el mismo
+ *  componente y «12,80 US$» se escriba igual en todas partes. */
+export type ScheduleMoney = Money;
 
 export type ScheduleRun = {
   id: string;

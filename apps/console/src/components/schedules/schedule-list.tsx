@@ -1,11 +1,12 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { Badge, Card, EmptyState } from "@nexus/ui";
 
 import type { Schedule, SchedulePage, ScheduleState } from "@/lib/backend/schedules-types";
 
 export type ListCopy = {
-  filters: { all: string; active: string; paused: string; archived: string };
+  filters: { everyAgent: string; all: string; active: string; paused: string; archived: string };
   columns: { routine: string; agent: string; when: string; next: string; runs: string; state: string };
   states: Record<ScheduleState, string>;
   reasons: Record<string, string>;
@@ -32,12 +33,17 @@ export function ScheduleList({
   page,
   state,
   agent,
+  agents,
+  newAction,
   copy,
 }: {
   refId: string;
   page: SchedulePage;
   state: string;
   agent: string;
+  agents: { id: string; name: string }[];
+  /** «Nueva rutina», o nada cuando quien mira solo puede leer. */
+  newAction?: ReactNode;
   copy: ListCopy;
 }) {
   const href = (next: Partial<{ state: string; agent: string }>) => {
@@ -50,9 +56,16 @@ export function ScheduleList({
   };
 
   if (page.counts.all === 0) {
-    // `readonly` mientras el alta no exista: la regla de los cinco estados pide
-    // una salida, y la salida de aquí es «Nueva rutina», que llega con su panel.
-    return <EmptyState title={copy.empty.title} description={copy.empty.body} readonly />;
+    // La salida de un vacío es la acción que lo llena. Quien solo lee no tiene
+    // ninguna, y entonces es `readonly`: un botón apagado no es una salida.
+    return (
+      <EmptyState
+        title={copy.empty.title}
+        description={copy.empty.body}
+        action={newAction}
+        readonly={!newAction}
+      />
+    );
   }
 
   return (
@@ -74,6 +87,29 @@ export function ScheduleList({
             </span>
           </Link>
         ))}
+        {/* Por agente: un cliente con varios agentes tiene rutinas de cada
+            uno, y mirarlas todas juntas no dice de quién es cada cual. */}
+        {agents.length > 1 ? (
+          <span className="ml-auto flex flex-wrap gap-2">
+            <Link
+              href={href({ agent: "" })}
+              aria-current={agent === "" ? "page" : undefined}
+              className="rounded-full border px-3 py-1 text-sm aria-[current]:bg-muted"
+            >
+              {copy.filters.everyAgent}
+            </Link>
+            {agents.map((a) => (
+              <Link
+                key={a.id}
+                href={href({ agent: a.id })}
+                aria-current={agent === a.id ? "page" : undefined}
+                className="rounded-full border px-3 py-1 text-sm aria-[current]:bg-muted"
+              >
+                {a.name}
+              </Link>
+            ))}
+          </span>
+        ) : null}
       </nav>
 
       <Card className="overflow-x-auto">
@@ -96,7 +132,7 @@ export function ScheduleList({
                 </td>
               </tr>
             ) : (
-              page.schedules.map((row) => <Row key={row.id} row={row} copy={copy} />)
+              page.schedules.map((row) => <Row key={row.id} row={row} refId={refId} copy={copy} />)
             )}
           </tbody>
         </table>
@@ -108,11 +144,13 @@ export function ScheduleList({
   );
 }
 
-function Row({ row, copy }: { row: Schedule; copy: ListCopy }) {
+function Row({ row, refId, copy }: { row: Schedule; refId: string; copy: ListCopy }) {
   return (
     <tr className="border-t align-top">
       <td className="p-3">
-        <span className="font-medium">{row.name}</span>
+        <Link href={`/schedules/${encodeURIComponent(row.id)}?client=${encodeURIComponent(refId)}`} className="font-medium underline-offset-2 hover:underline">
+          {row.name}
+        </Link>
         <span className="block max-w-[36ch] truncate text-muted-foreground">«{row.instruction}»</span>
       </td>
       <td className="p-3">{row.agent.name}</td>

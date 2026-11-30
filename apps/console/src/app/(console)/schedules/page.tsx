@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { PageHeader } from "@nexus/ui";
 
 import { ClientPicker } from "@/components/schedules/client-picker";
+import { NewScheduleSheet } from "@/components/schedules/new-schedule-sheet";
 import { NoAgentState } from "@/components/schedules/no-agent-state";
 import { ScheduleList } from "@/components/schedules/schedule-list";
 import { pageTitle } from "@/i18n/metadata";
@@ -75,24 +76,40 @@ export default async function SchedulesPage({
       </>
     );
   }
-  const page = await api.listSchedules(client, {
-    agent,
-    state: state === "active" || state === "paused" || state === "archived" ? state : undefined,
-  });
+  const [page, agents] = await Promise.all([
+    api.listSchedules(client, {
+      agent,
+      state: state === "active" || state === "paused" || state === "archived" ? state : undefined,
+    }),
+    api.listAgents(client).catch(() => []),
+  ]);
+  // Los que pueden llevar una rutina: archivar un agente no borra sus rutinas,
+  // pero sí deja de ser uno al que colgarle una nueva.
+  const choices = agents
+    .filter((a) => a.status === "active")
+    .map((a) => ({ id: a.id, name: a.name, attending: (a.lifecycle ?? "") === "published" }));
+  const writes = can(principal.role, "schedules:write");
+  const newRoutine = writes ? <NewScheduleSheet refId={client} agents={choices} /> : undefined;
   return (
     <>
       <PageHeader
         size="display"
         title={t("schedules.title")}
         description={t("schedules.timezone", { zone: page.timezone })}
+        // Sin ninguna rutina, el botón vive en el estado vacío: dos «Nueva
+        // rutina» en la misma pantalla no son dos caminos, son una duda.
+        actions={page.counts.all > 0 ? newRoutine : undefined}
       />
       <ScheduleList
         refId={client}
         page={page}
         state={state ?? "all"}
         agent={agent ?? ""}
+        agents={choices.map((a) => ({ id: a.id, name: a.name }))}
+        newAction={newRoutine}
         copy={{
           filters: {
+            everyAgent: t("schedules.filter.agent"),
             all: t("schedules.filter.all"),
             active: t("schedules.filter.active"),
             paused: t("schedules.filter.paused"),

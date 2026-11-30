@@ -83,7 +83,10 @@ export function NewScheduleSheet({
     ...EMPTY,
     agentId: agents[0]?.id ?? "",
   }));
-  const [next, setNext] = React.useState<string[] | null>(null);
+  // La respuesta se guarda **con la pregunta que la produjo**. Así, cambiar la
+  // hora deja de enseñar las próximas de la hora anterior sin tener que
+  // borrarlas a mano en un efecto: la de antes deja de coincidir y ya no vale.
+  const [preview, setPreview] = React.useState<{ key: string; next: string[] } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const titleRef = React.useRef<HTMLHeadingElement>(null);
@@ -108,19 +111,18 @@ export function NewScheduleSheet({
   const incomplete =
     (form.cadence === "weekly" && form.weekdays.length === 0) ||
     (form.cadence === "once" && !form.runDate);
+  const key = JSON.stringify(timing);
   React.useEffect(() => {
-    if (!open || incomplete) {
-      setNext(null);
-      return;
-    }
+    if (!open || incomplete) return;
     let alive = true;
     void previewScheduleAction({ ref: refId, ...timing }).then((res) => {
-      if (alive) setNext(res.ok ? res.data.next : null);
+      if (alive && res.ok) setPreview({ key, next: res.data.next });
     });
     return () => {
       alive = false;
     };
-  }, [open, incomplete, refId, timing]);
+  }, [open, incomplete, refId, timing, key]);
+  const next = preview?.key === key ? preview.next : null;
 
   const ready =
     form.agentId !== "" && form.name.trim() !== "" && form.instruction.trim() !== "" && !incomplete;
@@ -263,9 +265,9 @@ export function NewScheduleSheet({
               </fieldset>
             ) : null}
 
+            {/* 28 y no 31: un «día 31» no existe en febrero, y una rutina
+                que se salta meses enteros no es lo que nadie pidió. */}
             {form.cadence === "monthly" ? (
-              {/* 28 y no 31: un «día 31» no existe en febrero, y una rutina
-                  que se salta meses enteros no es lo que nadie pidió. */}
               <Field
                 label={t("schedules.new.dayOfMonth")}
                 htmlFor="schedule-day"
@@ -324,7 +326,7 @@ export function NewScheduleSheet({
               ) : next === null ? (
                 <p className="text-muted-foreground">{t("schedules.new.nextLoading")}</p>
               ) : (
-                <ul className="mt-1 space-y-0.5 tabular-nums text-muted-foreground">
+                <ul className="mt-1 space-y-1 tabular-nums text-muted-foreground">
                   {next.map((iso) => (
                     <li key={iso}>{new Date(iso).toLocaleString()}</li>
                   ))}

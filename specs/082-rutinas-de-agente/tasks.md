@@ -101,7 +101,7 @@ se retienen hasta que exista la pregunta desde la consola, que es spec aparte.
 - [x] **T020** Rutas `POST …/{id}/run` y `POST …/agents/{agent_id}/schedules/try`, las dos con `202`. La segunda ejecuta sin crear rutina.
 
   _Requisitos: 6.1, 6.2, 6.3_
-- [ ] **T021** Consola: la página `/schedules` con elegir cliente, la lista y el panel lateral del alta, con el nombre de tope 60, la instrucción con su contador de 2.000 y las próximas ejecuciones de `preview`. «Probar ahora» y «Ejecutar ahora».
+- [x] **T021** Consola: la página `/schedules` con elegir cliente, la lista y el panel lateral del alta, con el nombre de tope 60, la instrucción con su contador de 2.000 y las próximas ejecuciones de `preview`. «Probar ahora» y «Ejecutar ahora».
 
   _Requisitos: 2.1, 2.2, 2.3, 2.4, 2.5, 3.6, 6.1, 6.3, 14.1_
 
@@ -134,10 +134,10 @@ se retienen hasta que exista la pregunta desde la consola, que es spec aparte.
 - [x] **T029** [P] La partida en la pantalla de Consumo del partner, junto a Conversaciones, Construcción y pruebas, Meta y Companion.
 
   _Requisitos: 9.6_
-- [ ] **T030** Consola: el hilo del detalle, una tarjeta por ejecución con su respuesta, lo que usó y lo que costó, y el panel de consumo partido en conversaciones y rutinas sobre la bolsa. Importes con el componente `Money`, «12,80 US$».
+- [x] **T030** Consola: el hilo del detalle, una tarjeta por ejecución con su respuesta, lo que usó y lo que costó, y el panel de consumo partido en conversaciones y rutinas sobre la bolsa. Importes con el componente `Money`, «12,80 US$».
 
   _Requisitos: 9.3, 9.5_
-- [ ] **T031** [P] Consola: la lista con sus filtros por agente y por estado con sus cuentas, el «ninguna coincide» y el estado vacío de un cliente sin rutinas.
+- [x] **T031** [P] Consola: la lista con sus filtros por agente y por estado con sus cuentas, el «ninguna coincide» y el estado vacío de un cliente sin rutinas.
 
   _Requisitos: 14.2, 14.3, 14.4, 14.6_
 
