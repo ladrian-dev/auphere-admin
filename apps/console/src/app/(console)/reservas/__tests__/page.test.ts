@@ -88,4 +88,15 @@ describe("Reservas · what the page reads", () => {
     expect((await initial({ booking: "lucia" })).booking).toBeNull();
     expect((await initial()).booking).toBeNull();
   });
+
+  it("spec 086 (3.2): «Crear reserva» from the Inbox reaches the screen as a new booking for a contact", async () => {
+    expect((await initial({ new: "1", contact: BOOKING })).newBooking).toEqual({ contact: BOOKING, missing: false });
+    expect((await initial({ new: "1", contact: "gali" })).newBooking).toEqual({ contact: null, missing: true });
+    expect((await initial({ new: "1" })).newBooking).toEqual({ contact: null, missing: false });
+    expect((await initial({ contact: BOOKING })).newBooking).toBeNull();
+    expect((await initial()).newBooking).toBeNull();
+    // Without settings there is no screen, but the arrival is not lost.
+    api.reservasSettings.mockRejectedValue(new Error("down"));
+    expect((await initial({ new: "1", contact: BOOKING })).newBooking).toEqual({ contact: BOOKING, missing: false });
+  });
 });

@@ -143,7 +143,7 @@ Todo lo largo es un **trabajo** (`jobs`, `services/jobs.py`) que corre el worker
   - El catálogo del constructor marca esas herramientas con
     `[escribe los datos de la persona del turno]` (`agent_draft.OWN_DATA_MARK`). El
     prompt le dice que las use con lo que la persona escribe, y su teléfono lo pone
-    el sistema.
+    el sistema, salvo cuando una reserva contesta `phone_required` (spec 086).
   - El catálogo no enseña las que el constructor no puede poner, porque dejan elegir
     a un cliente final fuera del inventario (`validator.end_customer_picks`). Son
     `quedate.create_host` y las de operador. Antes se enseñaban, el saneado las
@@ -154,6 +154,24 @@ Todo lo largo es un **trabajo** (`jobs`, `services/jobs.py`) que corre el worker
     la que pone una condición al alta («sin el correo confirmado»).
 
   En staging, «Anfitriones Quédate» salió con esa regla y no daba de alta a nadie.
+
+  **El teléfono que pide el agente** (spec 086, 4.4). `reservas.create.phone` está
+  en el inventario: es el teléfono de la propia persona del turno.
+  - Si su contacto no tiene uno al que escribir (`contacts.whatsapp_phone`:
+    Instagram o Messenger), la herramienta no reserva y contesta
+    `refused: phone_required`. El agente se lo pide y vuelve a llamar con `phone`.
+    A un contacto de WhatsApp con solo BSUID no se le pide (se le escribe por su
+    BSUID); un `phone` que dé va solo a la cita y el contacto no cambia.
+  - El número se guarda en ese contacto (`attach_phone`, `phone_by: agent`) solo si
+    ningún otro lo tiene. Si es de otro, va solo a la cita, y la respuesta es
+    idéntica: el agente nunca dice de quién es un número
+    (`tests/isolation/test_086_agent_phone_scope.py`).
+  - Un contacto que ya tiene teléfono al que escribir lo conserva, y la cita también:
+    un `phone` distinto se ignora (los avisos no se desvían a un número dictado) y la
+    respuesta es la misma que sin él (/cso final de la 086).
+  - Sin `phone` y sin teléfono en el contacto, vale el de su última cita (nunca las cifras de su identificador): así no se le vuelve a pedir, y dar un número y reservar sin él responde igual sea libre o de otro.
+  - El canal de la cita sale de la conversación del turno, pero la cita solo admite
+    `whatsapp`, `phone` e `in_person`: Instagram y Messenger quedan en `whatsapp`.
 - **La agenda solo con Reservas encendido** (D67): `validator.load_context` da las
   `reservas.*` por conectadas solo si el cliente tiene el módulo Reservas
   (`ClientAccess.reservas_on` y su modo elegido). Apagado, cuentan como sin
@@ -401,6 +419,15 @@ herramientas, las pruebas ni las reglas del validador. Decisiones en
   negocio» (sus instrucciones y sus preguntas propias) y el conocimiento de cada mensaje
   del cliente simulado (`judge.agent_reference`). Un dato de cualquiera de los dos es
   correcto; si contradice la ficha, manda la ficha. Los dos bloques son dato (`inert`).
+  El prompt solo llega si la versión es del agente que se prueba: la RLS la deja dentro
+  del negocio, no dentro del agente, así que `_version_prompt` filtra además por
+  `agent_id` (spec 086, CSO-1; garantía 7, `tests/isolation/test_086_judge_sees_only_its_agent.py`).
+  Y una pasada cuyo `agent_config_id` no es del agente probado (o no se ve desde ese
+  negocio) **no corre**, porque contestaría el otro agente: `run_suite` la deja `failed`
+  con `stopped = version_of_another_agent` y el trabajo falla con ese código, sin llamar
+  a ningún modelo ni al juez; `run_turn(agent_id=…)` lo rechaza también, como segundo
+  cerrojo. Hoy nadie la crea así (`create_run` toma `target_version(agent_id)`): es
+  defensa en profundidad.
 - **Con qué modelo responde** (spec 065): la elección del agente (`agents.respond_model_profile_id`,
   con `respond_model_set_by` `partner` u `operator`), si no el ajuste de su versión
   (`policies.llm.respond_model`), si no el modelo por defecto de Auphere de ese entorno

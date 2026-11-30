@@ -7,14 +7,13 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 
 import { addWaitlistAction } from "@/app/(console)/reservas/actions";
 import { useDiscardGuard } from "@/components/use-discard-guard";
-import type { MessageKey } from "@/i18n/messages";
 
+import { ContactField, useContactChoice } from "../contact-field";
 import { useReservas } from "../context";
 import { addDays, formatMinutes, isDay } from "../model/dates";
 import { useIdempotencyKey } from "../model/idempotency";
 import { PHONE_PROBLEM_KEY, phoneProblem } from "../model/phone";
-import { failureMessage } from "../model/vocab";
-import { Chip } from "../shared";
+import { Chip, FailureNote, plainFailure, writeFailure, type WriteFailure } from "../shared";
 
 /** «Cualquier hueco hasta» starts a week ahead: the design's «Cualquier hueco esta semana». */
 const DEFAULT_UNTIL_DAYS = 7;
@@ -31,13 +30,14 @@ const DEFAULT_UNTIL_DAYS = 7;
  * and a valid phone are there — and closing with something written asks (12.3).
  */
 export function AddWaitlistDialog({ onClose }: { onClose: () => void }) {
-  const { t, data, settings, today, refresh } = useReservas();
+  const { t, data, settings, today, refresh, hasInbox } = useReservas();
   const key = useIdempotencyKey();
   const services = data.services ?? [];
   const team = data.staff ?? [];
 
-  const [name, setName] = React.useState("");
-  const [phone, setPhone] = React.useState("");
+  // Spec 086 (requisito 2): the client — a name and a phone, or a contact picked.
+  const choice = useContactChoice(null);
+  const { name, phone } = choice;
   const firstService = services.length === 1 ? services[0]!.id : "";
   const [serviceId, setServiceId] = React.useState(firstService);
   const [staffId, setStaffId] = React.useState("");
@@ -46,7 +46,7 @@ export function AddWaitlistDialog({ onClose }: { onClose: () => void }) {
   // Spec 064: the phone says what is wrong only once it was left, or on «Apuntar».
   const [phoneTouched, setPhoneTouched] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<WriteFailure | null>(null);
 
   const service = services.find((s) => s.id === serviceId) ?? null;
   const doers = team.filter((p) => !service || service.staff === "all" || service.staff_ids.includes(p.id));
@@ -61,7 +61,7 @@ export function AddWaitlistDialog({ onClose }: { onClose: () => void }) {
     phoneTouched && problem ? t(problem === "required" ? "reservas.wl.add.phoneRequired" : PHONE_PROBLEM_KEY[problem]) : null;
   const untilOk = isDay(until) && until >= today;
   const ready = nameOk && phoneOk && !!service && untilOk;
-  const dirty = name.trim() !== "" || phone.trim() !== "" || serviceId !== firstService || staffId !== "" || until !== addDays(today, DEFAULT_UNTIL_DAYS);
+  const dirty = choice.dirty || serviceId !== firstService || staffId !== "" || until !== addDays(today, DEFAULT_UNTIL_DAYS);
   const guard = useDiscardGuard(dirty, onClose);
 
   async function submit(e: React.FormEvent) {
@@ -72,20 +72,31 @@ export function AddWaitlistDialog({ onClose }: { onClose: () => void }) {
     if (!ready || !service) return;
     setBusy(true);
     try {
-      const payload = { name: name.trim(), phone: phone.trim(), service_id: service.id, staff_id: staffFor || null, date: null, until };
+      const payload = {
+        name: name.trim(),
+        phone: phone.trim(),
+        service_id: service.id,
+        staff_id: staffFor || null,
+        date: null,
+        until,
+        ...(choice.customerId ? { customer_id: choice.customerId } : {}),
+      };
       const res = await addWaitlistAction({ ...payload, idempotencyKey: key.take(payload) });
       if (res.ok) {
         key.done();
         toast.success(t("reservas.wl.add.done", { name: payload.name }));
+        // Spec 086 (2.6): the phone written was another contact's, so it stayed on this entry only.
+        if (res.data.phone_kept_on_booking) toast.message(t("reservas.contact.phoneKept.waitlist"));
         refresh();
         onClose();
         return;
       }
-      const f = failureMessage(res);
-      setError(t(f.key as MessageKey, f.vars));
+      setError(writeFailure(t, res));
+      // Spec 086 (contract §3): the contact picked is gone; what is written stays, to add them without it.
+      if (res.code === "contact_not_found") choice.drop();
       if (res.status === 412) refresh();
     } catch {
-      setError(t("common.error.backend"));
+      setError(plainFailure(t("common.error.backend")));
     } finally {
       setBusy(false);
     }
@@ -102,29 +113,21 @@ export function AddWaitlistDialog({ onClose }: { onClose: () => void }) {
             </DialogHeader>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field
+              <ContactField
+                choice={choice}
+                enabled={hasInbox}
                 label={t("reservas.form.client")}
                 required
                 requiredLabel={t("reservas.required")}
                 error={touched && !nameOk ? t("reservas.wl.add.nameRequired") : null}
-              >
-                {(a11y) => (
-                  <Input
-                    {...a11y}
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    onBlur={() => setTouched(true)}
-                    placeholder={t("reservas.form.client.placeholder")}
-                    autoComplete="off"
-                    maxLength={120}
-                  />
-                )}
-              </Field>
+                placeholder={t("reservas.form.client.placeholder")}
+                onBlur={() => setTouched(true)}
+              />
               <Field
                 label={t("reservas.form.phone")}
                 required
                 requiredLabel={t("reservas.required")}
-                hint={t("reservas.wl.add.phone.hint")}
+                hint={choice.picked && choice.needsPhone ? t("reservas.contact.noPhone", { name: choice.name }) : t("reservas.wl.add.phone.hint")}
                 error={phoneError}
               >
                 {(a11y) => (
@@ -133,7 +136,7 @@ export function AddWaitlistDialog({ onClose }: { onClose: () => void }) {
                     type="tel"
                     inputMode="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => choice.setPhone(e.target.value)}
                     onBlur={() => setPhoneTouched(true)}
                     placeholder={t("reservas.form.phone.placeholder")}
                     autoComplete="off"
@@ -184,11 +187,7 @@ export function AddWaitlistDialog({ onClose }: { onClose: () => void }) {
               {(a11y) => <Input {...a11y} type="date" min={today} max={lastDay} value={until} onChange={(e) => setUntil(e.target.value)} />}
             </Field>
 
-            {error ? (
-              <p role="alert" className="text-sm text-destructive text-pretty">
-                {error}
-              </p>
-            ) : null}
+            <FailureNote failure={error} />
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={guard.close}>

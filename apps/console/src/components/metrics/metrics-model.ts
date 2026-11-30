@@ -107,23 +107,39 @@ export function deltaText(t: T, delta: Delta, locale: Locale): string {
 
 // ── las gráficas ────────────────────────────────────────────────────────────
 
-const DAY_LONG = new Intl.DateTimeFormat("es-ES", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
-const DAY_NUM = new Intl.DateTimeFormat("es-ES", { day: "numeric", timeZone: "UTC" });
-const WEEKDAY = new Intl.DateTimeFormat("es-ES", { weekday: "short", timeZone: "UTC" });
-const WEEKDAY_LONG = new Intl.DateTimeFormat("es-ES", { weekday: "long", timeZone: "UTC" });
+/**
+ * Spec 086 (UI-8, 7.6): the days' names, in the console's language. One
+ * formatter per locale and shape, made the first time it is asked for.
+ */
+const DAY_SHAPES = {
+  dayLong: { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" },
+  dayNum: { day: "numeric", timeZone: "UTC" },
+  weekday: { weekday: "short", timeZone: "UTC" },
+  weekdayLong: { weekday: "long", timeZone: "UTC" },
+} as const satisfies Record<string, Intl.DateTimeFormatOptions>;
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+function dayFormat(locale: Locale, shape: keyof typeof DAY_SHAPES): Intl.DateTimeFormat {
+  const key = `${locale}|${shape}`;
+  let fmt = dayFormats.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, DAY_SHAPES[shape]);
+    dayFormats.set(key, fmt);
+  }
+  return fmt;
+}
 const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Por día (2.6): una columna por fecha, sin persona abajo y con persona encima. */
-export function dayColumns(t: T, report: Pick<ClientReport["conversations"], "series">, today: string): BlockChartColumn[] {
+export function dayColumns(t: T, report: Pick<ClientReport["conversations"], "series">, today: string, locale: Locale): BlockChartColumn[] {
   const n = report.series.length;
   return report.series.map((d) => {
     const date = asDate(d.day);
     const isToday = d.day === today;
     return {
       key: d.day,
-      label: isToday ? t("money.chart.today") : n <= 7 ? WEEKDAY.format(date) : DAY_NUM.format(date),
-      title: capital(DAY_LONG.format(date)),
+      label: isToday ? t("money.chart.today") : dayFormat(locale, n <= 7 ? "weekday" : "dayNum").format(date),
+      title: capital(dayFormat(locale, "dayLong").format(date)),
       values: [d.without_person, d.with_person],
       today: isToday,
     };
@@ -143,11 +159,17 @@ export function hourColumns(report: Pick<ClientReport["conversations"], "by_hour
 }
 
 /** Por día de la semana (13.2): del lunes al domingo, como da la API (ISO). */
-export function weekdayColumns(report: Pick<ClientReport["conversations"], "by_weekday">): BlockChartColumn[] {
+export function weekdayColumns(report: Pick<ClientReport["conversations"], "by_weekday">, locale: Locale): BlockChartColumn[] {
   // El 5 de enero de 2026 fue lunes: ISO 1 → 5 de enero, 7 → 11 de enero.
   return report.by_weekday.map((w) => {
     const date = asDate(`2026-01-${String(4 + w.weekday).padStart(2, "0")}`);
-    return { key: String(w.weekday), label: WEEKDAY.format(date), title: capital(WEEKDAY_LONG.format(date)), values: [w.without_person, w.with_person], today: false };
+    return {
+      key: String(w.weekday),
+      label: dayFormat(locale, "weekday").format(date),
+      title: capital(dayFormat(locale, "weekdayLong").format(date)),
+      values: [w.without_person, w.with_person],
+      today: false,
+    };
   });
 }
 

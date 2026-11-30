@@ -11,7 +11,11 @@ Dos tipos de persona entran por la misma consola. Este archivo recorre
    (``require_client_principal`` no lo encuentra en ``client_memberships``).
 3. Ninguna ruta lite acepta ``ref`` ni ``customer_id``: el cliente sale de la
    membresía, y el cliente final, del objeto (el barrido general de
-   ``test_console_scope`` ya prohíbe ``tenant_id`` y ``partner_id``).
+   ``test_console_scope`` ya prohíbe ``tenant_id`` y ``partner_id``). Mira los
+   parámetros (ruta, consulta, cabeceras). Spec 086: el cuerpo de crear una cita,
+   una entrada o una llegada sí puede llevar el ``customer_id`` del contacto
+   elegido; lo comprueba el servicio (``chosen_contact``: uno ajeno es el 404 de uno
+   que no existe) y pide la Bandeja (``test_086_contacts_scope.py``).
 
 Una ruta nueva entra en el barrido el día que se monta.
 """

@@ -47,6 +47,7 @@ from nexus_api.services.business_hours import (
     week_label,
     week_of,
 )
+from nexus_api.services.contacts import PhoneBy
 from nexus_api.services.reservations import calendar_sync, views, waitlist
 from nexus_api.services.reservations.calendar import staff_calendar_status
 from nexus_api.services.reservations.core import (
@@ -125,9 +126,22 @@ def _now() -> datetime:
 
 
 def _raise(exc: ReservationError) -> NoReturn:
-    if exc.http_status == 404:
+    # Spec 086 (2.7): ``contact_not_found`` lleva su código para que la consola
+    # diga qué pasó; es el mismo para un contacto ajeno y uno que no existe.
+    if exc.http_status == 404 and exc.code != "contact_not_found":
         raise HTTPException(status_code=404, detail="Not found")
     raise HTTPException(status_code=exc.http_status, detail={"code": exc.code, **exc.info})
+
+
+def _may_pick(scope: LiteScope, customer_id: uuid.UUID | None) -> PhoneBy | None:
+    """Spec 086 (R7): elegir un contacto pide también la Bandeja, donde se ven los
+    contactos; sin ella, el 403 de un módulo que no se tiene. Con un contacto
+    elegido, el teléfono lo escribe una persona (``person``)."""
+    if customer_id is None:
+        return None
+    if not scope.principal.has("inbox"):
+        raise HTTPException(status_code=403, detail="No client access")
+    return "person"
 
 
 def _actor(scope: LiteScope) -> Actor:
@@ -824,32 +838,32 @@ async def create(
     scope: LiteScope = Depends(SCOPE),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> BookingOut:
+    phone_by = _may_pick(scope, body.contact.customer_id)
     ctx = await _ctx(scope)
+    req = NewBooking(
+        day=body.date,
+        at=_hm(body.time),
+        origin="person",
+        channel="phone",
+        contact_name=body.contact.name,
+        contact_phone=body.contact.phone,
+        party_size=body.party_size,
+        staff_id=body.staff_id,
+        service_id=body.service_id,
+        note=body.note,
+        join_waitlist=body.join_waitlist,
+        notify=body.notify,
+        idempotency_key=f"lite:{idempotency_key}" if idempotency_key else None,
+        customer_id=body.contact.customer_id,
+        phone_by=phone_by,
+    )
     try:
-        res, _ = await create_booking(
-            scope.session,
-            ctx,
-            NewBooking(
-                day=body.date,
-                at=_hm(body.time),
-                origin="person",
-                channel="phone",
-                contact_name=body.contact.name,
-                contact_phone=body.contact.phone,
-                party_size=body.party_size,
-                staff_id=body.staff_id,
-                service_id=body.service_id,
-                note=body.note,
-                join_waitlist=body.join_waitlist,
-                notify=body.notify,
-                idempotency_key=f"lite:{idempotency_key}" if idempotency_key else None,
-            ),
-            actor=_actor(scope),
-            now=_now(),
-        )
+        res, _ = await create_booking(scope.session, ctx, req, actor=_actor(scope), now=_now())
     except ReservationError as exc:
         _raise(exc)
-    return BookingOut.model_validate(await _booking_out(scope, ctx, res))
+    out = await _booking_out(scope, ctx, res)
+    out["phone_kept_on_booking"] = req.phone_kept_on_booking
+    return BookingOut.model_validate(out)
 
 
 async def _for_write(scope: LiteScope, booking_id: uuid.UUID, if_match: str | None) -> Any:
@@ -1009,6 +1023,7 @@ async def walkin(
     scope: LiteScope = Depends(SCOPE),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> BookingOut:
+    phone_by = _may_pick(scope, body.customer_id)
     ctx = await _ctx(scope)
     _need(ctx, "capacity")
     now = _now()
@@ -1024,26 +1039,26 @@ async def walkin(
                 "next_time": nxt.strftime("%H:%M") if nxt else None,
             },
         )
+    req = NewBooking(
+        day=today,
+        at=ctx.local(at).time().replace(tzinfo=None),
+        origin="walkin",
+        channel="in_person",
+        contact_name=body.name,
+        contact_phone=body.phone,
+        party_size=body.party_size,
+        notify=False,
+        idempotency_key=f"walkin:{idempotency_key}" if idempotency_key else None,
+        customer_id=body.customer_id,
+        phone_by=phone_by,
+    )
     try:
-        res, _ = await create_booking(
-            scope.session,
-            ctx,
-            NewBooking(
-                day=today,
-                at=ctx.local(at).time().replace(tzinfo=None),
-                origin="walkin",
-                channel="in_person",
-                contact_name=body.name,
-                party_size=body.party_size,
-                notify=False,
-                idempotency_key=f"walkin:{idempotency_key}" if idempotency_key else None,
-            ),
-            actor=_actor(scope),
-            now=now,
-        )
+        res, _ = await create_booking(scope.session, ctx, req, actor=_actor(scope), now=now)
     except ReservationError as exc:
         _raise(exc)
-    return BookingOut.model_validate(await _booking_out(scope, ctx, res))
+    out = await _booking_out(scope, ctx, res)
+    out["phone_kept_on_booking"] = req.phone_kept_on_booking
+    return BookingOut.model_validate(out)
 
 
 # ── huecos, ocupación, resumen ──────────────────────────────────────────────
@@ -1329,35 +1344,42 @@ async def add_waitlist(
     redis: Redis = Depends(get_redis),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> WaitlistEntryOut:
+    phone_by = _may_pick(scope, body.customer_id)
     ctx = await _ctx(scope)
     now = _now()
     prior = await _idem(redis, scope, "waitlist", idempotency_key)
     entry = await scope.session.get(ReservationWaitlist, prior) if prior else None
+    kept = False
     if entry is None:
         try:
-            entry = await waitlist.join(
-                scope.session,
-                ctx,
-                waitlist.NewEntry(
-                    contact_name=body.name.strip(),
-                    contact_phone=(body.phone or "").strip() or None,
-                    joined_by_kind="in_person" if body.in_person else "person",
-                    joined_by_name=_actor(scope).name,
-                    customer_id=await contact_customer(
-                        scope.session, ctx, body.phone, body.name, by_person=True
-                    ),
-                    party_size=body.party_size,
-                    desired_day=body.date,
-                    desired_time=_hm(body.time) if body.time else None,
-                    desired_until=body.until,
-                    service_id=body.service_id,
-                    staff_id=body.staff_id,
+            new = waitlist.NewEntry(
+                contact_name=body.name.strip(),
+                contact_phone=(body.phone or "").strip() or None,
+                joined_by_kind="in_person" if body.in_person else "person",
+                joined_by_name=_actor(scope).name,
+                # Spec 086: el contacto elegido manda; sin él, el del teléfono
+                # (la regla única). Con el teléfono de otro contacto (2.6), buscar
+                # por teléfono daría con ese otro.
+                customer_id=body.customer_id
+                or await contact_customer(
+                    scope.session, ctx, body.phone, body.name, by_person=True
                 ),
+                party_size=body.party_size,
+                desired_day=body.date,
+                desired_time=_hm(body.time) if body.time else None,
+                desired_until=body.until,
+                service_id=body.service_id,
+                staff_id=body.staff_id,
+                phone_by=phone_by,
             )
+            entry = await waitlist.join(scope.session, ctx, new)
         except ReservationError as exc:
             _raise(exc)
+        kept = new.phone_kept_on_booking
         await _remember(redis, scope, "waitlist", idempotency_key, entry.id)
-    return WaitlistEntryOut.model_validate(await _entry_out(scope, ctx, entry, now))
+    out = await _entry_out(scope, ctx, entry, now)
+    out["phone_kept_on_booking"] = kept
+    return WaitlistEntryOut.model_validate(out)
 
 
 async def _entry(scope: LiteScope, entry_id: uuid.UUID) -> ReservationWaitlist:

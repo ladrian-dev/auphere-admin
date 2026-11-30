@@ -280,11 +280,8 @@ async def channels_overview(
     redis: Redis = Depends(get_redis),
 ) -> ChannelsOverviewOut:
     rows = await _all_channels(scope.session)
-    used = sum(
-        1
-        for c in rows
-        if c.status is not ChannelStatus.DISCONNECTED and c.provider not in META_SOCIAL_PROVIDERS
-    )
+    # Spec 086 (8.3): la regla de la cuota es la del servicio común, no una copia.
+    used = await count_connected_channels(scope.session)
     limit = scope.principal.partner.max_channels_per_client
     creds = await MetaCredentialsRepository(scope.session).get()
     logos = await channel_logos(scope.session)

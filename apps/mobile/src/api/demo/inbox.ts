@@ -305,6 +305,10 @@ export class Inbox {
         first_message_at: c.firstMessageAt,
         conversations: c.conversations,
         next_booking: null,
+        // Spec 086: the API gives the contact's id and whether «Crear cita» applies
+        // (the example has Reservas). The app does not offer it.
+        customer_id: `${c.id}-contact`,
+        can_book: true,
       },
       summary: c.summary,
       // In the detail the reason is the agent's words and the code rides apart (`_detail_out`).

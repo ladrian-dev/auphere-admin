@@ -105,8 +105,8 @@ export const metricsMessages = {
     en: "Conversation: a cycle, from when the contact writes until it is resolved, by hand or for inactivity. It counts on the day and hour of its first message, in the client’s time zone.",
   },
   "metrics.how.withoutPerson": {
-    es: "Sin persona: en ese ciclo no se pasó a nadie, nadie la tomó y el freno de reservas no paró ninguna respuesta.",
-    en: "Without a person: in that cycle it was not handed to anyone, nobody took it and the booking brake stopped no reply.",
+    es: "Sin persona: en ese ciclo no se pasó a nadie, nadie la tomó y el freno de reservas no la pasó a una persona.",
+    en: "Without a person: in that cycle it was not handed to anyone, nobody took it and the booking brake did not hand it to a person.",
   },
   "metrics.how.autoclose": {
     es: "Este cliente no cierra solas las conversaciones inactivas: una que nadie resuelve cuenta una sola vez.",

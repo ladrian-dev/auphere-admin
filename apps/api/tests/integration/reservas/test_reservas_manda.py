@@ -355,7 +355,14 @@ async def test_after_the_pass_the_agent_really_books(db_session, console_world) 
     w = console_world["a"]
     shop = await make_reservas(db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"])
     agent_id = await _agent(db_session, w["tenant_id"], tools=[FREE, CREATE])
-    ana = Customer(tenant_id=w["tenant_id"], identifier="56911110000", name="Ana", preferences={})
+    # Spec 086 (4.4): con teléfono al que escribir, o el agente lo pide antes de reservar.
+    ana = Customer(
+        tenant_id=w["tenant_id"],
+        identifier="56911110000",
+        phone="56911110000",
+        name="Ana",
+        preferences={},
+    )
     db_session.add(ana)
     await db_session.commit()
 

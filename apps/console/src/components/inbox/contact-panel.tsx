@@ -1,8 +1,10 @@
-import { Bot, X } from "lucide-react";
+import { Bot, CalendarPlus, X } from "lucide-react";
+import Link from "next/link";
 import * as React from "react";
 
-import { Button, Textarea, cn } from "@nexus/ui";
+import { Button, Textarea, buttonVariants, cn } from "@nexus/ui";
 
+import { newBookingHref } from "@/components/reservas/model/url-state";
 import { useLocale, useT } from "@/i18n/client";
 import type { InboxActivity, InboxDetail } from "@/lib/backend/inbox";
 
@@ -72,6 +74,16 @@ export function ContactPanel({
           <X />
         </Button>
       </div>
+
+      {/* Spec 086 (requisito 3): only when the client has Reservas and the API names the contact. */}
+      {detail.contact.can_book && detail.contact.customer_id ? (
+        <div className="border-b border-border px-4 py-3">
+          <Link href={newBookingHref(detail.contact.customer_id)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <CalendarPlus aria-hidden="true" />
+            {t("reservas.contact.book")}
+          </Link>
+        </div>
+      ) : null}
 
       {detail.summary ? (
         <Block>

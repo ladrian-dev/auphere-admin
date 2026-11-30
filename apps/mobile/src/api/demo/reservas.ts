@@ -214,6 +214,8 @@ export function bookingOut(r: Reservation, c: ResConfig): S["BookingOut"] {
     note: null,
     wants_earlier: false,
     allowed: [...r.actions.map((a) => ACTION_OUT[a]), ...(r.moreActions ?? [])],
+    // Spec 086 (2.6): only true when a picked contact's typed phone is another's.
+    phone_kept_on_booking: false,
   };
 }
 
@@ -282,6 +284,8 @@ export function entryOut(w: WaitEntry, c: ResConfig): S["WaitlistEntryOut"] {
     joined: { kind: w.joinedBy, name: w.by, at: w.joinedAt },
     booking_id: null,
     booking_local: null,
+    // Spec 086 (2.6): only true when a picked contact's typed phone is another's.
+    phone_kept_on_booking: false,
   };
 }
 

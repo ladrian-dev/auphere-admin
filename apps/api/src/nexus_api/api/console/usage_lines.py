@@ -10,6 +10,8 @@
 - ``GET /console/usage/detail?days=&client=``: los medidores por cliente, agente,
   partida y origen, con lo que aún no tiene precio (46.6). El CSV es
   ``/console/usage/export.csv``.
+- ``GET /console/usage/clients``: los clientes del partner para el selector de
+  Consumo (spec 086, UI-5), aparte de la lectura de dinero.
 
 Todas las cifras salen de ``services/wallet/usage_lines.py``: la misma cifra en
 todas partes (46.7). Dinero: ``{amount_micros, currency}`` en cien milésimas de la
@@ -111,6 +113,16 @@ class UsageDetailOut(BaseModel):
     rows: list[DetailRowOut]
 
 
+class UsageClientOut(BaseModel):
+    ref: str
+    #: Sin nombre guardado, la referencia: el selector siempre tiene qué enseñar.
+    name: str
+
+
+class UsageClientsOut(BaseModel):
+    items: list[UsageClientOut]
+
+
 #: Lo que el partner paga de su dinero: el gasto del mes (46.1).
 #: Spec 072 (4.3, D2): «Gasto del mes» es lo que gastan las bolsas de sus clientes,
 #: lo mismo que suman las partes del Panel. Companion y teammates solo en el detalle.
@@ -208,6 +220,25 @@ async def usage_summary(
         lines=out_lines,
         clients=clients,
     )
+
+
+@router.get("/clients", response_model=UsageClientsOut)
+async def usage_clients(
+    principal: ConsolePrincipal = Depends(require_console_principal("usage:read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> UsageClientsOut:
+    """Spec 086 (UI-5, 7.3 y 7.4): las opciones del selector de cliente de Consumo.
+    Si falla la lectura de dinero, el selector sigue. Con ``usage:read``, no
+    ``clients:read``: facturación no lo tiene y elige cliente igual. Son los clientes
+    del resumen (``partner_mappings``), así que no expone nada que ``/summary`` no
+    dé ya; ordenados por nombre."""
+    mappings = await partner_mappings(session, principal.partner.id)
+    items = [
+        UsageClientOut(ref=m.external_client_ref, name=m.client_name or m.external_client_ref)
+        for m in mappings
+    ]
+    items.sort(key=lambda c: (c.name.casefold(), c.ref))
+    return UsageClientsOut(items=items)
 
 
 @router.get("/daily", response_model=UsageDailyOut)

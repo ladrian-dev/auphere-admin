@@ -98,11 +98,20 @@ def _registry() -> Any:
 async def salon(db_session: Any, console_world: dict[str, Any]) -> dict[str, Any]:
     w = console_world["a"]
     shop = await make_reservas(db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"])
+    # Spec 086 (4.4): con teléfono al que escribir, o el agente lo pide antes de reservar.
     ana = Customer(
-        tenant_id=w["tenant_id"], identifier="56911110000", name="Ana Pérez", preferences={}
+        tenant_id=w["tenant_id"],
+        identifier="56911110000",
+        phone="56911110000",
+        name="Ana Pérez",
+        preferences={},
     )
     bruno = Customer(
-        tenant_id=w["tenant_id"], identifier="56922220000", name="Bruno Díaz", preferences={}
+        tenant_id=w["tenant_id"],
+        identifier="56922220000",
+        phone="56922220000",
+        name="Bruno Díaz",
+        preferences={},
     )
     db_session.add_all([ana, bruno])
     await db_session.commit()

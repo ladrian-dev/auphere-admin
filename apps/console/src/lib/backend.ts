@@ -461,6 +461,8 @@ export type UsageReport = {
   totals_by_meter: Record<string, number>;
   total_records: number;
 };
+/** Spec 086 (UI-5): one client of the partner in Métricas's selector (`GET /console/usage/clients`). */
+export type UsageClientOption = { ref: string; name: string };
 export type AuditEntry = {
   id: string;
   at: string;
@@ -613,6 +615,7 @@ import { channelsApi } from "./backend/channels";
 import { clientAccessApi } from "./backend/client-access";
 import { clientReportApi } from "./backend/client-report";
 import { companionApi } from "./backend/companion";
+import { contactsApi } from "./backend/contacts";
 import { homeUsageApi } from "./backend/home-usage";
 import { inboxApi } from "./backend/inbox";
 import { inboxCorrectionsApi } from "./backend/inbox-corrections";
@@ -694,6 +697,8 @@ export function backendFor(principal: Principal) {
     ...inboxCorrectionsApi(call),
     // Spec 043: Reservas (`/console/lite/reservas/*`).
     ...reservasApi(call),
+    // Spec 086 (R6): the client's contacts (`/console/lite/contacts`), for Reservas and, later, Contactos.
+    ...contactsApi(call),
     // Spec 043, requisito 15: how its WhatsApp templates stand (Ajustes).
     ...reservasTemplatesApi(call),
     // Spec 056 (requisito 3): la pestaña «Acceso» de un cliente (owner y admin).
@@ -757,6 +762,8 @@ export function backendFor(principal: Principal) {
       call<ConversationStats>(`/console/clients/${enc(ref)}/conversations/stats${q({ days })}`),
 
     usage: (p: { days?: number; client?: string; source?: string } = {}) => call<UsageReport>(`/console/usage${q(p)}`),
+    /** Spec 086 (UI-5): every client of the partner, by name, for whoever has `usage:read` (billing too). */
+    usageClients: () => call<{ items: UsageClientOption[] }>("/console/usage/clients"),
     audit: (p: { limit?: number; cursor?: string; actor?: string; action?: string; client?: string } = {}) =>
       call<AuditPage>(`/console/audit${q(p)}`),
 

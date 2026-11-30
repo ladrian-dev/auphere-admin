@@ -44,12 +44,12 @@ from nexus_api.core.security import require_admin_token
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Channel, Partner, Tenant
-from nexus_api.db.models.channel import QA_PLAYGROUND_PROVIDER
 from nexus_api.db.models.conversation import Conversation, Message, MessageDirection
 from nexus_api.db.models.usage_record import UsageRecord
 from nexus_api.metering.pricing_policy import QUOTA_TARGET_MULTIPLIER
 from nexus_api.metering.sale_policy import target_multiplier
 from nexus_api.metering.wallet import credit_burn_by_day
+from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
 
 log = structlog.get_logger(__name__)
 
@@ -169,7 +169,7 @@ class _ClientReading(BaseModel):
 async def _client_reading(tenant_id: uuid.UUID, since: datetime) -> _ClientReading:
     msg_day = sa.cast(sa.func.timezone("UTC", Message.created_at), sa.Date)
     use_day = sa.cast(sa.func.timezone("UTC", UsageRecord.occurred_at), sa.Date)
-    real = Channel.provider != QA_PLAYGROUND_PROVIDER
+    real = Channel.provider.not_in(INTERNAL_PROVIDERS)
     charged = UsageRecord.source.in_(("channel", "companion", "tests_client"))
     cost = sa.cast(UsageRecord.cost_usd, sa.Numeric(20, 8))
     inbound: dict[date, int] = defaultdict(int)

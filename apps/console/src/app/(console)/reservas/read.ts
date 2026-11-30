@@ -2,7 +2,7 @@ import "server-only";
 
 import type { ReservasData } from "@/components/reservas/context";
 import { addDays, localClock, periodRange } from "@/components/reservas/model/dates";
-import { parseBookingParam, parseReservasUrl, urlHasDate, type SearchParams } from "@/components/reservas/model/url-state";
+import { parseBookingParam, parseNewParam, parseReservasUrl, urlHasDate, type SearchParams } from "@/components/reservas/model/url-state";
 import type { ReservasInitial } from "@/components/reservas/reservas-view";
 import { backendFor } from "@/lib/backend";
 import type { ClientPrincipal } from "@/lib/principal";
@@ -25,12 +25,14 @@ export async function readReservas(principal: ClientPrincipal, sp: SearchParams,
   const api = backendFor(principal);
   const hasInbox = principal.modules.includes("inbox");
   const booking = parseBookingParam(sp);
+  // Spec 086 (3.2): «Crear reserva» from the Inbox, read once like `booking`.
+  const newBooking = parseNewParam(sp);
 
   const settings = await api.reservasSettings().catch(() => null);
   if (!settings) {
     const today = localClock(new Date(nowIso), "UTC").date;
     const url = parseReservasUrl(sp, { today, mode: "services" });
-    return { url, nowIso, data: null, errors: [], hasInbox, booking, followsToday: !urlHasDate(sp, url) };
+    return { url, nowIso, data: null, errors: [], hasInbox, booking, newBooking, followsToday: !urlHasDate(sp, url) };
   }
 
   const today = localClock(new Date(nowIso), settings.timezone).date;
@@ -74,5 +76,5 @@ export async function readReservas(principal: ClientPrincipal, sp: SearchParams,
   ]);
 
   const data: ReservasData = { settings, staff, services: catalog, bookings, occupancy, blocks, waitlist, offers };
-  return { url, nowIso, data, errors, hasInbox, booking, followsToday: !urlHasDate(sp, url) };
+  return { url, nowIso, data, errors, hasInbox, booking, newBooking, followsToday: !urlHasDate(sp, url) };
 }

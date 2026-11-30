@@ -68,6 +68,20 @@ TOO_SOON_HELP = (
 STAFF_OPTIONS = (
     "With unknown_staff/ambiguous_staff/not_offered: who does this service, to retry with."
 )
+#: Spec 086 (requisito 4.4, research R9): el teléfono que el agente pide a la persona
+#: del turno cuando su contacto no tiene uno al que escribir (Instagram, Messenger).
+#: Es el suyo y de nadie más: el contacto sale del turno, nunca de este campo.
+PHONE_HELP = (
+    "The phone number of the person you are talking to, their own, with country code "
+    "(e.g. '+52 55 1234 5678'). Only when refused was 'phone_required': ask them for "
+    "it, then call again with it. Never a number of anyone else; you cannot book or "
+    "look up anyone by phone."
+)
+PHONE_REQUIRED_HELP = (
+    "phone_required: nothing was booked because there is no phone to send this person "
+    "the booking reminders to. Ask them for their own phone number with country code "
+    "and call again with `phone`; do not confirm anything before. "
+)
 
 
 class ServiceItem(OutputModel):
@@ -195,6 +209,8 @@ class CreateInput(InputModel):
         description="Stable for this request: repeating it returns the same booking instead of a second one, e.g. 'reserva:{date}:{time}'.",
     )
     conversation_id: uuid.UUID | None = None
+    #: Spec 086 (4.4): el de la persona del turno; ver ``PHONE_HELP``.
+    phone: str | None = Field(default=None, max_length=32, description=PHONE_HELP)
 
 
 class CreateOutput(OutputModel):
@@ -204,12 +220,12 @@ class CreateOutput(OutputModel):
         default=None,
         description=(
             "slot_taken | too_large | too_soon | too_far | closed | hours_missing | "
-            "not_bookable | not_offered | no_staff | unknown_service | unknown_staff | "
-            "ambiguous_service | ambiguous_staff. slot_taken is the only one that means "
-            "the time is taken. too_large: escalate to a person with "
+            "not_bookable | not_offered | no_staff | phone_required | unknown_service | "
+            "unknown_staff | ambiguous_service | ambiguous_staff. slot_taken is the only "
+            "one that means the time is taken. too_large: escalate to a person with "
             "escalate.escalate_to_human. not_offered: you do not handle that service; "
             "say so and hand the conversation to the team; with `staff`, that team member "
-            "does not do it: offer one of them. " + UNRESOLVED_HELP
+            "does not do it: offer one of them. " + PHONE_REQUIRED_HELP + UNRESOLVED_HELP
         ),
     )
     first_fit: str | None = None

@@ -7,14 +7,12 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 
 import { createBlockAction } from "@/app/(console)/reservas/actions";
 import { useDiscardGuard } from "@/components/use-discard-guard";
-import type { MessageKey } from "@/i18n/messages";
 
 import { useReservas, useWords } from "../context";
 import { openDays, weekdayOf } from "../model/dates";
 import { useIdempotencyKey } from "../model/idempotency";
 import { scheduleTimes } from "../model/occupancy";
-import { failureMessage } from "../model/vocab";
-import { Chip, ChipGroup } from "../shared";
+import { Chip, ChipGroup, FailureNote, plainFailure, writeFailure, type WriteFailure } from "../shared";
 
 /**
  * «Bloquear horas» of Aforo (spec 043, T024): a day, a quick choice (a whole
@@ -37,7 +35,7 @@ export function BlockDialog({ prefill, onClose }: { prefill: { date?: string; fr
   const [label, setLabel] = React.useState(t("reservas.block.label.default"));
   const [touched, setTouched] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<WriteFailure | null>(null);
   const dayOpen = isOpen(date) && times.length > 0;
   const ready = dayOpen && !!label.trim() && from <= until;
   // Spec 056 (12.3): something written or chosen is not lost on a stray close.
@@ -65,10 +63,9 @@ export function BlockDialog({ prefill, onClose }: { prefill: { date?: string; fr
         onClose();
         return;
       }
-      const f = failureMessage(res);
-      setError(t(f.key as MessageKey, f.vars));
+      setError(writeFailure(t, res));
     } catch {
-      setError(t("common.error.backend"));
+      setError(plainFailure(t("common.error.backend")));
     } finally {
       setBusy(false);
     }
@@ -172,11 +169,7 @@ export function BlockDialog({ prefill, onClose }: { prefill: { date?: string; fr
             ) : (
               <p className="text-sm text-muted-foreground">{t("reservas.block.noTimes")}</p>
             )}
-            {error ? (
-              <p role="alert" className="text-sm text-destructive text-pretty">
-                {error}
-              </p>
-            ) : null}
+            <FailureNote failure={error} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={guard.close}>
                 {t("common.cancel")}

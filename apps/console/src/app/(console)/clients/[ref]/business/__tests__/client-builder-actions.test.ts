@@ -5,7 +5,7 @@ vi.mock("@/lib/principal", () => h.principalModule);
 vi.mock("@/lib/backend", () => h.backendModule);
 vi.mock("next/cache", () => h.cacheModule);
 
-const { clientBuilderJobAction, startClientBuilderAction } = await import("../client-builder-actions");
+const { clientBuilderJobAction, startClientBuilderAction, suggestFaqAction } = await import("../client-builder-actions");
 
 const JOB = "66666666-6666-4666-8666-666666666666";
 
@@ -26,6 +26,19 @@ describe("«Completar con el constructor»", () => {
   it("un analista no lo lanza", async () => {
     h.setRole("analyst");
     expect(await startClientBuilderAction({ ref: "demo" })).toEqual(h.denied());
+    expect(h.backend.startClientBuilder).not.toHaveBeenCalled();
+  });
+
+  it("spec 084 (4.1): «Sugerir otra» es el mismo trabajo, pedido para una sola pregunta", async () => {
+    h.setRole("builder");
+    h.backend.startClientBuilder.mockResolvedValueOnce({ job_id: JOB });
+    expect(await suggestFaqAction({ ref: "demo" })).toEqual({ ok: true, data: { job_id: JOB } });
+    expect(h.backend.startClientBuilder).toHaveBeenCalledWith("demo", { only: "faq" });
+  });
+
+  it("spec 084: quien solo lee no pide otra", async () => {
+    h.setRole("analyst");
+    expect(await suggestFaqAction({ ref: "demo" })).toEqual(h.denied());
     expect(h.backend.startClientBuilder).not.toHaveBeenCalled();
   });
 });

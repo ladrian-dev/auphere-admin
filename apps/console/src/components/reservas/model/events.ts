@@ -86,6 +86,9 @@ export function eventLine(ev: BookingEvent, ctx: Ctx): Line {
     case "notified":
       return { key: "reservas.event.notified", vars: {} };
     case "notify_failed":
+      // Spec 086 (4.2): nowhere to write — an Instagram or Messenger contact without a phone.
+      // The business has its WhatsApp; it is the contact that has no number.
+      if (d.why === "no_channel") return { key: "reservas.event.notifyFailed.noChannel", vars: {} };
       return { key: "reservas.event.notifyFailed", vars: { why: ctx.why(typeof d.why === "string" ? d.why : "send_failed") } };
     case "released":
       return { key: "reservas.event.released", vars: {} };

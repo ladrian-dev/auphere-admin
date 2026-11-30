@@ -34,6 +34,7 @@ from nexus_api.db.models import (
     ReservationStaff,
     ReservationWaitlist,
 )
+from nexus_api.services.contacts import PhoneBy
 from nexus_api.services.reservations import engine
 from nexus_api.services.reservations.core import (
     SYSTEM,
@@ -43,8 +44,11 @@ from nexus_api.services.reservations.core import (
     ReservationError,
     add_event,
     capacity_day,
+    chosen_contact,
+    contact_reach,
     create_booking,
     enqueue_message,
+    keep_typed_phone,
     move_booking,
     notify_business,
 )
@@ -75,6 +79,12 @@ class NewEntry:
     service_id: uuid.UUID | None = None
     staff_id: uuid.UUID | None = None
     reservation_id: uuid.UUID | None = None
+    #: Spec 086 (2.4 a 2.6): como en ``NewBooking``. Con un contacto elegido por una
+    #: persona, la entrada pide teléfono si el contacto no tiene y le guarda el
+    #: escrito; sin esto (el agente), el ``customer_id`` solo se comprueba.
+    phone_by: PhoneBy | None = None
+    #: Lo escribe ``join``: el teléfono escrito es de otro contacto (2.6).
+    phone_kept_on_booking: bool = False
 
 
 async def join(session: AsyncSession, ctx: Ctx, entry: NewEntry) -> ReservationWaitlist:
@@ -94,13 +104,24 @@ async def join(session: AsyncSession, ctx: Ctx, entry: NewEntry) -> ReservationW
         staff = await session.get(ReservationStaff, entry.staff_id)
         if staff is None or staff.archived_at is not None:
             raise ReservationError(404, "not_found")
+    # Spec 086 (2.7): el contacto, igual que en una cita: el de otro cliente o uno
+    # que no existe responden lo mismo, sin escribir nada.
+    contact_name, contact_phone = entry.contact_name, entry.contact_phone
+    if entry.customer_id is not None:
+        chosen = await chosen_contact(session, ctx, entry.customer_id)
+        if entry.phone_by is not None:
+            reach = await contact_reach(session, chosen, contact_phone, required=True)
+            contact_phone, entry.phone_kept_on_booking = await keep_typed_phone(
+                session, chosen, contact_phone, reach, by=entry.phone_by
+            )
+        contact_name = contact_name or chosen.name
     row = ReservationWaitlist(
         tenant_id=ctx.tenant_id,
         mode=ctx.mode,
         status="waiting",
         customer_id=entry.customer_id,
-        contact_name=entry.contact_name,
-        contact_phone=entry.contact_phone,
+        contact_name=contact_name,
+        contact_phone=(contact_phone or "")[:32] or None,
         party_size=max(1, entry.party_size),
         desired_day=entry.desired_day,
         desired_time=entry.desired_time,

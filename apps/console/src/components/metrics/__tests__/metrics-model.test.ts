@@ -96,7 +96,7 @@ describe("las diferencias frente al periodo anterior (12.1, 12.2, 12.4)", () => 
 
 describe("las tres gráficas (2.6 y 13.2)", () => {
   it("por día: sin persona abajo y con persona encima, hoy marcado", () => {
-    const cols = dayColumns(t, { series: [{ day: "2026-11-26", without_person: 6, with_person: 2 }, { day: "2026-11-27", without_person: 4, with_person: 1 }] }, "2026-11-27");
+    const cols = dayColumns(t, { series: [{ day: "2026-11-26", without_person: 6, with_person: 2 }, { day: "2026-11-27", without_person: 4, with_person: 1 }] }, "2026-11-27", "es");
     expect(cols.map((c) => c.values)).toEqual([[6, 2], [4, 1]]);
     expect(cols[1]).toMatchObject({ label: "Hoy", today: true });
   });
@@ -113,10 +113,25 @@ describe("las tres gráficas (2.6 y 13.2)", () => {
 
   it("por día de la semana: del lunes al domingo, como la API (ISO)", () => {
     const by_weekday = Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, without_person: 1, with_person: 0 }));
-    const cols = weekdayColumns({ by_weekday });
+    const cols = weekdayColumns({ by_weekday }, "es");
     expect(cols[0]!.title).toBe("Lunes");
     expect(cols[6]!.title).toBe("Domingo");
     expect(cols.every((c) => c.today === false)).toBe(true);
+  });
+
+  // Spec 086 (UI-8, 7.6): los días, en el idioma de la consola.
+  it("los nombres de los días salen en el idioma de la consola (7.6)", () => {
+    const en = (key: MessageKey, vars?: Record<string, string | number>) => translate("en", key, vars);
+    const by_weekday = Array.from({ length: 7 }, (_, i) => ({ weekday: i + 1, without_person: 1, with_person: 0 }));
+    const week = weekdayColumns({ by_weekday }, "en");
+    expect(week[0]).toMatchObject({ label: "Mon", title: "Monday" });
+    expect(week[6]).toMatchObject({ label: "Sun", title: "Sunday" });
+    // Por día: 7 días o menos, con el nombre corto; el título, el día entero.
+    const series = ["2026-11-23", "2026-11-24", "2026-11-25"].map((day) => ({ day, without_person: 1, with_person: 0 }));
+    const days = dayColumns(en, { series }, "2026-11-25", "en");
+    expect(days[0]).toMatchObject({ label: "Mon", title: expect.stringMatching(/^Monday/) });
+    expect(days[2]).toMatchObject({ label: "Today", today: true });
+    expect(dayColumns(t, { series }, "2026-11-25", "es")[0]).toMatchObject({ label: "lun", title: expect.stringMatching(/^Lunes/) });
   });
 });
 

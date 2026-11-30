@@ -15,6 +15,8 @@ import { keys } from "@/lib/query";
  * - `reservations.changed` makes `["reservas"]` stale, a burst being one
  *   re-read (R1.7).
  * - A conversation event makes `["inbox","counts"]` stale (R3.7).
+ * - Spec 086 (UI-7, 6.5): the wait for calm has a ceiling of 2 s, so events
+ *   that never stop still re-read at least every 2 s.
  * - Back after a drop (an open after an error) everything live is re-read and
  *   subscribers hear `back`, so the open Inbox re-reads its list and its
  *   conversation (R3.10).
@@ -41,6 +43,8 @@ const NAMES: readonly LiveName[] = ["conversation.updated", "message.new", "mess
 /** A burst of notices is one re-read (R1.7, R3.7). */
 export const RESERVAS_DEBOUNCE_MS = 300;
 export const COUNTS_DEBOUNCE_MS = 400;
+/** Spec 086 (UI-7): however long a burst lasts, it re-reads at least this often. */
+export const LIVE_MAX_WAIT_MS = 2_000;
 /** The waits before opening a line the browser left closed; the last one repeats. */
 export const REOPEN_MS: readonly number[] = [1_000, 2_000, 5_000, 10_000, 30_000];
 
@@ -58,9 +62,20 @@ export function LiveStreamProvider({ enabled, children }: { enabled: boolean; ch
       for (const fn of [...listeners.current]) fn(e);
     };
     const timers: Partial<Record<"reservas" | "counts", number>> = {};
+    // When the first event still waiting for its re-read came: the ceiling counts from it.
+    const since: Partial<Record<"reservas" | "counts", number>> = {};
     const later = (key: "reservas" | "counts", ms: number, fn: () => void) => {
       window.clearTimeout(timers[key]);
-      timers[key] = window.setTimeout(fn, ms);
+      const now = Date.now();
+      const first = (since[key] ??= now);
+      timers[key] = window.setTimeout(
+        () => {
+          delete since[key];
+          delete timers[key];
+          fn();
+        },
+        Math.max(0, Math.min(ms, first + LIVE_MAX_WAIT_MS - now)),
+      );
     };
     let isDown = false;
     let failures = 0;

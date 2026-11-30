@@ -181,6 +181,11 @@ export type Booking = {
   /** What the API accepts right now; the screen paints its buttons from here. */
   allowed: BookingAction[];
   version: number;
+  /**
+   * Spec 086 (contract §3): the phone written is another contact's, so it stays
+   * on this booking and not on the contact picked. Only in the answer of a create.
+   */
+  phone_kept_on_booking?: boolean;
 };
 
 export type BookingEventKind =
@@ -225,7 +230,8 @@ export type CreateBookingInput = {
   staff_id?: string | null;
   service_id?: string | null;
   party_size?: number | null;
-  contact: { name: string; phone: string | null };
+  /** `customer_id` (spec 086, contract §3): the contact picked; only with the Inbox. */
+  contact: { name: string; phone: string | null; customer_id?: string };
   note: string | null;
   join_waitlist: boolean;
   notify: boolean;
@@ -239,7 +245,8 @@ export type CancelPreview = {
   candidates: number;
   why_not: "waitlist_off" | "too_soon" | "nobody_fits" | "not_services" | null;
 };
-export type WalkinInput = { party_size: number; name: string | null };
+/** Spec 086 (contract §3): the contact picked and, optional, a phone for it. */
+export type WalkinInput = { party_size: number; name: string | null; customer_id?: string; phone?: string };
 
 // ── §5 slots, occupancy, summary ─────────────────────────────────────────
 
@@ -308,12 +315,15 @@ export type WaitlistEntry = {
   joined: { kind: ActorKind | "in_person"; name: string | null; at: string };
   fits_now: boolean | null;
   offer: { id: string; deadline_at: string } | null;
+  /** Spec 086 (contract §3): as a booking's — the phone stayed on the entry, not on the contact. */
+  phone_kept_on_booking?: boolean;
 };
 export type WaitlistPage = { enabled: boolean; items: WaitlistEntry[] };
 export type WaitlistQuery = { status?: string; from?: string; to?: string };
+/** `customer_id` (spec 086, contract §3): the contact picked; only with the Inbox. */
 export type WaitlistInput =
-  | { name: string; phone: string | null; party_size: number; date: string; time: string; in_person: boolean }
-  | { name: string; phone: string | null; service_id: string; staff_id: string | null; date: string | null; until: string | null };
+  | { name: string; phone: string | null; party_size: number; date: string; time: string; in_person: boolean; customer_id?: string }
+  | { name: string; phone: string | null; service_id: string; staff_id: string | null; date: string | null; until: string | null; customer_id?: string };
 
 export type OfferCandidateStatus = "queued" | "waiting" | "noreply" | "accepted" | "late_taken" | "late_won" | "skipped" | "stopped";
 export type SlotOffer = {

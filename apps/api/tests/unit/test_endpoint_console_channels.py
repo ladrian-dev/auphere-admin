@@ -701,6 +701,69 @@ async def test_internal_qa_channel_is_neither_listed_nor_counted(
     assert r.json()["used_channels"] == 0
 
 
+async def test_overview_counts_with_the_quota_service(
+    client, console_world, db_session, monkeypatch
+) -> None:
+    """Spec 086 (8.3): Canales del cliente cuenta los números con el servicio común
+    de la cuota, no con una copia de su regla. Con WhatsApp (uno conectado y uno
+    desconectado), Instagram, Messenger y el canal interno del probador, la pantalla
+    dice lo mismo que ``count_connected_channels``; y es él quien lo dice."""
+    from nexus_channels.meta_social import PROVIDER_INSTAGRAM, PROVIDER_MESSENGER
+
+    from nexus_api.core.tenant_context import tenant_scoped_session
+    from nexus_api.services.channel_quota import count_connected_channels
+
+    a = console_world["a"]
+    tenant_id = a["tenant_id"]
+    gone = _channel(tenant_id)
+    gone.status = ChannelStatus.DISCONNECTED
+    others = [
+        (ChannelType.INSTAGRAM, PROVIDER_INSTAGRAM, "17841400000000001", {}),
+        (ChannelType.MESSENGER, PROVIDER_MESSENGER, "100000000000001", {}),
+        (ChannelType.WEB, "qa_playground", "qa_playground:x", {"qa_playground": True}),
+    ]
+    db_session.add_all(
+        [
+            _channel(tenant_id),
+            gone,
+            *(
+                Channel(
+                    id=uuid.uuid4(),
+                    tenant_id=tenant_id,
+                    type=kind,
+                    provider=provider,
+                    provider_identifier=ident,
+                    config=config,
+                    status=ChannelStatus.ACTIVE,
+                )
+                for kind, provider, ident, config in others
+            ),
+        ]
+    )
+    await db_session.commit()
+    async with tenant_scoped_session(db_session, tenant_id):
+        expected = await count_connected_channels(db_session)
+    assert expected == 1
+
+    url = f"/console/clients/{a['ref']}/channels/overview"
+    r = await client.get(url, headers=a["headers"]())
+    assert r.status_code == 200, r.text
+    assert r.json()["used_channels"] == expected
+
+    # Lo pregunta al servicio: si la regla cambia allí, la pantalla la sigue.
+    asked: list[object] = []
+
+    async def quota(session) -> int:
+        asked.append(session)
+        return 2
+
+    monkeypatch.setattr(ch_router, "count_connected_channels", quota)
+    r = await client.get(url, headers=a["headers"]())
+    assert r.status_code == 200, r.text
+    assert asked, "Canales no pregunta al servicio de la cuota"
+    assert r.json()["used_channels"] == 2 and r.json()["can_connect"] is False
+
+
 # ── spec 016 · el número activa al cliente; el fallo no deja nada (R1.2-R1.6) ───
 
 

@@ -98,8 +98,20 @@ export function actionButtons(allowed: readonly BookingAction[], mode: ReservasM
 
 export type Failure = { status: number; code?: string | null; info?: Record<string, unknown> };
 
-/** What to tell the person when a Reservas write is refused. Never the API's raw text. */
-export function failureMessage(res: Failure): { key: MessageKey; vars?: Record<string, string | number> } {
+/**
+ * Spec 086 (UI-3): the session expired under Reservas. The actions answer
+ * `401` with this code (`reservasPrincipal`); the code decides, not the status
+ * alone.
+ */
+export const SESSION_EXPIRED = "session_expired";
+
+/**
+ * What to tell the person when a Reservas write is refused. Never the API's raw
+ * text. `signIn`: the session expired (spec 086, UI-3) — by its code, not the
+ * status alone —, and where the refusal is told there is a link to sign in again.
+ */
+export function failureMessage(res: Failure): { key: MessageKey; vars?: Record<string, string | number>; signIn?: true } {
+  if (res.code === SESSION_EXPIRED) return { key: "reservas.error.sessionExpired", signIn: true };
   if (res.status === 401 || res.status === 403) return { key: "common.forbidden" };
   if (res.status === 412) return { key: "reservas.error.stale" };
   if (res.status === 409) {
@@ -119,6 +131,10 @@ export function failureMessage(res: Failure): { key: MessageKey; vars?: Record<s
         return { key: "reservas.error.wrongMode" };
     }
   }
+  // Spec 086 (contract §3): the contact picked no longer exists (or is not the
+  // client's: the same answer), or it has no phone and none was written.
+  if (res.status === 404 && res.code === "contact_not_found") return { key: "reservas.error.contactNotFound" };
+  if (res.status === 422 && res.code === "phone_required") return { key: "reservas.error.phoneRequired" };
   if (res.status === 422) return { key: "reservas.error.invalid" };
   return { key: "common.error.backend" };
 }

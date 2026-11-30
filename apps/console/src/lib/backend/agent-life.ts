@@ -35,6 +35,8 @@ export function agentLifeApi(call: Call) {
     copilotFix: (ref: string, agentId: string, body: { test_id: string; scope: "business" | "agent"; value: string }) =>
       call<CopilotFixResult>(`${agent(ref, agentId)}/copilot/fix`, { method: "POST", body }),
 
-    startClientBuilder: (ref: string) => call<{ job_id: string }>(`${client(ref)}/business/builder`, { method: "POST" }),
+    /** Sin cuerpo, la pasada completa; con `{ only: "faq" }`, «Sugerir otra» (spec 084, 4.1). */
+    startClientBuilder: (ref: string, body?: { only: "faq" }) =>
+      call<{ job_id: string }>(`${client(ref)}/business/builder`, body ? { method: "POST", body } : { method: "POST" }),
   };
 }
