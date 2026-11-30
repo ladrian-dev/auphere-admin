@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import time
 import uuid
+from contextlib import nullcontext
 from typing import Any
 
 import structlog
+from nexus_api.core.routine_context import RoutineOrigin, routine_context
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Job, Schedule, ScheduleRun
@@ -78,6 +80,7 @@ def make_schedule_run_handler(*, provider_factory: Any = None) -> JobHandler:
         data = await _input(ctx)
         sm = get_sessionmaker()
         run_id: uuid.UUID | None = None
+        origin: RoutineOrigin | None = None
 
         if data.get("run_id"):
             # Una rutina de verdad: la instrucción sale de su ejecución, que la
@@ -95,6 +98,11 @@ def make_schedule_run_handler(*, provider_factory: Any = None) -> JobHandler:
                 await runs_service.start(session, run, job_id=ctx.job_id)
                 instruction = run.instruction
                 agent_id = schedule.agent_id
+                # Requisitos 13.1 y 13.2: lo que escriba el agente durante este
+                # turno queda marcado con la rutina y con quien la puso.
+                origin = RoutineOrigin(
+                    schedule_id=schedule.id, created_by=schedule.created_by, run_id=run.id
+                )
         else:
             # «Probar ahora» desde el alta: no hay rutina ni fila que abrir, y
             # la respuesta vuelve en el resultado del trabajo.
@@ -119,24 +127,27 @@ def make_schedule_run_handler(*, provider_factory: Any = None) -> JobHandler:
         )
         started = time.monotonic()
         try:
-            async with usage_turn(
-                tenant_id=ctx.tenant_id,
-                # Solo el identificador: el medidor ya le pone delante el origen, y
-                # la referencia que sale es la que el hilo busca para enseñar
-                # lo que costó (``usage_ref_for``).
-                turn_id=str(run_id or ctx.job_id),
-                source=SOURCE_SCHEDULE,
-                agent_id=agent_id,
-            ):
-                answer = await run_loop(
-                    provider=provider,
-                    model=agent_respond_model(bundle).model_id,
+            # El contexto de la rutina envuelve al turno entero: lo que el
+            # agente escriba mientras dura queda marcado con quién lo pidió.
+            with routine_context(origin) if origin is not None else nullcontext():
+                async with usage_turn(
                     tenant_id=ctx.tenant_id,
-                    system=bundle.system_prompt,
-                    instruction=instruction,
-                    registry=registry,
-                    chosen=chosen,
-                )
+                    # Solo el identificador: el medidor ya le pone delante el
+                    # origen, y la referencia que sale es la que el hilo busca
+                    # para enseñar lo que costó (``usage_ref_for``).
+                    turn_id=str(run_id or ctx.job_id),
+                    source=SOURCE_SCHEDULE,
+                    agent_id=agent_id,
+                ):
+                    answer = await run_loop(
+                        provider=provider,
+                        model=agent_respond_model(bundle).model_id,
+                        tenant_id=ctx.tenant_id,
+                        system=bundle.system_prompt,
+                        instruction=instruction,
+                        registry=registry,
+                        chosen=chosen,
+                    )
         except Exception as exc:
             log.warning(
                 "schedule_run.failed",

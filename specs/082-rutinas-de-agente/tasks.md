@@ -171,16 +171,16 @@ se retienen hasta que exista la pregunta desde la consola, que es spec aparte.
 
 ## Fase 8: Cierre
 
-- [ ] **T038** **Auditoría.** Una escritura hecha por una rutina deja en `audit_log` la rutina que la originó y la persona que la creó, distinguible de la misma acción hecha en una conversación. El alta, la pausa, la reanudación y el archivo también.
+- [x] **T038** **Auditoría.** Una escritura hecha por una rutina deja en `audit_log` la rutina que la originó y la persona que la creó, distinguible de la misma acción hecha en una conversación. El alta, la pausa, la reanudación y el archivo también.
 
   _Requisitos: 13.1, 13.2, 13.3_
-- [ ] **T039** [P] Retención del historial: la misma ventana que los mensajes, sin tocar lo medido.
+- [x] **T039** [P] Retención del historial: la misma ventana que los mensajes, sin tocar lo medido.
 
   _Requisitos: 12.2, 12.3_
 - [ ] **T040** El recorrido de [quickstart.md](quickstart.md), de punta a punta, contra la base de la feature.
 
   _Requisitos: todos los de P1 y P2_
-- [ ] **T041** Documentación viva: `docs/agentes.md` y `docs/console.md` recogen qué es una rutina, de qué bolsa sale y qué no puede hacer.
+- [x] **T041** Documentación viva: `docs/agentes.md` y `docs/console.md` recogen qué es una rutina, de qué bolsa sale y qué no puede hacer.
 
   _Requisitos: 2.4, 9.1_
 
