@@ -923,6 +923,30 @@ compactan y la agenda y los recordatorios van uno debajo del otro.
   `usage/__tests__/usage-v2.test.tsx` (el selector) y
   `client-header-report.test.tsx` (sin la pestaña).
 
+## Rutinas (spec 082)
+
+`/schedules`, con permisos propios (`schedules:read` / `schedules:write`). Se
+elige cliente primero y luego se ven las suyas: una rutina es de un agente, y un
+agente es de un cliente, así que una lista de todo junto no diría de quién es
+cada cosa.
+
+- **El alta** pide agente, nombre (60), instrucción (2.000, con contador) y
+  hora, y enseña las tres próximas ejecuciones **calculadas por la API**: el
+  huso es el del negocio y un cambio de hora dos veces al año no se adivina
+  desde el navegador. Si el agente no atiende, se dice ahí mismo que la rutina
+  nacerá en pausa.
+- **El detalle** es el hilo: una tarjeta por ejecución, la más reciente arriba,
+  con la respuesta, lo que usó, lo que **no** pudo usar y lo que costó, que sale
+  del libro de la bolsa. Cada tarjeta lleva la instrucción con la que corrió:
+  editar la rutina no reescribe lo ya contestado.
+- **El estado que se pinta es el efectivo**, ya cruzado por la API con el agente
+  y con el saldo. La pantalla no deduce nada, y el motivo de la pausa se lee en
+  la lista sin abrir la rutina.
+- **No hay borrar**: se archiva y se restaura. Una rutina parada por el sistema
+  no ofrece «Reanudar», porque un botón que no arregla la causa no hace nada.
+- **El dinero** tiene su partida, **Rutinas**, junto a Conversaciones y las
+  demás, y sale de la bolsa del cliente.
+
 ## Reglas que no se negocian
 
 - **Ningún cuerpo lleva `partner_id` ni `tenant_id`**: salen del principal y del

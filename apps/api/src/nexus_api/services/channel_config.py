@@ -935,6 +935,22 @@ CLIENT_PUSH_KIND: dict[str, str] = {
 }
 
 
+async def _member_id(session: Any, partner_id: uuid.UUID, email: str | None) -> str | None:
+    """El ``user_id`` de esa persona en este partner, si sigue activa."""
+    if not email:
+        return None
+    from nexus_api.db.models import MembershipStatus, PartnerMembership
+
+    found = await session.scalar(
+        sa.select(PartnerMembership.user_id).where(
+            PartnerMembership.partner_id == partner_id,
+            PartnerMembership.email == email,
+            PartnerMembership.status == MembershipStatus.ACTIVE.value,
+        )
+    )
+    return str(found) if found else None
+
+
 async def announce(
     *,
     tenant_id: uuid.UUID,
@@ -944,6 +960,8 @@ async def announce(
     dedupe_key: str | None = None,
     to_client: bool = False,
     to_partner: bool = True,
+    email: bool | None = None,
+    to_email: str | None = None,
 ) -> None:
     """Un aviso al partner sobre un número de su cliente (``events.md`` §3) y, con
     ``to_client``, también a las personas del cliente: su campana y su teléfono
@@ -975,6 +993,8 @@ async def announce(
                     external_client_ref=row.external_client_ref,
                     data=dict(data),
                     dedupe_key=dedupe_key,
+                    email=email,
+                    recipient_user_id=await _member_id(session, row.partner_id, to_email),
                 )
             push_kind = CLIENT_PUSH_KIND.get(kind)
             if to_client and push_kind is not None:
