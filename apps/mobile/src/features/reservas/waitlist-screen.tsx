@@ -1,6 +1,7 @@
 import { router, Stack } from "expo-router";
 import { RefreshControl, ScrollView, StyleSheet } from "react-native";
 
+import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import { ApiError } from "@/api/errors";
 import { demo } from "@/api/reservas";
 import {
@@ -33,6 +34,7 @@ import { WaitlistView } from "./waitlist";
  * for «Deshacer» before it reaches the API (micro 6) — and «Apuntar a alguien».
  */
 export default function WaitlistScreen() {
+  const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   const t = useT();
   const locale = useLocale();
   const online = useOnline();
@@ -58,7 +60,7 @@ export default function WaitlistScreen() {
       <ScrollView
         style={{ backgroundColor: colors.background }}
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 48)]}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.primaryText} />}
       >
         <ReservasBody

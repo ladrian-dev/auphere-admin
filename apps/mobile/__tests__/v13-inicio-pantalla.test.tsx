@@ -163,13 +163,17 @@ describe("the four tiles (R8.1, R8.2)", () => {
     expect(onUsage).toHaveBeenCalledTimes(2);
   });
 
-  it("Hoy wears the mint frame: the highlight's soft ground and its border (log, decision 2)", async () => {
+  it("Hoy looks like the other three tiles: no mint frame (spec 087, R7.1; owner, 2026-11-19)", async () => {
     await view();
     const today = screen.getByTestId("tile-today");
-    expect(within(today).getByTestId("tile-highlight")).toBeTruthy();
-    expect(StyleSheet.flatten(within(today).getByTestId("tile-highlight").props.style).backgroundColor).toBe(tokens.light.highlightSoft);
-    expect(StyleSheet.flatten(today.props.style).borderColor).toBe(tokens.light.highlight);
-    expect(within(screen.getByTestId("tile-balance")).queryByTestId("tile-highlight")).toBeNull();
+    expect(within(today).queryByTestId("tile-highlight")).toBeNull();
+    expect(StyleSheet.flatten(today.props.style).borderColor).toBe(StyleSheet.flatten(screen.getByTestId("tile-balance").props.style).borderColor);
+  });
+
+  it("the tile's kicker is the demo's small label, so «Conversaciones» fits on one line (spec 087, R7.2)", async () => {
+    await view();
+    const kicker = within(screen.getByTestId("tile-today")).getByText("Hoy");
+    expect(StyleSheet.flatten(kicker.props.style).fontSize).toBe(13);
   });
 
   it("Escenario 3: without Reservas there is no Hoy, and the other three fill the space (two, then one across)", async () => {

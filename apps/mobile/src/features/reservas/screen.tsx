@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import { ApiError } from "@/api/errors";
 import { invalidateReservas } from "@/api/query";
 import { demo, reservasSource } from "@/api/reservas";
@@ -27,6 +28,7 @@ import { haptics } from "@/motion/haptics";
 import { RADII, useTheme } from "@/theme/theme";
 import { useActions } from "@/ui/actions";
 import { IconButton } from "@/ui/button";
+import { HeaderGroup } from "@/ui/header-group";
 import { Fab } from "@/ui/fab";
 import { Icon, icons } from "@/ui/icon";
 import { Text } from "@/ui/text";
@@ -134,7 +136,7 @@ export default function ReservasScreen() {
   return (
     <View style={styles.fill}>
       <Stack.Screen options={{ title: t("reservas.title") }} />
-      <ReservasBar capacity={mode === "capacity"} onNew={() => router.push({ pathname: "/reserva/nueva", params: { date: date ?? "" } })} t={t} />
+      <ReservasBar capacity={mode === "capacity"} online={online} onNew={() => router.push({ pathname: "/reserva/nueva", params: { date: date ?? "" } })} t={t} />
       <ScrollViewWithRefresh
         refreshing={pull.refreshing}
         onRefresh={pull.onRefresh}
@@ -232,7 +234,7 @@ export default function ReservasScreen() {
               )}
               {waitlist.length > 0 ? <WaitlistCard items={waitlist} onPress={() => router.push("/reservas/espera")} t={t} /> : null}
               {/* Room for the floating buttons over the last rows. */}
-              <View style={{ height: Platform.OS === "android" ? 96 : capacityToday ? 72 : 0 }} />
+              <View style={{ height: capacityToday ? 72 : 0 }} />
             </View>
           ) : null}
         </ReservasBody>
@@ -240,7 +242,6 @@ export default function ReservasScreen() {
       <Floating
         capacityToday={capacityToday && online}
         online={online}
-        onNew={() => router.push({ pathname: "/reserva/nueva", params: { date: date ?? "" } })}
         onWalkIn={() => router.push("/reserva/llegada")}
         t={t}
       />
@@ -269,13 +270,14 @@ function CalendarNotice({ text, t }: { text: string; t: T }) {
 }
 
 function ScrollViewWithRefresh({ refreshing, onRefresh, children }: { refreshing: boolean; onRefresh: () => void; children: React.ReactNode }) {
+  const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   const { colors } = useTheme();
   return (
     <ScrollView
       testID="reservas"
       style={{ backgroundColor: colors.background }}
       contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 32)]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primaryText} colors={[colors.primaryDeep]} />}
     >
       {children}
@@ -284,12 +286,13 @@ function ScrollViewWithRefresh({ refreshing, onRefresh, children }: { refreshing
 }
 
 /**
- * The bar of Reservas (research D6): on iOS the system's bar buttons — «Nueva
- * reserva» with a calendar and a plus (never a bare «+», which is the walk-in's),
- * the «⋯» menu and Ajustes; on Android «⋯» and Ajustes in the header, and the
- * floating buttons below.
+ * The bar of Reservas (research D6): «Nueva reserva» with a calendar and a plus
+ * (never a bare «+», which is the walk-in's), the «⋯» menu and Ajustes. On iOS
+ * the system's bar buttons; on Android the same three in the header (spec 087,
+ * R2.1) — as a floating button it covered the third booking of the day. Offline
+ * there is nothing to book, so «Nueva reserva» is not offered (R2.4).
  */
-function ReservasBar({ capacity, onNew, t }: { capacity: boolean; onNew: () => void; t: T }) {
+export function ReservasBar({ capacity, online, onNew, t }: { capacity: boolean; online: boolean; onNew: () => void; t: T }) {
   const { colors } = useTheme();
   const actions = useActions();
   const items = [
@@ -317,19 +320,21 @@ function ReservasBar({ capacity, onNew, t }: { capacity: boolean; onNew: () => v
     <Stack.Screen
       options={{
         headerRight: () => (
-          <View style={styles.headerRight}>
+          <HeaderGroup>
+            {online ? <IconButton icon={icons.calendarAdd} label={t("reservas.new")} onPress={onNew} testID="header-new" /> : null}
             <IconButton icon={icons.more} label={t("reservas.menu")} onPress={() => actions(undefined, items.map(({ label, onPress }) => ({ label, onPress })))} />
             <IconButton icon={icons.settings} label={t("app.settings.open")} onPress={() => router.push("/ajustes")} />
-          </View>
+          </HeaderGroup>
         ),
       }}
     />
   );
 }
 
-/** The floating buttons (R5.1, R6.1, research D6). */
-function Floating({ capacityToday, online, onNew, onWalkIn, t }: { capacityToday: boolean; online: boolean; onNew: () => void; onWalkIn: () => void; t: T }) {
+/** The floating buttons (R5.1, R6.1, research D6): only the walk-in's, on a day with capacity; «Nueva reserva» is in the header (spec 087, R2.2). */
+export function Floating({ capacityToday, online, onWalkIn, t }: { capacityToday: boolean; online: boolean; onWalkIn: () => void; t: T }) {
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   if (Platform.OS === "ios") {
     if (!capacityToday) return null;
     return (
@@ -339,11 +344,10 @@ function Floating({ capacityToday, online, onNew, onWalkIn, t }: { capacityToday
       </View>
     );
   }
-  if (!online) return null;
+  if (!online || !capacityToday) return null;
   return (
-    <View pointerEvents="box-none" style={[styles.fabs, { bottom: 16 }]}>
-      {capacityToday ? <Fab icon={icons.plus} label={t("reservas.walkin.title")} small onPress={onWalkIn} testID="fab-walkin" /> : null}
-      <Fab icon={icons.calendarAdd} label={t("reservas.new")} extended onPress={onNew} testID="fab-new" />
+    <View pointerEvents="box-none" style={[styles.fabs, { bottom: tabSpace + 16 }]}>
+      <Fab icon={icons.plus} label={t("reservas.walkin.title")} small onPress={onWalkIn} testID="fab-walkin" />
     </View>
   );
 }
@@ -409,7 +413,6 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { padding: 16, gap: 16, paddingBottom: 32 },
   stack: { gap: 16 },
-  headerRight: { flexDirection: "row", alignItems: "center" },
   flex: { flex: 1, minWidth: 0 },
   notice: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12 },
   fabs: { position: "absolute", right: 16, alignItems: "flex-end", gap: 16 },

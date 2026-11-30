@@ -59,13 +59,25 @@ tocar la bolsa (047, 50.3): la app lo dice, no lo ofrece.
     crecían y se recortaban (042 H25).
     La barra **no se encoge** al desplazar (`TAB_BAR_MINIMIZE = "never"`,
     spec 042, H22): encogida, iOS 26 esconde la insignia de la Bandeja.
+    **En Android** (spec 087, owner 2026-11-30: «tal cual el diseño de la
+    Demo») las pestañas son las de JS de expo-router (`expo-router/js-tabs`)
+    con la barra propia `CapsuleTabs` (`ui/capsule-tabs.tsx`): la cápsula
+    flotante de la demo, cada pestaña con su icono y su nombre, la lente menta
+    que se desliza en 240 ms (quieta con «Reducir movimiento»), la insignia de
+    la Bandeja y el botón redondo de búsqueda, que abre la Bandeja con
+    `?buscar=` y enfoca su buscador. Opaca, con filo y sombra: sin desenfoque
+    (069, R4.3). Así la barra deja de tomar los colores dinámicos del sistema.
   - Cada pestaña es una pila nativa (título grande en iOS, cabecera propia en
     Android) con Ajustes a la derecha. En iOS 26 la cabecera es la del sistema,
     **sin fondo propio**: pintarle uno apaga el vidrio y deja el título grande
     invisible (spec 042, D1 y H14); antes de iOS 26 y en Android lleva el fondo
     de siempre (`useHeaderOptions`, decidido con `isLiquidGlassAvailable()`).
     El botón de Ajustes es un elemento de barra nativo en iOS
-    (`SettingsToolbar`, `Stack.Toolbar`) y un `headerRight` en Android. La
+    (`SettingsToolbar`, `Stack.Toolbar`) y un `headerRight` en Android, dentro
+    de `HeaderGroup` (`ui/header-group.tsx`): un círculo con un botón o una
+    cápsula con varios, como en la demo (spec 087, R6). En Reservas, Android
+    lleva en esa cápsula «Nueva reserva», «⋯» y Ajustes, como iOS; el único
+    botón flotante que queda es el pequeño de la llegada sin reserva (R2). La
     Bandeja lleva la búsqueda nativa en la cabecera, con la colocación que
     elija el sistema; en Android, el icono, el texto y la pista de la búsqueda
     salen del tema (`headerIconColor`, `textColor`, `hintTextColor`): sin eso
@@ -492,8 +504,10 @@ un periodo que se está leyendo nunca enseña el anterior como si fuera él
 - **Bandeja**: con «Todas» y sin búsqueda, las que esperan a una persona van
   arriba con el motivo y «hace N min» (`waiting` de la 045 §2); al pie, qué
   conversaciones enseña.
-- **Conversación**: la tarjeta de espera dice desde cuándo y quién lo pidió; con
-  el control, «Devolver» a un toque y las respuestas guardadas como chips.
+- **Conversación**: la tarjeta de espera dice desde cuándo y quién lo pidió, y
+  solo ofrece «Atender a {nombre}» (spec 087, C5: como la demo; devolverla al
+  agente se hace después de atender); con el control, «Devolver» a un toque y
+  las respuestas guardadas como chips.
 - **Contacto**: su próxima reserva (`contact.next_booking`), que lleva a ella.
 - **Consumo**: empieza por «Te alcanza hasta el …» (`balance.runs_out_on`).
 - **Avisos**: tres de Reservas (`reservas.agent_change`,
@@ -681,3 +695,13 @@ tiene `expo-glass-effect` y no puede recibir nada por aire. `preview` hace un
 APK; `staging`, AAB para la pista interna de Play y el build de TestFlight. Lo
 que falta crear (Play Console, Firebase, claves) y los comandos están en
 [`specs/044-la-app-con-reservas/evidence/builds.md`](../specs/044-la-app-con-reservas/evidence/builds.md).
+
+### Android como la demo: superficies y letra (spec 087, Requisito 9)
+
+En Android la cápsula de pestañas, su búsqueda y los botones de cabecera son
+de vidrio sin desenfoque (`src/ui/glass-surface.ts`: `glassFill`, filo fino y
+`boxShadow` oscuro por fuera; nunca `elevation`, que se ve a través). El
+control segmentado lleva carril (`segTrack`) y pastilla rellena (`segThumb`)
+sin borde, con la palabra elegida más gruesa. La letra de Android sigue la
+escala de la demo (cuerpo 15,5; secundaria 13,5; pequeña 12). La aurora de la
+demo es `src/ui/aurora.tsx`; todavía no se pinta en ninguna pantalla.

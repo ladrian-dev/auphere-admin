@@ -67,6 +67,18 @@ it("Android: nothing in the toolbar — the headerRight button and the action sh
   os.restore();
 });
 
+it("Android: the contact and «⋯» share one capsule, as in the demo (spec 087, R6.1)", async () => {
+  const { ConversationHeaderRight } = require("@/features/inbox/thread/toolbar") as typeof import("@/features/inbox/thread/toolbar");
+  const onContact = jest.fn();
+  const onMore = jest.fn();
+  await render(<ConversationHeaderRight contactLabel="Datos del contacto" moreLabel="Más acciones" onContact={onContact} onMore={onMore} />);
+  expect(screen.getByTestId("header-group")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Datos del contacto"));
+  await fireEvent.press(screen.getByLabelText("Más acciones"));
+  expect(onContact).toHaveBeenCalled();
+  expect(onMore).toHaveBeenCalled();
+});
+
 describe("the conversation's title in the bar (spec 042, R4.6, H24)", () => {
   const { ConversationTitle } = require("@/features/inbox/thread/toolbar") as typeof import("@/features/inbox/thread/toolbar");
 

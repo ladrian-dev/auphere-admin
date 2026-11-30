@@ -139,7 +139,7 @@ function ViewToggle({ value, onChange, t }: { value: DayView; onChange: (v: DayV
     { value: "grid", label: t("reservas.view.grid"), icon: icons.grid },
   ];
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={t("reservas.view")} style={[styles.toggle, { backgroundColor: colors.muted }]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={t("reservas.view")} style={[styles.toggle, { backgroundColor: colors.segTrack }]}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -153,9 +153,13 @@ function ViewToggle({ value, onChange, t }: { value: DayView; onChange: (v: DayV
               onChange(o.value);
             }}
             hitSlop={slopFor(36)}
-            style={[styles.toggleButton, { backgroundColor: on ? colors.card : "transparent", borderColor: on ? colors.controlBorder : "transparent" }]}
+            // Spec 087 (R9.2): the segmented control's thumb, filled and without a border.
+            style={[
+              styles.toggleButton,
+              on ? { backgroundColor: colors.segThumb, boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 8, spreadDistance: -2, color: colors.glassShadow }] } : null,
+            ]}
           >
-            <Icon name={o.icon} size={18} tone={on ? "foreground" : "mutedForeground"} />
+            <Icon name={o.icon} size={18} tone={on ? "primaryText" : "mutedForeground"} />
           </Pressable>
         );
       })}
@@ -267,7 +271,7 @@ const styles = StyleSheet.create({
   num: { fontVariant: ["tabular-nums"] },
   dot: { width: 5, height: 5, borderRadius: 3, marginTop: 2 },
   closed: { textDecorationLine: "line-through" },
-  toggle: { flexDirection: "row", padding: 2, borderRadius: RADII.lg + 2 },
+  toggle: { flexDirection: "row", padding: 3, borderRadius: 999 },
   // 36 tall with the slop above and below; as wide as the platform's minimum (R3.3: 48 dp on Android).
-  toggleButton: { minWidth: MIN_TARGET, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: RADII.lg, borderWidth: 1 },
+  toggleButton: { minWidth: MIN_TARGET, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: 999 },
 });

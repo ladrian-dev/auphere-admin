@@ -63,7 +63,7 @@ jest.mock("expo-router", () => {
   Toolbar.Button = function ToolbarButton() {
     return null;
   };
-  return {
+  return { useLocalSearchParams: () => ({}),
     router: { push: jest.fn() },
     Stack: { Screen: ({ options }: { options: Record<string, unknown> }) => ((mockOptions.current = options), null), Toolbar },
   };

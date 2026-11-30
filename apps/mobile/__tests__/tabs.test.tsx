@@ -55,6 +55,9 @@ describe("the header on iOS 26 (spec 042, T060, T061, R1.1, R1.4, R3.1, R4.6)", 
     const opts = (await renderHook(() => useTabStackOptions())).result.current as Record<string, unknown>;
     expect((opts.headerTitleStyle as { fontSize?: number }).fontSize).toBe(type.title.fontSize);
     expect(opts.headerRight).toBeDefined();
+    // Spec 087, R6.1: the one button sits in a circle, as in the demo.
+    await render(<>{(opts.headerRight as () => React.ReactNode)()}</>);
+    expect(screen.getByTestId("header-group")).toBeTruthy();
     await render(<SettingsToolbar />);
     expect(screen.queryByTestId("toolbar-right")).toBeNull();
     os.restore();
@@ -140,3 +143,4 @@ describe("tabs from /me.nav", () => {
     expect(firstRoute(["bookings"])).toBeNull();
   });
 });
+

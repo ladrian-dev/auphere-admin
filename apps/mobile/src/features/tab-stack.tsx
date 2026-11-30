@@ -8,6 +8,7 @@ import { DISPLAY_FONT } from "@/theme/fonts";
 import { useTheme } from "@/theme/theme";
 import { headerSize, type } from "@/theme/type";
 import { IconButton } from "@/ui/button";
+import { HeaderGroup } from "@/ui/header-group";
 import { icons } from "@/ui/icon";
 
 /** A stack screen's options as a plain object (not the function form `screenOptions` also takes). */
@@ -64,7 +65,14 @@ export function useTabStackOptions(): Options {
   const t = useT();
   const header = useHeaderOptions();
   if (Platform.OS === "ios") return { ...header, headerLargeTitleEnabled: true };
-  return { ...header, headerRight: () => <SettingsButton label={t("app.settings.open")} /> };
+  return {
+    ...header,
+    headerRight: () => (
+      <HeaderGroup>
+        <SettingsButton label={t("app.settings.open")} />
+      </HeaderGroup>
+    ),
+  };
 }
 
 /** Rendered by each tab's screen: on iOS the system's own bar button for Ajustes; nothing on Android. */

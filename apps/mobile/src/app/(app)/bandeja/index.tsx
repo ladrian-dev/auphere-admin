@@ -1,9 +1,10 @@
-import { router, Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
 import Animated from "react-native-reanimated";
 import type { SearchBarCommands } from "react-native-screens";
 
+import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import type { Conversation, InboxFilter } from "@/api/endpoints";
 import { useCounts, useMe } from "@/api/hooks";
 import { useLiveStatus } from "@/api/sse";
@@ -43,6 +44,7 @@ import { Text } from "@/ui/text";
 const SEARCH_DEBOUNCE_MS = 250;
 
 export default function Bandeja() {
+  const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   const t = useT();
   const locale = useLocale();
   const { colors } = useTheme();
@@ -56,6 +58,13 @@ export default function Bandeja() {
   const [agent, setAgent] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const searchBar = useRef<SearchBarCommands>(null);
+  // Spec 087, R5.3: the capsule's search button lands here with `buscar` set, and the search opens.
+  const { buscar } = useLocalSearchParams<{ buscar?: string }>();
+  useEffect(() => {
+    if (!buscar) return;
+    const id = setTimeout(() => searchBar.current?.focus(), 250);
+    return () => clearTimeout(id);
+  }, [buscar]);
   const query = useDebounced(search.trim(), SEARCH_DEBOUNCE_MS);
   const searching = query !== "";
 
@@ -290,7 +299,7 @@ export default function Bandeja() {
         keyExtractor={(e) => e.key}
         contentInsetAdjustmentBehavior="automatic"
         style={{ backgroundColor: colors.background }}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 24)]}
         keyboardDismissMode="on-drag"
         ListHeaderComponent={header}
         ListEmptyComponent={empty}

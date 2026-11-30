@@ -102,6 +102,21 @@ describe("«Entrar»", () => {
     expect(screen.queryByText(/consola de partners/i)).toBeNull();
   });
 
+  it("says the approved headline (spec 087, R3.1)", async () => {
+    await render(<SignIn />);
+    expect(screen.getByText("Ningún cliente sin respuesta")).toBeTruthy();
+    expect(screen.queryByText("Tus clientes, siempre accesibles")).toBeNull();
+  });
+
+  it("once the content scrolls, the status bar gets the brand's ground behind it (spec 087, R3.2)", async () => {
+    await render(<SignIn />);
+    expect(screen.queryByTestId("status-scrim")).toBeNull();
+    await fireEvent.scroll(screen.getByTestId("entry-scroll"), { nativeEvent: { contentOffset: { y: 120, x: 0 }, contentSize: { height: 1200, width: 400 }, layoutMeasurement: { height: 800, width: 400 } } });
+    expect(screen.getByTestId("status-scrim")).toBeTruthy();
+    await fireEvent.scroll(screen.getByTestId("entry-scroll"), { nativeEvent: { contentOffset: { y: 0, x: 0 }, contentSize: { height: 1200, width: 400 }, layoutMeasurement: { height: 800, width: 400 } } });
+    expect(screen.queryByTestId("status-scrim")).toBeNull();
+  });
+
   it("shows and hides the password", async () => {
     await render(<SignIn />);
     await fireEvent.press(screen.getByRole("button", { name: "Mostrar la contraseña" }));

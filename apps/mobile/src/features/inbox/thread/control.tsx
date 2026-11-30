@@ -17,9 +17,10 @@ const REASON_LINES = 2;
  * spec 042 R2.3, R2.4, R2.9; spec 044 R11.1, R11.3). Content only — the
  * surface is `ThreadFoot`'s.
  * Waiting: why, said BEFORE the action, in two lines, with «Leer más» when it
- * does not fit; then «Tomar el control» under the thumb and «Devolver al
- * agente». When the agent or another person answers: who, and the same
- * action. Resolved: it says so, and «Reabrir».
+ * does not fit; then «Atender a {nombre}» under the thumb, and nothing else
+ * (spec 087, C5: as the demo; giving it back is the composer's, once taken).
+ * When the agent or another person answers: who, and the same action.
+ * Resolved: it says so, and «Reabrir».
  */
 export function ControlCard({
   mode,
@@ -27,7 +28,6 @@ export function ControlCard({
   online,
   t,
   onTakeOver,
-  onGiveBack,
   onReopen,
   onReadMore,
   contactName,
@@ -37,7 +37,6 @@ export function ControlCard({
   online: boolean;
   t: T;
   onTakeOver: () => void;
-  onGiveBack: () => void;
   onReopen: () => void;
   onReadMore?: () => void;
   /** Spec 069 (R11.2): who waits, so the action says «Atender a {nombre}» (their first name). */
@@ -46,7 +45,6 @@ export function ControlCard({
   const [overflows, setOverflows] = useState(false);
   const now = useNowMs();
   const locale = useLocale();
-  const off = busy || !online;
 
   if (mode.kind === "resolved") {
     return (
@@ -122,7 +120,6 @@ export function ControlCard({
           onPress={onTakeOver}
           testID="take-over"
         />
-        <Button label={t("inbox.composer.giveBack")} variant="ghost" full disabled={off} onPress={onGiveBack} />
       </View>
     );
   }

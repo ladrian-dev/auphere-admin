@@ -110,14 +110,14 @@ describe("the conversation says why it waits, by its code (50.7, `waiting_code`)
   });
 
   it("a pause says so — never «El agente no dijo por qué»", async () => {
-    await render(<ControlCard mode={{ kind: "waiting", reason: null, code: "paused_agent" }} busy={false} online t={t} onTakeOver={jest.fn()} onGiveBack={jest.fn()} onReopen={jest.fn()} />);
+    await render(<ControlCard mode={{ kind: "waiting", reason: null, code: "paused_agent" }} busy={false} online t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />);
     expect(screen.getByTestId("waiting-code").props.children).toBe("Agente en pausa");
     expect(screen.queryByText("El agente no dijo por qué.")).toBeNull();
     expect(screen.getByRole("button", { name: "Tomar el control" })).toBeTruthy();
   });
 
   it("an escalation shows both: why, and what the agent said", async () => {
-    await render(<ControlCard mode={{ kind: "waiting", reason: "Pide hablar con alguien", code: "escalated" }} busy={false} online t={t} onTakeOver={jest.fn()} onGiveBack={jest.fn()} onReopen={jest.fn()} />);
+    await render(<ControlCard mode={{ kind: "waiting", reason: "Pide hablar con alguien", code: "escalated" }} busy={false} online t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />);
     expect(screen.getByTestId("waiting-code").props.children).toBe("Pidió una persona");
     expect(screen.getByTestId("waiting-reason").props.children).toBe("Pide hablar con alguien");
   });

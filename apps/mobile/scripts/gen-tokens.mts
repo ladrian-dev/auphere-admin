@@ -145,6 +145,47 @@ const APP_ROLES: Record<string, { light: Expr; dark: Expr }> = {
     light: { over: "var(--color-mountain-meadow)", alpha: 0.16, ground: "var(--card)" },
     dark: { over: "var(--color-mountain-meadow)", alpha: 0.16, ground: "var(--card)" },
   },
+  /**
+   * Spec 087 (Requisito 9): the demo's floating bars and controls. `glassFill`
+   * is what the capsule and the header's buttons are made of: translucent, so
+   * the content shows through (no blur on Android, 069 R4.3), but dense enough
+   * that their labels read over any row. `lens` marks the current tab;
+   * `segTrack` and `segThumb` are the segmented control's track and its thumb.
+   */
+  glassFill: {
+    light: "color-mix(in oklab, var(--card) 78%, transparent)",
+    dark: "color-mix(in oklab, var(--secondary) 84%, transparent)",
+  },
+  lens: {
+    light: "color-mix(in oklab, var(--color-accent-soft) 62%, transparent)",
+    dark: "color-mix(in oklab, var(--color-mountain-meadow) 26%, transparent)",
+  },
+  segTrack: {
+    light: "color-mix(in oklab, var(--foreground) 7%, transparent)",
+    dark: "color-mix(in oklab, var(--foreground) 7%, transparent)",
+  },
+  segThumb: {
+    light: "var(--card)",
+    dark: { over: "var(--color-accent-soft)", alpha: 0.2, ground: "var(--card)" },
+  },
+  /** The soft shadow under what floats (the capsule, the header's buttons): dark in both themes, never a halo. */
+  glassShadow: {
+    light: "color-mix(in oklab, var(--color-dark-green) 34%, transparent)",
+    dark: "color-mix(in oklab, var(--color-dark-green) 80%, transparent)",
+  },
+  /** The soft green aurora at the top of the screens (the demo's three radial lights). */
+  auroraA: {
+    light: "color-mix(in oklab, var(--color-mountain-meadow) 20%, transparent)",
+    dark: "color-mix(in oklab, var(--color-mountain-meadow) 16%, transparent)",
+  },
+  auroraB: {
+    light: "color-mix(in oklab, var(--color-accent-soft) 55%, transparent)",
+    dark: "color-mix(in oklab, var(--color-bangladesh-green) 30%, transparent)",
+  },
+  auroraC: {
+    light: "color-mix(in oklab, var(--color-caribbean-green) 10%, transparent)",
+    dark: "color-mix(in oklab, var(--color-caribbean-green) 6%, transparent)",
+  },
   /** The toast is the inverse of the screen: dark on a light screen, light on a dark one. */
   toastBg: { light: "var(--foreground)", dark: "var(--foreground)" },
   toastFg: { light: "var(--background)", dark: "var(--background)" },

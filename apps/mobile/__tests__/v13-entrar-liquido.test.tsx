@@ -96,7 +96,7 @@ function tree() {
   const { LiveHero } = require("@/features/entry/live-liquid");
   return (
     <LiveHero testID="hero" fallback={<Text>respaldo</Text>}>
-      <Text>Tus clientes, siempre accesibles</Text>
+      <Text>Ningún cliente sin respuesta</Text>
     </LiveHero>
   );
 }
@@ -117,7 +117,7 @@ describe("the live liquid", () => {
     expect(canvas.props.pointerEvents).toBe("none");
     expect(canvas.props.accessible).toBe(false);
     expect(screen.queryByTestId("liquid-canvas")).toBeNull(); // hidden by its layer
-    expect(screen.getByText("Tus clientes, siempre accesibles")).toBeTruthy();
+    expect(screen.getByText("Ningún cliente sin respuesta")).toBeTruthy();
   });
 
   it("runs when it may: motion allowed, screen in focus, app in front, a size", async () => {

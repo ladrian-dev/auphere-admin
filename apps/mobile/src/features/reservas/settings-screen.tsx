@@ -2,6 +2,7 @@ import { router, Stack } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { RefreshControl, ScrollView, StyleSheet } from "react-native";
 
+import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import { demo } from "@/api/reservas";
 import { CONSOLE_URL } from "@/config";
 import { usePatchReservasConfig, useReservasConfig, useUnblock } from "@/api/reservas-hooks";
@@ -19,6 +20,7 @@ import { ReservasSettings } from "./settings";
 
 /** «Ajustes de reservas», stacked inside the Reservas tab (spec 044, Requisito 8, D5; spec 069, Requisito 17). */
 export default function SettingsScreen() {
+  const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   const t = useT();
   const locale = useLocale();
   const online = useOnline();
@@ -36,7 +38,7 @@ export default function SettingsScreen() {
       <ScrollView
         style={{ backgroundColor: colors.background }}
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 48)]}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.primaryText} />}
       >
         <ReservasBody

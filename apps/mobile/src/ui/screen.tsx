@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
+import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import { useTheme } from "@/theme/theme";
 
 /**
@@ -19,12 +20,13 @@ export function ScrollScreen({
   testID?: string;
 }) {
   const { colors } = useTheme();
+  const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   return (
     <ScrollView
       testID={testID}
       style={{ backgroundColor: colors.background }}
       contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 32)]}
       refreshControl={
         onRefresh ? (
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primaryText} colors={[colors.primaryDeep]} />

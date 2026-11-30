@@ -97,7 +97,12 @@ export function Meter({ value, max, tone, label }: { value: number; max: number;
   );
 }
 
-/** A choice of a few, as a native-looking segmented control (radio group for screen readers). */
+/**
+ * A choice of a few, as the demo draws it (spec 087, R9.2; amends 069 R3.5):
+ * a rounded track and a filled thumb under the chosen one, without a border.
+ * What is chosen is not told by the thumb alone: its word is in the ink and
+ * heavier. A radio group for screen readers.
+ */
 export function Segmented<T extends string | number>({
   options,
   value,
@@ -109,9 +114,9 @@ export function Segmented<T extends string | number>({
   onChange: (v: T) => void;
   label: string;
 }) {
-  const { colors, radius } = useTheme();
+  const { colors } = useTheme();
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, { backgroundColor: colors.muted, borderRadius: radius.md }]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, { backgroundColor: colors.segTrack }]}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -120,10 +125,21 @@ export function Segmented<T extends string | number>({
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
             onPress={() => onChange(o.value)}
-            style={[styles.segment, { borderRadius: radius.sm, backgroundColor: on ? colors.card : "transparent", borderColor: on ? colors.controlBorder : "transparent" }]}
+            hitSlop={SEGMENT_SLOP}
+            style={[
+              styles.segment,
+              on ? { backgroundColor: colors.segThumb, boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 8, spreadDistance: -2, color: colors.glassShadow }] } : null,
+            ]}
           >
             {/* One line: with large text a word shrinks to fit its segment rather than break in two (spec 044). */}
-            <Text variant="subhead" tone={on ? "foreground" : "mutedForeground"} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+            <Text
+              variant="subhead"
+              tone={on ? "foreground" : "mutedForeground"}
+              style={on ? styles.segmentOn : styles.segmentOff}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.6}
+            >
               {o.label}
             </Text>
           </Pressable>
@@ -198,15 +214,20 @@ export function Divider() {
   return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border }} />;
 }
 
+/** The demo's 36-high segment still answers over 48 (Android's least target). */
+const SEGMENT_SLOP = { top: 6, bottom: 6 };
+
 const styles = StyleSheet.create({
   channel: { position: "absolute", right: -3, bottom: -3 },
   badge: { paddingHorizontal: 8, paddingVertical: 2, alignSelf: "flex-start" },
   avatar: { alignItems: "center", justifyContent: "center" },
   track: { height: 6, borderRadius: 3, overflow: "hidden" },
   fill: { height: "100%", borderRadius: 3 },
-  segments: { flexDirection: "row", padding: 2, gap: 2 },
+  segments: { flexDirection: "row", padding: 3, borderRadius: 999 },
   // The chosen one is told by a 3:1 edge too, not by a white card on grey alone (WCAG 1.4.11).
-  segment: { flex: 1, minHeight: 40, alignItems: "center", justifyContent: "center", paddingHorizontal: 8, borderWidth: 1 },
+  segment: { flex: 1, minHeight: 36, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
+  segmentOn: { fontWeight: "600" },
+  segmentOff: { fontWeight: "500" },
   rowButton: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: TOUCH, paddingHorizontal: 16, paddingVertical: 12 },
   rowText: { flex: 1, minWidth: 0, gap: 2 },
 });

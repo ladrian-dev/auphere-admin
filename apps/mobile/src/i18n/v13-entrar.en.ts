@@ -3,7 +3,7 @@ import type { v13EntrarEs } from "./v13-entrar.es";
 /** Spec 069 — Entrar, recuperar la contraseña y el preaviso de los avisos, English. Every Spanish key must exist here (`tsc` checks it). */
 export const v13EntrarEn: Record<keyof typeof v13EntrarEs, string> = {
   "v13.entrar.brand": "Auphere",
-  "v13.entrar.headline": "Your customers, always within reach",
+  "v13.entrar.headline": "No customer left unanswered",
   "v13.entrar.error.email": "Write the email you use for Auphere.",
   "v13.entrar.error.password": "Write your password.",
   "v13.entrar.offline.title": "No connection",

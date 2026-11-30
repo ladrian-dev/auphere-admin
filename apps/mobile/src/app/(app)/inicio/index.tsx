@@ -2,6 +2,7 @@ import { router, Stack } from "expo-router";
 import { useIsFocused } from "expo-router/react-navigation";
 import { RefreshControl, ScrollView, StyleSheet } from "react-native";
 
+import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import { useHome, useMe } from "@/api/hooks";
 import { useBizNow, useBizToday, useHasReservas, useReservasConfig, useReservasRange, useWaitlist } from "@/api/reservas-hooks";
 import { HomeView } from "@/features/home/home-view";
@@ -24,6 +25,7 @@ import { OfflineBanner } from "@/ui/states";
  * No agents and no way into Negocio: neither is a client's module (spec 056, 2.6).
  */
 export default function Inicio() {
+  const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   const t = useT();
   const locale = useLocale();
   const { colors } = useTheme();
@@ -54,7 +56,7 @@ export default function Inicio() {
         testID="inicio"
         style={{ backgroundColor: colors.background }}
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 32)]}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.primaryText} colors={[colors.primaryDeep]} />}
       >
         {!online && home.data ? <OfflineBanner since={clock(new Date(home.dataUpdatedAt), locale)} /> : null}

@@ -21,7 +21,7 @@ jest.mock("@/features/entry/live-liquid", () => {
 
 const hero = (LiquidHero: (p: { children: React.ReactNode }) => React.ReactNode) => (
   <LiquidHero>
-    <Text>Tus clientes, siempre accesibles</Text>
+    <Text>Ningún cliente sin respuesta</Text>
   </LiquidHero>
 );
 
@@ -36,7 +36,7 @@ it("without Skia in the binary, the still ground, and nothing of Skia is loaded"
   await render(hero(LiquidHero));
   await waitFor(() => expect(screen.getByTestId("liquid-ground", { includeHiddenElements: true })).toBeTruthy());
   expect(screen.queryByTestId("live-hero")).toBeNull();
-  expect(screen.getByText("Tus clientes, siempre accesibles")).toBeTruthy();
+  expect(screen.getByText("Ningún cliente sin respuesta")).toBeTruthy();
 });
 
 it("with Skia, the live liquid replaces the still ground once it is loaded", async () => {
@@ -44,7 +44,7 @@ it("with Skia, the live liquid replaces the still ground once it is loaded", asy
   const { LiquidHero } = require("@/features/entry/liquid-backdrop");
   await render(hero(LiquidHero));
   await waitFor(() => expect(screen.getByTestId("live-hero")).toBeTruthy());
-  expect(screen.getByText("Tus clientes, siempre accesibles")).toBeTruthy();
+  expect(screen.getByText("Ningún cliente sin respuesta")).toBeTruthy();
 });
 
 it("if the live layer fails to load, the still ground stays: never a hole, never an error", async () => {
@@ -54,5 +54,5 @@ it("if the live layer fails to load, the still ground stays: never a hole, never
   await render(hero(LiquidHero));
   await waitFor(() => expect(screen.getByTestId("liquid-ground", { includeHiddenElements: true })).toBeTruthy());
   expect(screen.queryByTestId("live-hero")).toBeNull();
-  expect(screen.getByText("Tus clientes, siempre accesibles")).toBeTruthy();
+  expect(screen.getByText("Ningún cliente sin respuesta")).toBeTruthy();
 });

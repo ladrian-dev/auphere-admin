@@ -64,7 +64,8 @@ export function Fab({
           borderRadius: radius,
           backgroundColor: pressed && Platform.OS === "ios" ? colors.primaryDeep : colors.primary,
           paddingHorizontal: showLabel ? 16 : 0,
-          shadowColor: colors.foreground,
+          // Dark in both themes: the text colour would draw a light halo in dark (spec 087).
+          shadowColor: colors.brandGround,
         },
       ]}
     >
