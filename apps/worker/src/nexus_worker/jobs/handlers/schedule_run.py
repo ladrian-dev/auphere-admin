@@ -227,7 +227,40 @@ async def _fail(ctx: JobContext, run_id: uuid.UUID, code: str) -> None:
         if row is None or row.finished_at is not None:
             return
         schedule = await session.get(Schedule, row.schedule_id)
-        if schedule is None or not await runs_service.retry_or_fail(session, row, error_code=code):
+        if schedule is None:
+            return
+        if not await runs_service.retry_or_fail(session, row, error_code=code):
+            # Se acabaron los intentos (o la hora). Se dice que falló, y **no**
+            # que está hecha. Y si el tercer fallo seguido la paró, se dice
+            # también: una rutina que deja de ejecutarse en silencio es la que
+            # el partner descubre un mes después.
+            paused = schedule.state == "paused" and schedule.pause_reason == "failures"
+            name, sid = schedule.name, str(schedule.id)
+            wants, author = bool(schedule.email), schedule.created_by
+            await session.commit()
+            await _tell(
+                ctx,
+                "schedule.run.failed",
+                schedule_id=sid,
+                name=name,
+                run_id=str(run_id),
+                extra={"error_code": code},
+                severity="warning",
+                email=wants,
+                to_email=author,
+            )
+            if paused:
+                await _tell(
+                    ctx,
+                    "schedule.paused",
+                    schedule_id=sid,
+                    name=name,
+                    run_id=str(run_id),
+                    extra={"reason": "failures"},
+                    severity="warning",
+                    email=wants,
+                    to_email=author,
+                )
             return
         job = await jobs_service.create_job(
             session, kind=KIND, agent_id=schedule.agent_id, created_by=None
