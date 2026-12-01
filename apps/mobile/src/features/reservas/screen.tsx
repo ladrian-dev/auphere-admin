@@ -26,8 +26,9 @@ import { addDays, monthEnd, monthStart, weekStart, type LocalDate, type Minutes 
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { haptics } from "@/motion/haptics";
 import { RADII, useTheme } from "@/theme/theme";
-import { useActions } from "@/ui/actions";
+import { useScreenGround } from "@/ui/aurora";
 import { IconButton } from "@/ui/button";
+import { DropdownButton } from "@/ui/dropdown";
 import { HeaderGroup } from "@/ui/header-group";
 import { Fab } from "@/ui/fab";
 import { Icon, icons } from "@/ui/icon";
@@ -272,10 +273,11 @@ function CalendarNotice({ text, t }: { text: string; t: T }) {
 function ScrollViewWithRefresh({ refreshing, onRefresh, children }: { refreshing: boolean; onRefresh: () => void; children: React.ReactNode }) {
   const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   const { colors } = useTheme();
+  const ground = useScreenGround(); // spec 087, R9.3: no ground of its own over the aurora
   return (
     <ScrollView
       testID="reservas"
-      style={{ backgroundColor: colors.background }}
+      style={{ backgroundColor: ground }}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 32)]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primaryText} colors={[colors.primaryDeep]} />}
@@ -294,7 +296,6 @@ function ScrollViewWithRefresh({ refreshing, onRefresh, children }: { refreshing
  */
 export function ReservasBar({ capacity, online, onNew, t }: { capacity: boolean; online: boolean; onNew: () => void; t: T }) {
   const { colors } = useTheme();
-  const actions = useActions();
   const items = [
     ...(capacity ? [{ label: t("reservas.menu.walkin"), icon: icons.walkIn, onPress: () => router.push("/reserva/llegada") }] : []),
     { label: t("reservas.menu.waitlist"), icon: icons.waitlist, onPress: () => router.push("/reservas/espera") },
@@ -305,7 +306,7 @@ export function ReservasBar({ capacity, online, onNew, t }: { capacity: boolean;
     return (
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button icon={icons.calendarAdd.ios} tintColor={colors.primaryText} accessibilityLabel={t("reservas.new")} onPress={onNew} />
-        <Stack.Toolbar.Menu icon={icons.more.ios} tintColor={colors.primaryText} accessibilityLabel={t("reservas.menu")}>
+        <Stack.Toolbar.Menu icon={icons.filter.ios} tintColor={colors.primaryText} accessibilityLabel={t("reservas.menu")}>
           {items.map((a) => (
             <Stack.Toolbar.MenuAction key={a.label} icon={a.icon.ios} onPress={a.onPress}>
               {a.label}
@@ -322,7 +323,8 @@ export function ReservasBar({ capacity, online, onNew, t }: { capacity: boolean;
         headerRight: () => (
           <HeaderGroup>
             {online ? <IconButton icon={icons.calendarAdd} label={t("reservas.new")} onPress={onNew} testID="header-new" /> : null}
-            <IconButton icon={icons.more} label={t("reservas.menu")} onPress={() => actions(undefined, items.map(({ label, onPress }) => ({ label, onPress })))} />
+            {/* Owner, 2026-12-01: a filter icon whose options drop down under it, each with its icon. */}
+            <DropdownButton icon={icons.filter} label={t("reservas.menu")} items={items} />
             <IconButton icon={icons.settings} label={t("app.settings.open")} onPress={() => router.push("/ajustes")} />
           </HeaderGroup>
         ),

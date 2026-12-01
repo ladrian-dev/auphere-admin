@@ -95,6 +95,7 @@ type P = {
   waiting?: InboxPeek | null;
   counts?: Counts | null;
   focused?: boolean;
+  pinWaiting?: boolean;
 };
 
 function element(p: P, fns: Record<string, jest.Mock>) {
@@ -116,6 +117,7 @@ function element(p: P, fns: Record<string, jest.Mock>) {
       counts={p.counts === undefined ? { unread: 2, waiting: 0 } : p.counts}
       onOpenConversation={fns.onOpen!}
       focused={p.focused ?? true}
+      pinWaiting={p.pinWaiting}
     />
   );
 }
@@ -385,6 +387,41 @@ describe("whoever waits, at the bottom (R8.4)", () => {
     expect(screen.getByText("1 conversación espera a una persona")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Atender ahora" }));
     expect(onAttend).toHaveBeenCalledWith("c-first");
+  });
+
+  it("spec 087, R10.5: on Android the card leaves the scroll — Inicio pins it above the tab bar, compact, so «Atender» shows without scrolling", async () => {
+    const { WaitingCard } = require("@/features/home/footer") as typeof import("@/features/home/footer");
+    const { homeWaiting } = require("@/features/home/home-view") as typeof import("@/features/home/home-view");
+    const h = home({ waiting: { count: 1, first_conversation_id: lucia.id } });
+    await view({ waiting: ready([lucia]), home: h, pinWaiting: true });
+    expect(screen.queryByTestId("home-waiting")).toBeNull();
+    const w = homeWaiting(me(), h, ready([lucia]));
+    expect(w).toMatchObject({ count: 1, firstId: lucia.id });
+    expect(w?.c?.id).toBe(lucia.id);
+    const onAttend = jest.fn();
+    await render(<WaitingCard {...w!} now={NOW} t={t} n={String} onAttend={onAttend} pinned />);
+    const card = screen.getByTestId("home-waiting");
+    expect(within(card).getByText("Pide que le devuelvan la seña de 20 €.").props.numberOfLines).toBe(1);
+    expect(JSON.stringify(StyleSheet.flatten(card.props.style).boxShadow)).toContain(tokens.light.glassShadow);
+    await fireEvent.press(within(card).getByRole("button", { name: "Atender a Lucía" }));
+    expect(onAttend).toHaveBeenCalledWith(lucia.id);
+  });
+
+  it("owner, 2026-12-01: the pinned card can be closed without attending — an «X» named for screen readers", async () => {
+    const { WaitingCard } = require("@/features/home/footer") as typeof import("@/features/home/footer");
+    const onDismiss = jest.fn();
+    const onAttend = jest.fn();
+    await render(<WaitingCard c={lucia} count={1} firstId={lucia.id} now={NOW} t={t} n={String} onAttend={onAttend} pinned onDismiss={onDismiss} />);
+    await fireEvent.press(screen.getByRole("button", { name: "Cerrar el aviso" }));
+    expect(onDismiss).toHaveBeenCalled();
+    expect(onAttend).not.toHaveBeenCalled();
+  });
+
+  it("closed, it stays closed for the same wait and comes back when someone else waits", () => {
+    const { pinnedKey } = require("@/features/home/home-view") as typeof import("@/features/home/home-view");
+    expect(pinnedKey({ c: lucia, count: 1, firstId: lucia.id })).toBe(pinnedKey({ c: lucia, count: 1, firstId: lucia.id }));
+    expect(pinnedKey({ c: lucia, count: 2, firstId: lucia.id })).not.toBe(pinnedKey({ c: lucia, count: 1, firstId: lucia.id }));
+    expect(pinnedKey({ c: other, count: 1, firstId: other.id })).not.toBe(pinnedKey({ c: lucia, count: 1, firstId: lucia.id }));
   });
 
   it("a reason given as a code is said in words, never as a code (spec 056, 7.1)", async () => {

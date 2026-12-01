@@ -1,21 +1,24 @@
 import { router, Stack } from "expo-router";
 import { useIsFocused } from "expo-router/react-navigation";
-import { RefreshControl, ScrollView, StyleSheet } from "react-native";
+import { useState } from "react";
+import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
 import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import { useHome, useMe } from "@/api/hooks";
 import { useBizNow, useBizToday, useHasReservas, useReservasConfig, useReservasRange, useWaitlist } from "@/api/reservas-hooks";
-import { HomeView } from "@/features/home/home-view";
+import { WaitingCard } from "@/features/home/footer";
+import { HomeView, homeWaiting, pinnedKey } from "@/features/home/home-view";
 import { useHomeCounts, useHomeInbox } from "@/features/home/reads";
 import { HomeSkeleton } from "@/features/home/skeleton";
 import type { TodayReservas } from "@/features/home/today-reservas";
 import { SettingsToolbar } from "@/features/tab-stack";
 import { useLocale, useT } from "@/i18n/t";
-import { clock } from "@/lib/format";
+import { clock, formatNumber } from "@/lib/format";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { useTheme } from "@/theme/theme";
+import { useScreenGround } from "@/ui/aurora";
 import { useOnline } from "@/ui/online";
-import { OfflineBanner } from "@/ui/states";
+import { OfflineBanner, OfflineEmpty } from "@/ui/states";
 
 /**
  * Inicio (spec 069, R8): «Hola, {nombre}» as the large title, the day in four
@@ -29,6 +32,7 @@ export default function Inicio() {
   const t = useT();
   const locale = useLocale();
   const { colors } = useTheme();
+  const ground = useScreenGround(); // spec 087, R9.3: no ground of its own over the aurora
   const online = useOnline();
   const focused = useIsFocused();
   const me = useMe();
@@ -39,6 +43,12 @@ export default function Inicio() {
   const counts = useHomeCounts(hasInbox);
   const first = (me.data?.user.name ?? "").split(" ")[0] || me.data?.user.name || "";
   const reservas = useTodayReservas();
+  // Spec 087, R10.5: on Android (the floating capsule) whoever waits is pinned above it, so «Atender» shows without scrolling.
+  const waitingNow = tabSpace > 0 && me.data ? homeWaiting(me.data, home.data ?? null, inbox.waiting) : null;
+  // Owner, 2026-12-01: the card can be closed; it stays closed for that wait and returns when someone else waits.
+  const [closed, setClosed] = useState<string | null>(null);
+  const pinned = waitingNow && pinnedKey(waitingNow) !== closed ? waitingNow : null;
+  const [pinHeight, setPinHeight] = useState(0);
   const pull = usePullRefresh(() => Promise.all([home.refetch(), inbox.refetch(), hasInbox ? counts.refetch() : null]));
 
   /** One rule from Inicio (log, decision 3): a conversation opens in the Bandeja's tab, so «back» lands there. */
@@ -54,9 +64,9 @@ export default function Inicio() {
       {/* Its own scroll, not `ScrollScreen`: the content grows to the screen so the bottom card stays in the thumb's reach. */}
       <ScrollView
         testID="inicio"
-        style={{ backgroundColor: colors.background }}
+        style={{ backgroundColor: ground }}
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 32)]}
+        contentContainerStyle={[styles.content, tabEndPadding(tabSpace, pinned ? pinHeight + 24 : 32)]}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.primaryText} colors={[colors.primaryDeep]} />}
       >
         {!online && home.data ? <OfflineBanner since={clock(new Date(home.dataUpdatedAt), locale)} /> : null}
@@ -77,11 +87,27 @@ export default function Inicio() {
             latest={inbox.latest}
             waiting={inbox.waiting}
             counts={counts.data ?? null}
+            pinWaiting={tabSpace > 0}
           />
+        ) : !online ? (
+          <OfflineEmpty title={t("demo.offline.title")} body={t("demo.offline.body")} />
         ) : (
           <HomeSkeleton />
         )}
       </ScrollView>
+      {pinned ? (
+        <View style={[styles.pinned, { bottom: tabSpace + 8 }]} onLayout={(e) => setPinHeight(e.nativeEvent.layout.height)}>
+          <WaitingCard
+            {...pinned}
+            now={new Date()}
+            t={t}
+            n={(v) => formatNumber(v, locale)}
+            onAttend={openInBandeja}
+            pinned
+            onDismiss={() => setClosed(pinnedKey(pinned))}
+          />
+        </View>
+      ) : null}
     </>
   );
 }
@@ -115,4 +141,5 @@ function useTodayReservas(): { today: TodayReservas | null; date: string | null 
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1, padding: 16, gap: 16, paddingBottom: 32 },
+  pinned: { position: "absolute", left: 16, right: 16 },
 });

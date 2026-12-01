@@ -13,7 +13,9 @@ import { useSheetOptions } from "@/features/sheets";
 import { useHeaderOptions } from "@/features/tab-stack";
 import { PushProvider } from "@/push/provider";
 import { useTheme } from "@/theme/theme";
+import { loadPreferences } from "@/lib/preferences";
 import { ActionsProvider } from "@/ui/actions";
+import { ThemeFade } from "@/ui/theme-fade";
 import { ToastProvider } from "@/ui/toast";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -31,9 +33,14 @@ export const unstable_settings = { anchor: "index" };
  * way in (R1). Flipping a guard moves the person to `index`, which sends them
  * where they belong — no screen that should not be there stays reachable.
  */
+/** Spec 087 (fiabilidad): a screen whose code throws shows «Reintentar» instead of closing the app. */
+export { CrashScreen as ErrorBoundary } from "@/ui/crash-screen";
+
 export default function RootLayout() {
   const [client] = useState(makeQueryClient);
   useEffect(() => wireQueryManagers(), []);
+  // Spec 087, R10.3: the appearance and the language chosen in Ajustes, read once at start.
+  useEffect(() => void loadPreferences(), []);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -79,6 +86,8 @@ function Themed({ children }: { children: React.ReactNode }) {
     <ThemeProvider value={theme}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       {children}
+      {/* Owner, 2026-12-01: a change of theme cross-fades instead of flashing. */}
+      <ThemeFade />
     </ThemeProvider>
   );
 }

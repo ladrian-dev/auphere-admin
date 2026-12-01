@@ -73,7 +73,7 @@ function Tile({ tile }: { tile: TileSpec }) {
       accessibilityRole="button"
       accessibilityLabel={spoken}
       onPress={tile.onPress}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       testID={`tile-${tile.key}`}
       style={({ pressed }) => [
         styles.tile,

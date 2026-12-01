@@ -50,9 +50,11 @@ export function useAvatarSource(conversationId: string, hasAvatar: boolean): Ima
   useEffect(() => {
     if (!hasAvatar) return;
     let live = true;
-    void credentialHeaders().then((h) => {
-      if (live) setHeaders(h);
-    });
+    void credentialHeaders()
+      .then((h) => {
+        if (live) setHeaders(h);
+      })
+      .catch(() => undefined); // without a credential the contact keeps its initials
     return () => {
       live = false;
     };

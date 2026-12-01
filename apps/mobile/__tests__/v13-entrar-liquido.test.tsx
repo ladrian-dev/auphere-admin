@@ -172,13 +172,16 @@ describe("the live liquid", () => {
     expect(lastActive()).toBe(false);
   });
 
-  it("freezes on the still frame after 30 frames in a row under 50 fps, past the warm-up (R22.4)", async () => {
+  it("freezes on the still frame after 30 frames in a row under 25 fps, past the warm-up (R22.4; spec 087)", async () => {
     await mount();
     for (let i = 0; i < WARMUP_FRAMES; i++) await frame(80);
     expect(lastActive()).toBe(true);
-    for (let i = 0; i < 29; i++) await frame(33);
+    // A phone at 30 Hz is not slow: the liquid keeps going (owner, 2026-12-01: it froze after two seconds).
+    for (let i = 0; i < 60; i++) await frame(33);
     expect(lastActive()).toBe(true);
-    await frame(33);
+    for (let i = 0; i < 29; i++) await frame(50);
+    expect(lastActive()).toBe(true);
+    await frame(50);
     expect(lastActive()).toBe(false);
     expect(mockShader.uniforms!.get().T).toBe(STILL_T);
     expect(mockGesture.config?.enabled).toBe(false);

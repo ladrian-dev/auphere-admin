@@ -44,6 +44,32 @@
 - [x] T047 `src/theme/type.ts`: escala de la demo en Android. _Requisitos: 9.4_
 - [x] T048 `src/ui/glass-surface.ts`, `capsule-tabs.tsx` (56 de alto) y `header-group.tsx`: vidrio. _Requisitos: 9.1_
 - [x] T049 `src/ui/bits.tsx` (`Segmented`) y el selector Lista/Cuadrícula de Reservas: pastilla rellena. _Requisitos: 9.2_
-- [ ] T050 `src/ui/aurora.tsx` está hecho y probado, pero aún no se pinta en ninguna pantalla: falta ponerlo detrás de la cabecera y del cuerpo de las pilas de pestañas (`screenLayout` y `headerBackground`) y dejar transparentes los fondos de `ScrollScreen`, Inicio, Bandeja, Reservas, ajustes y lista de espera. _Requisitos: 9.3_
-- [ ] T051 Cabecera transparente con fundido de 18 dp sobre el contenido. _Requisitos: 9.5_
-- [ ] T052 Ver G4, G6 y G7 en el Honor, en claro y en oscuro (no se ha comprobado aún en el teléfono). _Requisitos: 9.1, 9.2, 9.4_
+- [x] T050 La aurora detrás de la cabecera (`headerBackground` → `AuroraGround`) y del cuerpo (`screenLayout` → `AuroraScreen`) de las cuatro pilas de pestañas; las pantallas leen `useScreenGround()` y no pintan fondo encima. Vista en el Honor en claro. _Requisitos: 9.3_
+- [x] T051 Fundido de 18 dp bajo la cabecera (`HeaderFade`, máscara SVG sobre el fondo y la aurora). Visto en el Honor al desplazar, en claro y en oscuro. _Requisitos: 9.5_
+- [x] T052 Vistos en el Honor: vidrio (subido a 92 % en los dos temas), segmentado y letra en claro y oscuro; sombra de los botones de cabecera quitada (salía cortada en cuadrado gris). La aurora y el fundido, vistos en claro y en oscuro. _Requisitos: 9.1, 9.2, 9.4, 9.5_
+
+## Revisión del owner del 2026-12-01 (Requisito 10)
+
+- [x] T053 Pulsación contenida en los botones de icono (onda con límite, `foreground`) y engranaje para Ajustes. _Requisitos: 10.1, 10.2_
+- [x] T054 Ajustes: persona en su tarjeta, Negocio y Rol en filas compactas (`Line`), interruptor de la demo (`ui/toggle.tsx`), Apariencia (Sistema, Claro, Oscuro) e Idioma guardados en el teléfono (`lib/preferences.ts`). _Requisitos: 10.3_
+- [x] T055 «Cerrar chats inactivos» en una fila que abre el selector con su explicación (`useActions` con `message` y `checked`). _Requisitos: 10.4_
+- [x] T056 Inicio: quien espera, fijo y compacto sobre la barra en Android (`homeWaiting`, `WaitingCard pinned`). _Requisitos: 10.5_
+- [x] T057 Bandeja: borde en todo el contorno de los grupos, búsqueda propia en Android (sin lupa en la cabecera; la abre el botón redondo), «Todos los canales» primero con icono y flecha, y la ficha elegida en menta (`chipOn`). _Requisitos: 10.6_
+- [x] T058 Barra de pestañas casi opaca con filo claro y sombra amplia, nombre bajo el icono en todas (el owner probó el nombre solo en la activa y lo descartó) La Bandeja conserva su icono de bandeja (el de mensajes se probó y se descartó). _Requisitos: 10.7_
+- [x] T059 Visto en el Honor en oscuro y claro: barra, Inicio con «Atender» fijo, Bandeja (filtros, bordes, búsqueda), Ajustes (filas, interruptores, selector, Claro, English y vuelta). _Requisitos: 10_
+- [x] T060 Reservas: icono de filtros y menú desplegable bajo él con un icono por opción (`ui/dropdown.tsx`). Visto en el Honor. _Requisitos: 10.8_
+- [x] T061 `ErrorBoundary` (`ui/crash-screen.tsx`) en la raíz, las pestañas y la conversación. _Requisitos: 11.1_
+- [x] T062 `OfflineEmpty` en Inicio, Bandeja, Consumo, la conversación y la entrada (`me-gate`). _Requisitos: 11.2_
+- [x] T063 Vibración al cambiar de pestaña, al elegir en el desplegable y al tirar para recargar; onda contenida en segmentados, pestañas, búsqueda e interruptores; el desplegable respeta «Reducir movimiento». _Requisitos: 11.3_
+- [x] T064 La línea en directo espera a la red en lugar de reintentar sin conexión. _Requisitos: 11.4_
+- [x] T065 `.catch` en enlaces, adjuntos, archivos y credencial de fotos. _Requisitos: 11.5_
+- [ ] T066 Pendiente de decisión del owner: caché persistente (offline-first real), informe de fallos (Sentry u otro), 120 Hz en Android y medir el cambio de pestaña en una build de producción.
+- [x] T067 La tarjeta fija de quien espera se cierra con su «X» (`onDismiss`, `pinnedKey`). _Requisitos: 10.5_
+- [x] T068 Entrar: el líquido no se congela a 30 Hz (`APP_SLOW_FRAME_MS` 40) y la pantalla solo se desplaza si no cabe (`useScrollWhenNeeded`). _Requisitos: 11.6, 11.7_
+- [x] T069 Bandeja: un botón «Filtros» con resumen y una hoja con Estado, Canal (logos) y Agente (`features/inbox/list/filters.tsx`). _Requisitos: 11.8_
+- [x] T070 Onda de pulsación delante, recortada a la forma y translúcida (`ripple`) en botones, fichas, tarjetas y filas. Visto en Entrar y Google en el Honor. _Requisitos: 11.9_
+- [x] T071 Búsqueda fuera de la barra: botón en la cabecera de la Bandeja junto a Ajustes; la barra con cuatro pestañas a todo el ancho y la lente con 4 dp de aire a cada lado. _Requisitos: 11.10_
+- [x] T072 La pulsación de una pestaña ocupa la misma caja que la lente (cada pestaña con 4 dp de aire a cada lado). Visto en el Honor. _Requisitos: 11.10_
+- [x] T073 Barra: lente al máximo (2 dp de separación), pulsación propia con la misma pastilla y animación de estiramiento (bordes a 180/240 ms). Visto en el Honor. _Requisitos: 11.10_
+- [x] T074 Aurora con Skia (GPU) en lugar de SVG; pestañas sin desmontar; la lente se mueve solo con transformaciones. Cambio de pestaña en producción: de 450 ms a ~70 ms el peor fotograma. _Requisitos: 11.12_
+- [x] T075 Cambio de tema: tema propio de la app (sin `Appearance.setColorScheme`), selector primero, cambio 120 ms después y velo del fondo anterior que se disuelve en 240 ms (`ThemeFade`). Grabado en el Honor: sin estados a medias. _Requisitos: 11.11_

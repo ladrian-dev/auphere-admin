@@ -62,10 +62,10 @@ tocar la bolsa (047, 50.3): la app lo dice, no lo ofrece.
     **En Android** (spec 087, owner 2026-11-30: «tal cual el diseño de la
     Demo») las pestañas son las de JS de expo-router (`expo-router/js-tabs`)
     con la barra propia `CapsuleTabs` (`ui/capsule-tabs.tsx`): la cápsula
-    flotante de la demo, cada pestaña con su icono y su nombre, la lente menta
-    que se desliza en 240 ms (quieta con «Reducir movimiento»), la insignia de
-    la Bandeja y el botón redondo de búsqueda, que abre la Bandeja con
-    `?buscar=` y enfoca su buscador. Opaca, con filo y sombra: sin desenfoque
+    flotante de la demo, cada pestaña con su icono y su nombre, la lente (`lens`)
+    que se desliza en 240 ms (quieta con «Reducir movimiento») y la insignia de
+    la Bandeja. Sin botón de búsqueda: está en la cabecera de la Bandeja
+    (owner, 2026-12-01). Opaca, con filo y sombra: sin desenfoque
     (069, R4.3). Así la barra deja de tomar los colores dinámicos del sistema.
   - Cada pestaña es una pila nativa (título grande en iOS, cabecera propia en
     Android) con Ajustes a la derecha. En iOS 26 la cabecera es la del sistema,
@@ -699,9 +699,85 @@ que falta crear (Play Console, Firebase, claves) y los comandos están en
 ### Android como la demo: superficies y letra (spec 087, Requisito 9)
 
 En Android la cápsula de pestañas, su búsqueda y los botones de cabecera son
-de vidrio sin desenfoque (`src/ui/glass-surface.ts`: `glassFill`, filo fino y
-`boxShadow` oscuro por fuera; nunca `elevation`, que se ve a través). El
+de vidrio sin desenfoque (`src/ui/glass-surface.ts`: `glassFill` al 92 %,
+filo fino y, en la cápsula, `boxShadow` oscuro por fuera; nunca `elevation`,
+que se ve a través; los botones de cabecera van sin sombra porque la cabecera
+nativa la recorta). El
 control segmentado lleva carril (`segTrack`) y pastilla rellena (`segThumb`)
 sin borde, con la palabra elegida más gruesa. La letra de Android sigue la
-escala de la demo (cuerpo 15,5; secundaria 13,5; pequeña 12). La aurora de la
-demo es `src/ui/aurora.tsx`; todavía no se pinta en ninguna pantalla.
+escala de la demo (cuerpo 15,5; secundaria 13,5; pequeña 12).
+
+La aurora de la demo (`src/ui/aurora.tsx`, dibujada con Skia en la GPU: con SVG
+costaba un fotograma de 300 ms al aparecer cada pestaña) se pinta en las cuatro pilas de
+pestañas: la cabecera no tiene fondo propio y dibuja el suelo con la parte de
+arriba de la aurora (`headerBackground` → `AuroraGround`), y cada pantalla va
+envuelta en `AuroraScreen` (`screenLayout` → `tabScreenLayout`), que sigue la
+misma luz desde la altura de la cabecera y pone encima el fundido de 18 dp
+(`HeaderFade`) en el que el contenido se deshace al subir. Las pantallas no
+pintan fondo propio dentro de ella: usan `useScreenGround()`, que fuera de la
+aurora devuelve el fondo del tema. En iOS nada de esto cambia.
+
+### Revisión del owner del 2026-12-01 (spec 087, Requisito 10)
+
+- **Barra de pestañas (Android).** Casi opaca (`barFill`), con filo claro
+  (`barRim`) y sombra amplia, para que se distinga del fondo y de un botón que
+  pase por debajo. Cada pestaña lleva su icono y su nombre debajo; la actual va
+  sobre la lente, más clara que la barra (blanca en claro, un velo claro en
+  oscuro), con el icono y el nombre en verde. La Bandeja conserva su icono de bandeja.
+  La lente ocupa toda la celda salvo 2 dp por lado; al pulsar aparece la
+  misma pastilla en la misma caja (no la onda del sistema) y al cambiar de
+  pestaña la lente se estira hacia la nueva: borde delantero en 180 ms y
+  trasero en 240 ms, sin rebote.
+- **Botones de icono.** La onda de pulsación queda dentro de su forma
+  (`foreground`, sin `borderless`). Ajustes se abre con un engranaje.
+- **Inicio.** En Android, quien espera a una persona va fijo y compacto encima
+  de la barra (`homeWaiting` + `WaitingCard pinned`), así «Atender» se ve sin
+  desplazar; el contenido deja sitio para él. Se cierra con su «X» sin atender
+  (`onDismiss`); sigue cerrada para esa espera (`pinnedKey`) y vuelve cuando
+  espera alguien más.
+- **Bandeja.** Los grupos dibujan su borde en todo el contorno. En Android no
+  hay barra de búsqueda nativa: un botón de búsqueda en la cabecera, junto a
+  Ajustes, abre un campo encima de la lista (`InboxSearchField`); cerrarlo borra
+  lo escrito. La barra de pestañas no lleva búsqueda.
+  Los filtros son un solo botón «Filtros» con lo elegido resumido a su lado;
+  abre una hoja con Estado, Canal (con logos) y Agente, que se aplican al
+  momento, y «Quitar filtros». Una ficha elegida en el resto de la app es
+  menta (`chipOn`/`onChipOn`) con su ✓, como en la demo.
+- **Ajustes.** La persona en su tarjeta; Negocio y Rol en filas compactas. Los
+  interruptores son los de la demo en Android (`ui/toggle.tsx`; en iOS, el del
+  sistema). Apariencia (Sistema, Claro, Oscuro) e Idioma (Español, English) se
+  guardan en el teléfono (`lib/preferences.ts`): la apariencia la lee
+  `useTheme()` (sin tocar el modo noche de Android, que repintaba a destiempo)
+  y el idioma `useLocale()`. Al cambiarla, el selector se mueve al instante, el
+  tema cambia 120 ms después en un solo fotograma y un velo del fondo anterior
+  se disuelve en 240 ms (`ui/theme-fade.tsx`). «Cerrar chats
+  inactivos» es una fila que abre las cinco opciones con una frase que dice
+  para qué sirve.
+- **Reservas.** El botón de más acciones es un icono de filtros
+  (`icons.filter`) que despliega sus opciones justo debajo
+  (`DropdownButton`, `ui/dropdown.tsx`), cada una con su icono: Lista de
+  espera y Ajustes de reservas (y, con aforo, Llegada sin reserva y Bloquear).
+  En iOS es el menú del sistema con el mismo icono.
+
+### Calidad «premium» (spec 087, Requisito 11)
+
+- Una pantalla que falla muestra «Algo falló en esta pantalla» y «Reintentar»
+  (`ui/crash-screen.tsx`, exportado como `ErrorBoundary` en `app/_layout.tsx`,
+  `app/(app)/_layout.tsx` y la conversación) en lugar de cerrar la app.
+- Sin conexión y sin datos aún, Inicio, Bandeja, Consumo, la conversación y la
+  entrada dicen «Sin conexión» (`OfflineEmpty`); las consultas se pausan sin
+  red y el esqueleto esperaría para siempre.
+- Vibración sutil al cambiar de pestaña, al elegir en un desplegable y al tirar
+  para recargar; las pestañas, la búsqueda, los segmentados y los interruptores
+  marcan la pulsación dentro de su forma.
+- La línea en directo (`api/sse.ts`) espera a `onlineManager` sin conexión en
+  vez de reintentar cada 10 s.
+- Entrar: el líquido solo se congela por debajo de 25 fps (`APP_SLOW_FRAME_MS`
+  40; antes 20 lo congelaba cuando el teléfono bajaba a 30 Hz sin tocar nada) y
+  la pantalla solo se desplaza si su contenido no cabe (`useScrollWhenNeeded`,
+  también en las demás pantallas de entrada).
+- Android pide la frecuencia de refresco más alta de la pantalla
+  (`plugins/with-high-refresh-rate.js`, 120 Hz en el Honor).
+- La onda de pulsación de Android se dibuja delante del contenido, recortada a
+  la forma y con un velo translúcido (`colors.ripple`): detrás del contenido
+  Android la pintaba como un rectángulo que tapaba las esquinas redondeadas.

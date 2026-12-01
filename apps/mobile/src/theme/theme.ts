@@ -1,5 +1,7 @@
 import { Platform, useColorScheme } from "react-native";
 
+import { usePreferences } from "@/lib/preferences";
+
 import { tokens, type Palette } from "./tokens.gen";
 
 /**
@@ -25,8 +27,11 @@ export function themeFor(scheme: Scheme): Theme {
   return { scheme, colors: tokens[scheme], brand: tokens.brand[scheme], radius: tokens.radius, space };
 }
 
+/** The phone's light or dark, unless Ajustes chose one for the app (spec 087, R10.3). */
 export function useTheme(): Theme {
-  return themeFor(useColorScheme() === "dark" ? "dark" : "light");
+  const phone = useColorScheme() === "dark" ? "dark" : "light";
+  const { appearance } = usePreferences();
+  return themeFor(appearance === "system" ? phone : appearance);
 }
 
 /** Minimum touch target (R14.5): 44 pt on iOS, 48 dp on Android. One number keeps both. */

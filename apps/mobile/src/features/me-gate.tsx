@@ -9,7 +9,8 @@ import { useT } from "@/i18n/t";
 import { useTheme } from "@/theme/theme";
 import { Button } from "@/ui/button";
 import { icons } from "@/ui/icon";
-import { EmptyState, ErrorState, Skeleton } from "@/ui/states";
+import { useOnline } from "@/ui/online";
+import { EmptyState, ErrorState, OfflineEmpty, Skeleton } from "@/ui/states";
 
 /**
  * What the signed-in app shows before it knows the client's modules (`/me`):
@@ -18,6 +19,7 @@ import { EmptyState, ErrorState, Skeleton } from "@/ui/states";
  */
 export function MeGateState({ query }: { query: UseQueryResult<Me> }) {
   const t = useT();
+  const online = useOnline();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { signOut } = useSession();
@@ -34,6 +36,8 @@ export function MeGateState({ query }: { query: UseQueryResult<Me> }) {
         </>
       ) : query.isError ? (
         <ErrorState onRetry={() => void query.refetch()} />
+      ) : !online ? (
+        <OfflineEmpty title={t("demo.offline.title")} body={t("demo.offline.body")} />
       ) : (
         <View style={styles.pad}>
           <Skeleton rows={3} />

@@ -164,7 +164,8 @@ describe("buttons, in the platform's shape and touch (spec 042, T071, T078, R4.8
 
     const os = jest.replaceProperty(Platform, "OS", "android");
     await render(<Button label="Guardar" onPress={() => undefined} />);
-    expect(screen.getByRole("button", { name: "Guardar" }).props.nativeBackgroundAndroid).toEqual(expect.objectContaining({ type: "RippleAndroid" }));
+    // Spec 087 (owner, 2026-12-01): in front of the content, clipped to the capsule — behind it Android drew a rectangle.
+    expect(screen.getByRole("button", { name: "Guardar" }).props.nativeForegroundAndroid).toEqual(expect.objectContaining({ type: "RippleAndroid" }));
     os.restore();
   });
 

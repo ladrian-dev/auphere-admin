@@ -1,5 +1,5 @@
 import { router, Stack } from "expo-router";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 
 import { useT } from "@/i18n/t";
@@ -7,6 +7,7 @@ import { glassAvailable } from "@/theme/glass";
 import { DISPLAY_FONT } from "@/theme/fonts";
 import { useTheme } from "@/theme/theme";
 import { headerSize, type } from "@/theme/type";
+import { AuroraGround, AuroraScreen } from "@/ui/aurora";
 import { IconButton } from "@/ui/button";
 import { HeaderGroup } from "@/ui/header-group";
 import { icons } from "@/ui/icon";
@@ -65,14 +66,26 @@ export function useTabStackOptions(): Options {
   const t = useT();
   const header = useHeaderOptions();
   if (Platform.OS === "ios") return { ...header, headerLargeTitleEnabled: true };
+  // Spec 087, R9.3/R9.5: as in the demo, the bar has no ground of its own — the screen's ground and its aurora run under it.
+  const { headerStyle: _opaque, ...rest } = header;
   return {
-    ...header,
+    ...rest,
+    headerBackground: () => <AuroraGround />,
     headerRight: () => (
       <HeaderGroup>
         <SettingsButton label={t("app.settings.open")} />
       </HeaderGroup>
     ),
   };
+}
+
+/**
+ * What wraps each screen of a tab's stack (`screenLayout`): on Android, the
+ * aurora behind it and the fade under the header (spec 087, R9.3, R9.5);
+ * nothing on iOS, where the system draws the bar.
+ */
+export function tabScreenLayout({ children }: { children: ReactElement }): ReactElement {
+  return Platform.OS === "android" ? <AuroraScreen>{children}</AuroraScreen> : children;
 }
 
 /** Rendered by each tab's screen: on iOS the system's own bar button for Ajustes; nothing on Android. */
@@ -93,6 +106,7 @@ export function SettingsToolbar() {
   );
 }
 
-function SettingsButton({ label }: { label: string }) {
+/** The way to Ajustes in an Android header (a gear, spec 087 R10.2); exported for the screens that add their own buttons beside it. */
+export function SettingsButton({ label }: { label: string }) {
   return <IconButton icon={icons.settings} label={label} onPress={() => router.push("/ajustes")} />;
 }

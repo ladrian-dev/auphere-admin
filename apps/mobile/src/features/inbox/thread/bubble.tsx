@@ -172,7 +172,7 @@ function CorrectLink({ label, spoken, onPress }: { label: string; spoken: string
       onPress={onPress}
       // 32 tall: to 44 pt on iOS and 48 dp on Android (R3.3, review H21).
       hitSlop={{ ...slopFor(32), left: 4, right: 4 }}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [styles.correct, { borderRadius: radius.full, backgroundColor: pressed ? colors.muted : "transparent" }]}
       testID="correct-answer"
     >
@@ -210,7 +210,7 @@ function MediaChip({
       accessibilityRole="button"
       accessibilityLabel={t("inbox.media.open", { name: label })}
       onPress={() => onOpen(id, kind === "document" ? "application/pdf" : null)}
-      android_ripple={{ color: colors.scrim }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={{ borderRadius: radius.md, overflow: "hidden" }}
     >
       {({ pressed }) => (

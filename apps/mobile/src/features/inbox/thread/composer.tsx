@@ -112,7 +112,7 @@ export function Composer({
                 setDraft(r.body);
                 input.current?.focus();
               }}
-              android_ripple={{ color: colors.muted }}
+              android_ripple={{ color: colors.ripple, foreground: true }}
               hitSlop={CHIP_SLOP}
               style={({ pressed }) => [styles.chip, { borderRadius: radius.full, borderColor: colors.controlBorder, backgroundColor: pressed ? colors.muted : colors.card }]}
             >

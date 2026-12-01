@@ -83,7 +83,7 @@ export const ConversationRow = memo(function ConversationRow({
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}
       onPress={() => onPress(c.id)}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.muted : colors.card }]}
       testID={`conversation-${c.id}`}
     >

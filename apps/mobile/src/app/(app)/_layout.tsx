@@ -33,6 +33,9 @@ import { CapsuleTabs, TabBarSpace } from "@/ui/capsule-tabs";
  * - The Bandeja's badge is what waits for a person, so the bar never
  *   minimizes while scrolling (spec 042, H22).
  */
+/** Spec 087 (fiabilidad): a screen whose code throws shows «Reintentar» instead of closing the app. */
+export { CrashScreen as ErrorBoundary } from "@/ui/crash-screen";
+
 export default function AppLayout() {
   const me = useMe();
   const t = useT();
@@ -79,6 +82,8 @@ export default function AppLayout() {
       <TabBarSpace.Provider value={visible.length === 1 ? 0 : tabSpace}>
         <Tabs
           key={visible.join(",")}
+          // Spec 087 (fluidez): a visited tab stays attached — re-attaching its views on every change cost a long frame.
+          detachInactiveScreens={false}
           screenOptions={{
             headerShown: false,
             sceneStyle: { backgroundColor: colors.background },
@@ -212,16 +217,6 @@ function AndroidTabBar({
         count: waiting,
         label: t("v13.tabs.waiting", { n: waiting }),
       }}
-      onSearch={
-        visible.includes("inbox")
-          ? () =>
-              router.navigate({
-                pathname: "/bandeja",
-                params: { buscar: String(Date.now()) },
-              })
-          : undefined
-      }
-      searchLabel={t("inbox.search")}
       onHeight={(h) => onHeight(Math.round(h))}
     />
   );

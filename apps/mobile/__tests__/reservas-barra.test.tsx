@@ -56,6 +56,21 @@ describe("Reservas on Android (spec 087, R2)", () => {
     expect(screen.getByTestId("header-group")).toBeTruthy();
   });
 
+  it("owner, 2026-12-01: the menu is a filter icon that drops its options down under it, each with its icon", async () => {
+    const { router } = require("expo-router") as { router: { push: jest.Mock } };
+    await render(<ReservasBar capacity={false} online onNew={jest.fn()} t={t} />);
+    const button = screen.getByLabelText(t("reservas.menu"));
+    expect(button.props.accessibilityState).toMatchObject({ expanded: false });
+    expect(screen.queryByTestId("dropdown")).toBeNull();
+    await fireEvent.press(button);
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((i) => i.props.accessibilityLabel)).toEqual([t("reservas.menu.waitlist"), t("reservas.menu.settings")]);
+    expect(screen.getAllByTestId("dropdown-icon")).toHaveLength(2);
+    await fireEvent.press(items[0]!);
+    expect(router.push).toHaveBeenCalledWith("/reservas/espera");
+    expect(screen.queryByTestId("dropdown")).toBeNull();
+  });
+
   it("offline there is no «Nueva reserva» (R2.4)", async () => {
     await render(<ReservasBar capacity={false} online={false} onNew={jest.fn()} t={t} />);
     expect(screen.queryByLabelText("Nueva reserva")).toBeNull();

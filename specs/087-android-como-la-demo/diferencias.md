@@ -9,11 +9,12 @@ Recorrido del 2026-11-30 en el Honor (oscuro), con la demo abierta en el navegad
 | G1 ✅ | Barra de pestañas nativa con los colores del fondo de pantalla | Cápsula flotante con lente y búsqueda aparte |
 | G2 ✅ | Halo claro alrededor de cápsulas y botones en oscuro (sombra con el color del texto) | Sombra oscura, sin brillo |
 | G3 ✅ | La cápsula va sobre una franja opaca | Flota sobre el contenido, que pasa por detrás |
-| G4 ✅* | La cápsula y los botones de cabecera son opacos | Semitransparentes: se adivina el contenido detrás (en Android, sin desenfoque) |
-| G5 | Fondo plano | Una aurora verde muy suave arriba |
-| G6 ✅* | Letra más grande en todo (cuerpo 17, filas y burbujas altas) | Más compacta: cuerpo 15, filas y tarjetas más bajas |
-| G7 ✅* | La opción elegida de un control segmentado solo lleva borde | Relleno claro, sin borde |
-| G8 | La cabecera es opaca y el contenido se corta debajo | La cabecera es transparente y el contenido se difumina al pasar por debajo |
+| G4 ✅ | La cápsula y los botones de cabecera son opacos | Semitransparentes: se adivina el contenido detrás (en Android, sin desenfoque) |
+| G5 ✅ | Fondo plano | Una aurora verde muy suave arriba |
+| G6 ✅ | Letra más grande en todo (cuerpo 17, filas y burbujas altas) | Más compacta: cuerpo 15, filas y tarjetas más bajas |
+| G7 ✅ | La opción elegida de un control segmentado solo lleva borde | Relleno claro, sin borde |
+| G8 ✅ | La cabecera es opaca y el contenido se corta debajo | La cabecera es transparente y el contenido se difumina al pasar por debajo |
+| G9 ✅ | Bandeja: la lupa de la búsqueda nativa va suelta junto al botón de perfil (visto el 2026-12-01) | Los botones de cabecera en una cápsula; la búsqueda, en el botón redondo junto a la cápsula de pestañas |
 
 ## Inicio
 
@@ -28,7 +29,7 @@ Recorrido del 2026-11-30 en el Honor (oscuro), con la demo abierta en el navegad
 
 | # | App | Demo |
 |---|---|---|
-| B1 | Primer filtro «Abiertas» blanco con ✓ | Primero «Todos los canales» con su menú, luego «Todas 14» con ✓ menta |
+| B1 ✅ | Primer filtro «Abiertas» blanco con ✓ | Primero «Todos los canales» con su menú, luego «Todas 14» con ✓ menta |
 | B2 | Grupo aparte «Esperan a una persona» | Quien espera va en su día, con la etiqueta «Espera» |
 | B3 | No leídos con un punto | Número de no leídos en un círculo menta |
 | B4 | Iniciales | Fotos |
@@ -78,7 +79,7 @@ Recorrido del 2026-11-30 en el Honor (oscuro), con la demo abierta en el navegad
 |---|---|---|
 | A1 | Iniciales y «Papel: Persona del negocio» | Foto y «Rol: Dueña» |
 | A2 | Canales sin número ni usuario | Con su número o usuario |
-| A3 | Sin selector de apariencia | Sistema, Claro y Oscuro con icono |
+| A3 ✅ | Sin selector de apariencia | Sistema, Claro y Oscuro con icono |
 | A4 | Un solo «Activar avisos» | Un interruptor por tipo de aviso (con los avisos activos) |
 
 ## Datos de ejemplo

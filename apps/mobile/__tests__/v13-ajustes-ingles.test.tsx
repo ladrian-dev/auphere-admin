@@ -6,6 +6,13 @@ import { Alert } from "react-native";
  * in English (`/en/privacy`, checked 2026-11-21) and the design's words.
  */
 const mockOpen = jest.fn();
+type MockSheet = { title?: string; message?: string; actions: { label: string; onPress: () => void; checked?: boolean }[] };
+let mockSheet: MockSheet | null = null;
+jest.mock("@/ui/actions", () => ({
+  useActions: () => (title: string | undefined, actions: MockSheet["actions"], message?: string) => {
+    mockSheet = { title, message, actions };
+  },
+}));
 jest.mock("expo-localization", () => ({ getLocales: () => [{ languageCode: "en" }], useLocales: () => [{ languageCode: "en" }] }));
 jest.mock("@/push/provider", () => ({ usePush: () => ({ permission: "granted", enable: jest.fn() }) }));
 jest.mock("@/auth/session", () => ({ useSession: () => ({ signOut: jest.fn() }) }));
@@ -37,7 +44,10 @@ it("the English policy, the channel's state and the close choices in English", a
   expect(mockOpen).toHaveBeenCalledWith("https://www.auphere.com/en/privacy");
   expect(screen.getByLabelText("Instagram: Connected")).toBeTruthy();
   expect(screen.getByText("Recepción answers on all of them")).toBeTruthy();
-  expect(screen.getByRole("radio", { name: "Never" }).props.accessibilityState).toMatchObject({ checked: true });
+  // Spec 087, R10.4: the close is one row with what is chosen; its sheet says what it is for.
+  await fireEvent.press(screen.getByRole("button", { name: "Close inactive chats: Never" }));
+  expect(mockSheet!.message).toMatch(/^So the Inbox doesn't fill up with old chats/);
+  expect(mockSheet!.actions.find((a) => a.checked)?.label).toBe("Never");
 });
 
 it("signing out in the design's words", async () => {

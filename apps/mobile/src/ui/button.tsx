@@ -93,7 +93,8 @@ export function Button({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
-      android_ripple={Platform.OS === "android" ? { color: colors[tone.pressed] } : undefined}
+      // Drawn in front and clipped to the capsule: behind the content Android drew it as a full rectangle (owner, 2026-12-01).
+      android_ripple={Platform.OS === "android" ? { color: colors.ripple, foreground: true } : undefined}
       onPressIn={(e) => {
         press.onPressIn();
         onPressIn?.(e);
@@ -151,7 +152,8 @@ export function IconButton({
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
       hitSlop={4}
-      android_ripple={Platform.OS === "android" ? { color: colors.muted, borderless: true } : undefined}
+      // Spec 087, R10.1: the ripple stays inside the round shape — a borderless one spilled out of its glass capsule.
+      android_ripple={Platform.OS === "android" ? { color: colors.ripple, foreground: true } : undefined}
       onPressIn={(e) => {
         press.onPressIn();
         onPressIn?.(e);

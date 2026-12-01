@@ -60,6 +60,11 @@ describe("the header on iOS 26 (spec 042, T060, T061, R1.1, R1.4, R3.1, R4.6)", 
     expect(screen.getByTestId("header-group")).toBeTruthy();
     await render(<SettingsToolbar />);
     expect(screen.queryByTestId("toolbar-right")).toBeNull();
+    // Spec 087, R9.3/R9.5: the bar has no ground of its own; the screen's ground and its aurora run under it.
+    expect(opts.headerStyle).toBeUndefined();
+    await render(<>{(opts.headerBackground as () => React.ReactNode)()}</>);
+    expect(screen.getByTestId("aurora-ground")).toBeTruthy();
+    expect(screen.getByTestId("aurora")).toBeTruthy();
     os.restore();
   });
 });

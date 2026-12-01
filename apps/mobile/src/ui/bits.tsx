@@ -109,7 +109,8 @@ export function Segmented<T extends string | number>({
   onChange,
   label,
 }: {
-  options: { value: T; label: string }[];
+  /** An option may carry an icon before its word (the demo's Apariencia: Sistema, Claro, Oscuro). */
+  options: { value: T; label: string; icon?: IconName }[];
   value: T;
   onChange: (v: T) => void;
   label: string;
@@ -124,13 +125,16 @@ export function Segmented<T extends string | number>({
             key={String(o.value)}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
+            accessibilityLabel={o.label}
             onPress={() => onChange(o.value)}
             hitSlop={SEGMENT_SLOP}
+            android_ripple={{ color: colors.ripple, foreground: true }}
             style={[
               styles.segment,
               on ? { backgroundColor: colors.segThumb, boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 8, spreadDistance: -2, color: colors.glassShadow }] } : null,
             ]}
           >
+            {o.icon ? <Icon name={o.icon} size={16} tone={on ? "foreground" : "mutedForeground"} /> : null}
             {/* One line: with large text a word shrinks to fit its segment rather than break in two (spec 044). */}
             <Text
               variant="subhead"
@@ -181,7 +185,7 @@ export function RowButton({
       accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
       accessibilityHint={accessibilityHint}
       onPress={onPress}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [styles.rowButton, pressed ? { backgroundColor: colors.muted } : null]}
       testID={testID}
     >
@@ -225,7 +229,7 @@ const styles = StyleSheet.create({
   fill: { height: "100%", borderRadius: 3 },
   segments: { flexDirection: "row", padding: 3, borderRadius: 999 },
   // The chosen one is told by a 3:1 edge too, not by a white card on grey alone (WCAG 1.4.11).
-  segment: { flex: 1, minHeight: 36, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
+  segment: { flex: 1, minHeight: 36, borderRadius: 999, overflow: "hidden", flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
   segmentOn: { fontWeight: "600" },
   segmentOff: { fontWeight: "500" },
   rowButton: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: TOUCH, paddingHorizontal: 16, paddingVertical: 12 },

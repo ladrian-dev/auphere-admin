@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
 import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import { useTheme } from "@/theme/theme";
+import { useScreenGround } from "@/ui/aurora";
 
 /**
  * A scrolling screen under the native header: `automatic` insets let the iOS
@@ -20,11 +21,12 @@ export function ScrollScreen({
   testID?: string;
 }) {
   const { colors } = useTheme();
+  const ground = useScreenGround(); // spec 087, R9.3: no ground of its own over the aurora
   const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   return (
     <ScrollView
       testID={testID}
-      style={{ backgroundColor: colors.background }}
+      style={{ backgroundColor: ground }}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 32)]}
       refreshControl={
@@ -40,8 +42,8 @@ export function ScrollScreen({
 
 /** A plain full-screen container with the theme's background. */
 export function Plain({ children }: { children: ReactNode }) {
-  const { colors } = useTheme();
-  return <View style={[styles.plain, { backgroundColor: colors.background }]}>{children}</View>;
+  const ground = useScreenGround(); // spec 087, R9.3: no ground of its own over the aurora
+  return <View style={[styles.plain, { backgroundColor: ground }]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({

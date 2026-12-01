@@ -141,11 +141,41 @@ La persona tiene el modo oscuro programado. La app arranca en oscuro y, con ella
 
 ### Requisito 9 — Lo que comparten todas las pantallas de Android
 
-1. La cápsula de pestañas, su botón de búsqueda y los botones de cabecera DEBEN ser semitransparentes (`glassFill`, entre 75 % y 100 % de opacidad), con filo fino y sombra oscura solo por fuera (`boxShadow`), sin desenfoque y sin halo claro.
+1. La cápsula de pestañas, su botón de búsqueda y los botones de cabecera DEBEN ser semitransparentes (`glassFill`, entre 75 % y 100 % de opacidad; 92 % tras verlo en el Honor, porque sin desenfoque un botón verde se leía a través de los nombres de las pestañas), con filo fino y sin desenfoque ni halo claro. La cápsula y su búsqueda llevan sombra oscura solo por fuera (`boxShadow`); los botones de cabecera no, porque la cabecera nativa la recorta en un cuadrado gris.
 2. El control segmentado DEBE tener carril redondeado y una pastilla rellena bajo la opción elegida, sin borde; la palabra elegida va en tinta y más gruesa. Enmienda la spec 069, R3.5 (borde 3:1 en el segmento elegido), por decisión del owner («tal cual el diseño de la Demo»).
-3. Las pantallas DEBEN llevar la aurora verde suave de la demo arriba (`Aurora`), detrás de todo y sin captar toques.
+3. Las pantallas de las pestañas DEBEN llevar la aurora verde suave de la demo arriba (`Aurora`), detrás de todo y sin captar toques, como una sola luz entre la cabecera y el cuerpo. Dentro de ella las pantallas no pintan fondo propio; fuera, lo conservan. La conversación y Ajustes quedan para otro lote.
 4. La letra de Android DEBE seguir la escala de la demo: cuerpo 15,5, cabecera de fila 16, líneas secundarias 13,5, pequeña 12, título grande 28. Enmienda la spec 042, R7.3, en Android.
-5. La cabecera DEBE ser transparente sobre la aurora y el contenido DEBE difuminarse al pasar por debajo.
+5. La cabecera DEBE ser transparente sobre la aurora y el contenido DEBE difuminarse en los 18 dp de debajo de la cabecera al pasar por ella, sin captar toques.
+
+### Requisito 10 — Revisión del owner del 2026-12-01
+
+Decidido por el owner tras ver el Honor: más contraste en la barra, «Atender» fijo sobre la barra y el cierre automático en una sola fila. Probó el nombre solo en la pestaña activa (como sus referencias) y lo descartó: el nombre sigue bajo el icono en todas.
+
+1. Al pulsar un botón de icono, la marca de pulsación DEBE quedarse dentro de su forma (nada de onda sin límites).
+2. El botón que lleva a Ajustes DEBE ser un engranaje, no una persona.
+3. Ajustes DEBE seguir a la demo: la tarjeta de la persona aparte y Negocio y Rol en filas compactas con icono; los interruptores como los de la demo (carril de 48 × 28 en verde cuando están encendidos y botón blanco); Apariencia con Sistema, Claro y Oscuro (con icono) y una frase que explica Sistema; Idioma en una fila que abre la elección entre Español e English. La apariencia y el idioma elegidos se guardan en el teléfono.
+4. El cierre automático de la Bandeja DEBE ser una sola fila («Cerrar chats inactivos» y la elección actual) que abre un selector con una frase que dice para qué sirve.
+5. En Inicio, mientras alguien espera a una persona, su tarjeta con «Atender» DEBE estar fija encima de la barra de pestañas, compacta, y verse sin desplazar; el contenido deja sitio para ella. La tarjeta DEBE poder cerrarse con una «X» sin atender (owner, 2026-12-01); sigue cerrada para esa misma espera y vuelve cuando espera alguien más. El aviso de la Bandeja no cambia.
+6. En la Bandeja, los grupos DEBEN tener el borde igual de visible en todo su contorno; la lupa de la cabecera NO DEBE estar (la búsqueda es el botón redondo de la barra, que abre un campo de búsqueda en lugar del título, como en la demo); el primer filtro DEBE ser «Todos los canales», con su icono y su flecha, como en la demo.
+7. La barra de pestañas DEBE contrastar con el fondo y con lo que pasa por debajo (casi opaca, borde claro y sombra amplia). Cada pestaña lleva su icono y su nombre debajo; la actual va sobre un fondo más claro que la barra (blanco en claro, velo claro en oscuro; antes menta, cambiado por el owner el 2026-12-01). La Bandeja conserva su icono de bandeja (el owner probó el de mensajes y lo descartó, 2026-12-01).
+8. En Reservas, el botón de más acciones DEBE ser un icono de filtros que despliega sus opciones justo debajo (Lista de espera y Ajustes de reservas; con aforo, también Llegada sin reserva y Bloquear), cada una con su icono; tocar fuera o una opción lo cierra (owner, 2026-12-01). En iOS, el menú del sistema con el mismo icono.
+
+### Requisito 11 — Revisión de calidad «premium» del 2026-12-01
+
+Lista del owner (UX, UI, rendimiento y estabilidad), auditada en el código y medida en el Honor.
+
+1. Una pantalla cuyo código falle DEBE mostrar una frase tranquila y «Reintentar», nunca cerrar la app (`ErrorBoundary` en la raíz, en las pestañas y en la conversación).
+2. Sin conexión y sin nada leído aún, cada pantalla principal y la entrada DEBEN decirlo («Sin conexión. Lo verás en cuanto vuelva la red.») en lugar de un esqueleto que espera para siempre.
+3. Cambiar de pestaña, elegir en un menú desplegable y tirar para recargar DEBEN responder con una vibración sutil; los controles segmentados, las pestañas, el botón de búsqueda y los interruptores DEBEN marcar la pulsación dentro de su forma.
+4. Sin conexión, la línea en directo de la Bandeja NO DEBE reintentar cada 10 s: espera a que vuelva la red.
+5. Ninguna promesa de una acción de la persona (abrir un enlace, adjuntar, abrir un archivo, leer la credencial de las fotos) DEBE quedar sin capturar.
+6. En Entrar, el líquido NO DEBE congelarse porque el teléfono baje su frecuencia de refresco mientras nada se toca: un fotograma es lento a partir de 40 ms (por debajo de 25 fps), no de 20 ms. Enmienda la spec 069, R22.4 (owner, 2026-12-01: «la animación se paraliza tras dos segundos»).
+7. Entrar NO DEBE desplazarse cuando su contenido cabe en la pantalla; solo con la letra más grande o un teléfono bajo, para que nada quede fuera de alcance (owner, 2026-12-01).
+8. Los filtros de la Bandeja DEBEN ser un solo botón «Filtros» bajo el título, con lo elegido resumido a su lado («Abiertas · WhatsApp»), que abre una hoja con Estado (con los números que da la API), Canal (con su logo) y Agente; cada elección se aplica al momento y «Quitar filtros» vuelve a las abiertas de todos los canales y agentes. Sustituye la fila de fichas con desplazamiento lateral (owner, 2026-12-01).
+9. Al pulsar un botón o una ficha, la marca de pulsación DEBE quedarse dentro de su forma redondeada y dejar leer el texto: se dibuja delante, recortada a la forma y en un velo translúcido (`ripple`), nunca como un recuadro (owner, 2026-12-01: Entrar y Google mostraban un rectángulo).
+10. La barra de pestañas de Android NO DEBE llevar botón de búsqueda: solo Inicio, Bandeja, Reservas y Consumo, a todo el ancho, con aire entre la lente y las pestañas vecinas; la lente es lo más grande posible sin tocar las pestañas vecinas (2 dp de separación) y la pulsación es propia de la app: la misma pastilla, en la misma caja, que aparece bajo el dedo y encoge un poco el icono, nunca la onda del sistema. Al cambiar de pestaña, la lente se estira hacia la nueva (su borde delantero va primero, 180 ms, y el trasero la sigue, 240 ms), sin rebote; con «Reducir movimiento», sin desplazamiento. La búsqueda DEBE estar en la cabecera de la Bandeja, junto a Ajustes, y abrir el campo de búsqueda sobre la lista (owner, 2026-12-01). Enmienda el R5.3.
+11. Al cambiar entre claro y oscuro NO DEBE haber estados a medias ni parpadeo: el selector se mueve al instante; 120 ms después toda la app (cabecera incluida) cambia en un mismo fotograma, sin tocar el modo noche de Android; y un velo del fondo anterior se disuelve en 240 ms (owner, 2026-12-01).
+12. Cambiar de pestaña NO DEBE dejar fotogramas largos por la aurora: se dibuja con Skia en la GPU, no con SVG en la CPU (450 ms → ~70 ms medido en producción), y las pestañas visitadas no se desmontan.
 
 ## Fuera de alcance
 

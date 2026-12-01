@@ -54,7 +54,7 @@ export function Fab({
       onPress={onPress}
       testID={testID}
       hitSlop={4}
-      android_ripple={{ color: colors.primaryDeep, foreground: true }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [
         styles.center,
         styles.shadow,

@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 
-import type { Counts, Home } from "@/api/endpoints";
+import type { Conversation, Counts, Home } from "@/api/endpoints";
 import type { Locale, T } from "@/i18n/t";
 import { formatNumber } from "@/lib/format";
 import { Card } from "@/ui/card";
@@ -41,6 +41,7 @@ export function HomeView({
   counts = null,
   onOpenConversation,
   focused = true,
+  pinWaiting = false,
 }: {
   me: HomeMe;
   home: Home | null;
@@ -62,6 +63,8 @@ export function HomeView({
   onOpenConversation?: (id: string) => void;
   /** Whether Inicio is the screen in front: the calm card compares what it saw then (R8.5). */
   focused?: boolean;
+  /** Spec 087, R10.5: on Android Inicio pins whoever waits above the tab bar (`homeWaiting`), so it is not drawn here. */
+  pinWaiting?: boolean;
 }) {
   const n = (v: number) => formatNumber(v, locale);
   const modules = me.nav;
@@ -122,13 +125,34 @@ export function HomeView({
       </View>
       <View style={styles.foot}>
         {someoneWaits && hasInbox ? (
-          <WaitingCard c={first} count={waitCount ?? 0} firstId={home.waiting?.first_conversation_id ?? null} now={now} t={t} n={n} onAttend={onAttend} />
+          pinWaiting ? null : <WaitingCard c={first} count={waitCount ?? 0} firstId={home.waiting?.first_conversation_id ?? null} now={now} t={t} n={n} onAttend={onAttend} />
         ) : calm ? (
           <CalmCard body={balanceLastsMonth(home.balance, now) ? t("v13.home.calm.body") : t("v13.home.calm.body.noBalance")} t={t} />
         ) : null}
       </View>
     </View>
   );
+}
+
+/**
+ * Whoever waits for a person, for the card Inicio pins above the tab bar on
+ * Android (spec 087, R10.5): the same first one and count as the card at the
+ * bottom of `HomeView`, or `null` when nobody waits or there is no Bandeja.
+ */
+export function homeWaiting(
+  me: HomeMe,
+  home: Home | null,
+  waiting: InboxPeek | null,
+): { c: Conversation | null; count: number; firstId: string | null } | null {
+  const count = home && me.nav.includes("inbox") && home.waiting ? home.waiting.count : 0;
+  if (!home || count === 0) return null;
+  const c = waiting?.state === "ready" ? firstWaiting(waiting.items, home.waiting?.first_conversation_id) : null;
+  return { c, count, firstId: home.waiting?.first_conversation_id ?? null };
+}
+
+/** Which wait a closed pinned card was about: the same first person and count stay closed; anyone new opens it again. */
+export function pinnedKey(w: { count: number; firstId: string | null; c: Conversation | null }): string {
+  return `${w.c?.id ?? w.firstId ?? ""}:${w.count}`;
 }
 
 const styles = StyleSheet.create({

@@ -11,6 +11,7 @@ import { clock } from "@/lib/format";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { haptics } from "@/motion/haptics";
 import { useTheme } from "@/theme/theme";
+import { useScreenGround } from "@/ui/aurora";
 import { useOnline } from "@/ui/online";
 import { useToast } from "@/ui/toast";
 
@@ -26,6 +27,7 @@ export default function SettingsScreen() {
   const online = useOnline();
   const toast = useToast();
   const { colors } = useTheme();
+  const ground = useScreenGround(); // spec 087, R9.3: no ground of its own over the aurora
   const config = useReservasConfig();
   const patch = usePatchReservasConfig();
   const unblock = useUnblock();
@@ -36,7 +38,7 @@ export default function SettingsScreen() {
     <>
       <Stack.Screen options={{ title: t("reservas.settings.title"), headerLargeTitleEnabled: false }} />
       <ScrollView
-        style={{ backgroundColor: colors.background }}
+        style={{ backgroundColor: ground }}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 48)]}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.primaryText} />}

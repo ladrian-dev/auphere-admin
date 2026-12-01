@@ -4,6 +4,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 
 import { createPkce } from "@/auth/pkce";
 import { googleUrl, readCallback, outcomeOfError } from "@/auth/sign-in";
+// The screen is required cold in its first test: under a busy machine that took over 5 s.
+jest.setTimeout(20_000);
 
 /**
  * Spec 031 (T118, R1 enmendado el 2026-10-20): the app's own way in — email

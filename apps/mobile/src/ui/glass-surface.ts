@@ -8,16 +8,16 @@ import type { Palette } from "@/theme/tokens.gen";
  * Translucent (`glassFill`), so the rows show through — no blur on Android
  * (069 R4.3) — with a hairline edge and a soft dark shadow drawn only outside
  * the shape (`boxShadow`: an `elevation` shadow would show through the glass,
- * and a light one draws a halo in dark).
+ * and a light one draws a halo in dark). The header's buttons go without
+ * that shadow: the native header clips it to a grey square.
  */
 export function glassSurface(colors: Palette, lift: "bar" | "button" = "bar"): ViewStyle {
   return {
     backgroundColor: colors.glassFill,
     borderColor: colors.borderSoft,
     borderWidth: StyleSheet.hairlineWidth,
-    boxShadow:
-      lift === "bar"
-        ? [{ offsetX: 0, offsetY: 10, blurRadius: 26, spreadDistance: -10, color: colors.glassShadow }]
-        : [{ offsetX: 0, offsetY: 6, blurRadius: 18, spreadDistance: -8, color: colors.glassShadow }],
+    ...(lift === "bar"
+      ? { boxShadow: [{ offsetX: 0, offsetY: 10, blurRadius: 26, spreadDistance: -10, color: colors.glassShadow }] }
+      : null),
   };
 }

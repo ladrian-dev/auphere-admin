@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { endpoints, type NoticeKind, type Notices } from "@/api/endpoints";
 import { useMe, useNotices } from "@/api/hooks";
@@ -15,11 +15,10 @@ import { versionLabel } from "@/lib/version";
 import { groupsFor, kindsFor } from "@/features/notices";
 import { useLocale, useT, type MessageKey, type T } from "@/i18n/t";
 import { haptics } from "@/motion/haptics";
-import { DrawCheck } from "@/motion/micro";
 import { usePush } from "@/push/provider";
 import { glassAvailable } from "@/theme/glass";
 import { TOUCH, useTheme } from "@/theme/theme";
-import { Avatar, Divider, RowButton } from "@/ui/bits";
+import { Avatar, Divider, RowButton, Segmented } from "@/ui/bits";
 import { ChannelMark, type ChannelKind } from "@/ui/brand-icons";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -28,7 +27,12 @@ import { Icon, icons, type IconName } from "@/ui/icon";
 import { useOnline } from "@/ui/online";
 import { OfflineBanner } from "@/ui/states";
 import { Text } from "@/ui/text";
-import { switchColors } from "@/ui/switch-colors";
+import { Toggle } from "@/ui/toggle";
+import { useActions } from "@/ui/actions";
+import { setAppearance, setLanguage, usePreferences, type AppearancePref } from "@/lib/preferences";
+
+/** The beat between a tap on the appearance and the theme changing: the choice is seen first (the demo's 120 ms). */
+const APPEARANCE_DELAY_MS = 120;
 
 /** The published policy (Play's listing points at the same), in the person's language. */
 const PRIVACY_URL = { es: "https://www.auphere.com/es/privacidad", en: "https://www.auphere.com/en/privacy" } as const;
@@ -58,6 +62,11 @@ export default function Ajustes() {
   const locale = useLocale();
   const { colors } = useTheme();
   const online = useOnline();
+  const prefs = usePreferences();
+  // What the appearance control shows: the tap's choice at once, the stored one otherwise.
+  const [appearanceShown, setAppearanceShown] = useState<AppearancePref | null>(null);
+  const appearance = appearanceShown ?? prefs.appearance;
+  const actions = useActions();
   const me = useMe();
   const { signOut } = useSession();
   const push = usePush();
@@ -157,6 +166,7 @@ export default function Ajustes() {
     >
       {!online ? <OfflineBanner /> : null}
 
+      {/* Spec 087, R10.3: as in the demo — the person on a card of their own, the business and the role as compact rows. */}
       <Card testID="settings-account">
         <View style={styles.account}>
           <Avatar initials={initialsOf(name)} size={52} />
@@ -167,10 +177,11 @@ export default function Ajustes() {
             </Text>
           </View>
         </View>
-        <Divider />
+      </Card>
+      <Group testID="settings-account-rows">
         <Line icon={icons.store} label={t("app.account.business")} value={me.data?.client.name ?? ""} />
         <Line icon={icons.badge} label={t("app.account.role")} value={t("app.account.role.client")} />
-      </Card>
+      </Group>
 
       <Channels channels={me.data?.channels ?? []} agents={agents} t={t} />
 
@@ -254,13 +265,49 @@ export default function Ajustes() {
 
       {autoclose.state !== "off" ? <InboxClose autoclose={autoclose} online={online} t={t} /> : null}
 
+      <Group testID="settings-appearance" title={t("demo.settings.appearance")}>
+        <View style={styles.appearance}>
+          <Segmented
+            label={t("demo.settings.appearance")}
+            value={appearance}
+            onChange={(v) => {
+              if (v === appearance) return;
+              haptics.select();
+              // Owner, 2026-12-01: the choice moves at once; the theme follows a beat later (the demo's 120 ms),
+              // so the tap is seen before the whole screen changes — softened by `ThemeFade`.
+              setAppearanceShown(v);
+              setTimeout(() => setAppearance(v), APPEARANCE_DELAY_MS);
+            }}
+            options={[
+              { value: "system", label: t("demo.settings.appearance.system"), icon: icons.smartphone },
+              { value: "light", label: t("demo.settings.appearance.light"), icon: icons.sun },
+              { value: "dark", label: t("demo.settings.appearance.dark"), icon: icons.moon },
+            ]}
+          />
+          <Text variant="footnote" tone="mutedForeground">
+            {t("demo.settings.appearance.hint")}
+          </Text>
+        </View>
+        <Line
+          icon={icons.globe}
+          label={t("demo.settings.language")}
+          value={`${FLAG[locale]} ${locale === "en" ? t("demo.settings.language.en") : t("demo.settings.language.es")}`}
+          onPress={() =>
+            actions(t("demo.settings.language"), [
+              { label: t("demo.settings.language.es"), checked: locale === "es", leading: <Flag locale="es" />, onPress: () => setLanguage("es") },
+              { label: t("demo.settings.language.en"), checked: locale === "en", leading: <Flag locale="en" />, onPress: () => setLanguage("en") },
+            ])
+          }
+        />
+      </Group>
+
       <Group testID="settings-help" title={t("v13.settings.help")}>
         <RowButton
           icon={icons.privacy}
           title={t("v13.settings.privacy")}
           subtitle={new URL(PRIVACY_URL[locale]).host}
           kind="external"
-          onPress={() => void WebBrowser.openBrowserAsync(PRIVACY_URL[locale])}
+          onPress={() => void Promise.resolve(WebBrowser.openBrowserAsync(PRIVACY_URL[locale])).catch(() => undefined)}
         />
         <RowButton
           icon={icons.support}
@@ -280,7 +327,7 @@ export default function Ajustes() {
           subtitle={new URL(CONSOLE_URL).host}
           kind="external"
           tone="primaryText"
-          onPress={() => void WebBrowser.openBrowserAsync(CONSOLE_URL)}
+          onPress={() => void Promise.resolve(WebBrowser.openBrowserAsync(CONSOLE_URL)).catch(() => undefined)}
         />
       </Group>
 
@@ -397,20 +444,17 @@ const AUTOCLOSE_LABEL: Record<NonNullable<Autoclose>, MessageKey> = {
 };
 
 /**
- * The Bandeja's inactivity close (R17.2; spec 064, R5): the web's own five
- * choices as one radio group, the stored one ticked with the check that draws
- * itself (micro 2). Offline nothing can be chosen.
+ * The Bandeja's inactivity close (R17.2; spec 064, R5; spec 087, R10.4): one
+ * row with what is chosen — «Cerrar chats inactivos · Tras 7 días» — that
+ * opens the web's five choices, the chosen one ticked, under a sentence that
+ * says what it is for. Offline it cannot be opened.
  */
 function InboxClose({ autoclose, online, t }: { autoclose: Exclude<AutocloseState, { state: "off" }>; online: boolean; t: T }) {
-  const choices: Autoclose[] = [null, ...AUTOCLOSE_HOURS];
+  const actions = useActions();
+  // A value this version does not know (`undefined`) is not said to be «Nunca»: the row shows none.
+  const label = (h: Autoclose | undefined) => (h === undefined ? "" : h === null ? t("inbox.settings.autoclose.never") : t(AUTOCLOSE_LABEL[h]));
   return (
     <Group testID="settings-inbox" title={t("avisos.group.inbox")}>
-      <View style={styles.inboxHead}>
-        <Text variant="body">{t("inbox.settings.autoclose")}</Text>
-        <Text variant="footnote" tone="mutedForeground">
-          {t("inbox.settings.autoclose.hint")}
-        </Text>
-      </View>
       {autoclose.state === "loading" ? (
         <View style={styles.inboxBody} accessible accessibilityRole="progressbar" accessibilityLabel={t("inbox.settings.loading")} accessibilityState={{ busy: true }}>
           <Text variant="callout" tone="mutedForeground">
@@ -425,21 +469,27 @@ function InboxClose({ autoclose, online, t }: { autoclose: Exclude<AutocloseStat
           <Button label={t("app.retry")} icon={icons.retry} variant="secondary" compact onPress={autoclose.retry} />
         </View>
       ) : (
-        <View accessibilityRole="radiogroup" accessibilityLabel={t("inbox.settings.autoclose")}>
-          {choices.map((h, i) => (
-            <View key={String(h)}>
-              {i > 0 ? <Divider /> : null}
-              <Choice
-                label={h === null ? t("inbox.settings.autoclose.never") : t(AUTOCLOSE_LABEL[h])}
-                checked={autoclose.hours === h}
-                disabled={!online || autoclose.status === "saving"}
-                onPress={() => {
-                  haptics.select();
-                  void autoclose.save(h);
-                }}
-              />
-            </View>
-          ))}
+        <View>
+          <Line
+            icon={icons.clock}
+            label={t("demo.settings.autoclose")}
+            value={label(autoclose.hours)}
+            disabled={!online || autoclose.status === "saving"}
+            onPress={() =>
+              actions(
+                t("demo.settings.autoclose"),
+                [null, ...AUTOCLOSE_HOURS].map((h) => ({
+                  label: label(h),
+                  checked: autoclose.hours === h,
+                  onPress: () => {
+                    haptics.select();
+                    void autoclose.save(h);
+                  },
+                })),
+                t("demo.settings.autoclose.why"),
+              )
+            }
+          />
           {autoclose.status === "failed" || autoclose.status === "saved" ? (
             <Text
               variant="footnote"
@@ -454,27 +504,6 @@ function InboxClose({ autoclose, online, t }: { autoclose: Exclude<AutocloseStat
         </View>
       )}
     </Group>
-  );
-}
-
-function Choice({ label, checked, disabled, onPress }: { label: string; checked: boolean; disabled: boolean; onPress: () => void }) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityLabel={label}
-      accessibilityState={{ checked, disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      android_ripple={{ color: colors.muted }}
-      style={({ pressed }) => [styles.choice, pressed ? { backgroundColor: colors.muted } : null]}
-    >
-      <Text variant="body" tone={disabled && !checked ? "mutedForeground" : "foreground"} style={styles.flex}>
-        {label}
-      </Text>
-      {/* The chosen one says it with the check, never with colour alone. */}
-      {checked ? <DrawCheck size={20} color={colors.primaryText} /> : null}
-    </Pressable>
   );
 }
 
@@ -494,7 +523,6 @@ function SwitchRow({
   disabled: boolean;
   onChange: (v: boolean) => void;
 }) {
-  const { colors } = useTheme();
   return (
     <View style={styles.switchRow}>
       <Icon name={icon} size={20} tone="mutedForeground" />
@@ -504,22 +532,60 @@ function SwitchRow({
           {hint}
         </Text>
       </View>
-      <Switch accessibilityLabel={label} value={value} disabled={disabled} onValueChange={onChange} {...switchColors(colors)} />
+      <Toggle accessibilityLabel={label} value={value} disabled={disabled} onValueChange={onChange} />
     </View>
   );
 }
 
-function Line({ icon, label, value }: { icon: IconName; label: string; value: string }) {
-  return (
-    <View style={styles.line} accessible accessibilityLabel={`${label}: ${value}`}>
-      <Icon name={icon} size={18} tone="mutedForeground" />
-      <Text variant="callout" tone="mutedForeground" style={styles.flex}>
+/**
+ * A compact row of a group (spec 087, R10.3): its icon, its name and, on the
+ * right, its value — as the demo's Negocio and Rol. With `onPress` it opens a
+ * choice, and says so with its chevron.
+ */
+function Line({ icon, label, value, onPress, disabled = false }: { icon: IconName; label: string; value: string; onPress?: () => void; disabled?: boolean }) {
+  const { colors } = useTheme();
+  const body = (
+    <>
+      <Icon name={icon} size={20} tone="mutedForeground" />
+      <Text variant="bodyStrong" style={styles.flex}>
         {label}
       </Text>
-      <Text variant="callout" style={styles.value}>
+      <Text variant="callout" tone="mutedForeground" style={styles.value}>
         {value}
       </Text>
-    </View>
+      {onPress ? <Icon name={icons.chevron} size={14} tone="subtle" /> : null}
+    </>
+  );
+  if (!onPress) {
+    return (
+      <View style={styles.line} accessible accessibilityLabel={`${label}: ${value}`}>
+        {body}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value}`}
+      accessibilityState={disabled ? { disabled } : undefined}
+      disabled={disabled}
+      onPress={onPress}
+      android_ripple={{ color: colors.ripple, foreground: true }}
+      style={({ pressed }) => [styles.line, pressed ? { backgroundColor: colors.muted } : null]}
+    >
+      {body}
+    </Pressable>
+  );
+}
+
+/** Each language with its flag (owner, 2026-12-01): Spain for Español, the United States for English. */
+const FLAG = { es: "🇪🇸", en: "🇺🇸" } as const;
+
+function Flag({ locale }: { locale: keyof typeof FLAG }) {
+  return (
+    <Text style={styles.flag} importantForAccessibility="no" accessibilityElementsHidden>
+      {FLAG[locale]}
+    </Text>
   );
 }
 
@@ -537,15 +603,15 @@ const styles = StyleSheet.create({
   switchRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: TOUCH, paddingVertical: 8 },
   group: { gap: 2, paddingTop: 4 },
   flex: { flex: 1, minWidth: 0, gap: 2 },
-  line: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: TOUCH, flexWrap: "wrap" },
+  line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 10 },
+  appearance: { padding: 12, gap: 10 },
+  flag: { fontSize: 22, lineHeight: 28 },
   channel: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: TOUCH, paddingHorizontal: 16, paddingVertical: 10, flexWrap: "wrap" },
   value: { flexShrink: 1, textAlign: "right" },
   state: { flexDirection: "row", alignItems: "center", gap: 6 },
   stateDot: { width: 8, height: 8, borderRadius: 4 },
-  inboxHead: { paddingHorizontal: 16, paddingVertical: 12, gap: 4 },
   inboxBody: { paddingHorizontal: 16, paddingVertical: 12, gap: 10, alignItems: "flex-start" },
   inboxStatus: { paddingHorizontal: 16, paddingVertical: 10 },
-  choice: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: TOUCH, paddingHorizontal: 16, paddingVertical: 10 },
   // Signing out is everyday; deleting the account is rare and final. Distance between them (R8.1).
   last: { gap: 8, marginTop: 8 },
   status: { paddingHorizontal: 16, paddingVertical: 12 },

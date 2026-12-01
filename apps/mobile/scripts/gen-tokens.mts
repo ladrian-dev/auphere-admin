@@ -153,12 +153,13 @@ const APP_ROLES: Record<string, { light: Expr; dark: Expr }> = {
    * `segTrack` and `segThumb` are the segmented control's track and its thumb.
    */
   glassFill: {
-    light: "color-mix(in oklab, var(--card) 78%, transparent)",
-    dark: "color-mix(in oklab, var(--secondary) 84%, transparent)",
+    light: "color-mix(in oklab, var(--card) 92%, transparent)",
+    dark: "color-mix(in oklab, var(--secondary) 92%, transparent)",
   },
+  // Owner, 2026-12-01: the current tab on a lighter ground than the mint — white on the light bar, a light veil on the dark one.
   lens: {
-    light: "color-mix(in oklab, var(--color-accent-soft) 62%, transparent)",
-    dark: "color-mix(in oklab, var(--color-mountain-meadow) 26%, transparent)",
+    light: "var(--card)",
+    dark: "color-mix(in oklab, var(--foreground) 14%, transparent)",
   },
   segTrack: {
     light: "color-mix(in oklab, var(--foreground) 7%, transparent)",
@@ -167,6 +168,35 @@ const APP_ROLES: Record<string, { light: Expr; dark: Expr }> = {
   segThumb: {
     light: "var(--card)",
     dark: { over: "var(--color-accent-soft)", alpha: 0.2, ground: "var(--card)" },
+  },
+  /**
+   * Spec 087, R10.7: the tab bar as the owner's references draw it — almost
+   * opaque, a light rim and a wide shadow, so it stands out from the ground
+   * and from a button passing under it. The current tab is a pill of `segThumb`.
+   */
+  barFill: {
+    light: "color-mix(in oklab, var(--secondary) 96%, transparent)",
+    dark: "color-mix(in oklab, var(--secondary) 97%, transparent)",
+  },
+  barRim: {
+    light: "var(--card)",
+    dark: "color-mix(in oklab, var(--foreground) 16%, transparent)",
+  },
+  /** Spec 087, R10.6: a chosen chip as the demo draws it — a mint fill with its ink on it, no border (the demo's `--ap-sel`). */
+  chipOn: {
+    light: "var(--color-pistachio)",
+    dark: { over: "var(--color-mountain-meadow)", alpha: 0.28, ground: "var(--card)" },
+  },
+  onChipOn: {
+    light: "var(--color-pine)",
+    dark: { over: "var(--color-mountain-meadow)", alpha: 0.55, ground: "var(--color-anti-flash)" },
+  },
+  /** Spec 087, R10.3: the demo's switch thumb, white in both themes (its track off stays `subtle`, 3:1 on a card). */
+  toggleThumb: { light: "var(--color-white)", dark: "var(--color-white)" },
+  /** The press ripple, drawn over the content (owner, 2026-12-01): a see-through veil, so a label stays legible under the finger. */
+  ripple: {
+    light: "color-mix(in oklab, var(--foreground) 12%, transparent)",
+    dark: "color-mix(in oklab, var(--foreground) 16%, transparent)",
   },
   /** The soft shadow under what floats (the capsule, the header's buttons): dark in both themes, never a halo. */
   glassShadow: {

@@ -153,6 +153,7 @@ function ViewToggle({ value, onChange, t }: { value: DayView; onChange: (v: DayV
               onChange(o.value);
             }}
             hitSlop={slopFor(36)}
+            android_ripple={{ color: colors.ripple, foreground: true }}
             // Spec 087 (R9.2): the segmented control's thumb, filled and without a border.
             style={[
               styles.toggleButton,
@@ -238,7 +239,7 @@ function WeekStrip({
               if (!on) haptics.select();
               onDate(d);
             }}
-            android_ripple={{ color: colors.muted }}
+            android_ripple={{ color: colors.ripple, foreground: true }}
             style={({ pressed }) => [styles.day, { backgroundColor: on ? colors.selection : pressed ? colors.muted : "transparent" }]}
             testID={`strip-${d}`}
           >
@@ -273,5 +274,5 @@ const styles = StyleSheet.create({
   closed: { textDecorationLine: "line-through" },
   toggle: { flexDirection: "row", padding: 3, borderRadius: 999 },
   // 36 tall with the slop above and below; as wide as the platform's minimum (R3.3: 48 dp on Android).
-  toggleButton: { minWidth: MIN_TARGET, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: 999 },
+  toggleButton: { minWidth: MIN_TARGET, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: 999, overflow: "hidden" },
 });

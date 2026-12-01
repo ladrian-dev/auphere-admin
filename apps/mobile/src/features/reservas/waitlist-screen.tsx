@@ -20,6 +20,7 @@ import { useNowMs } from "@/lib/use-now";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { haptics } from "@/motion/haptics";
 import { useTheme } from "@/theme/theme";
+import { useScreenGround } from "@/ui/aurora";
 import { useOnline } from "@/ui/online";
 import { useToast } from "@/ui/toast";
 
@@ -40,6 +41,7 @@ export default function WaitlistScreen() {
   const online = useOnline();
   const toast = useToast();
   const { colors } = useTheme();
+  const ground = useScreenGround(); // spec 087, R9.3: no ground of its own over the aurora
   const config = useReservasConfig();
   const today = useBizToday(config.data);
   const list = useWaitlist();
@@ -58,7 +60,7 @@ export default function WaitlistScreen() {
     <>
       <Stack.Screen options={{ title: t("reservas.waitlist.title"), headerLargeTitleEnabled: false }} />
       <ScrollView
-        style={{ backgroundColor: colors.background }}
+        style={{ backgroundColor: ground }}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 48)]}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.primaryText} />}

@@ -14,7 +14,9 @@ import { icons } from "@/ui/icon";
 const { CapsuleTabs } = require("@/ui/capsule-tabs") as typeof import("@/ui/capsule-tabs");
 const { HeaderGroup } = require("@/ui/header-group") as typeof import("@/ui/header-group");
 const { Segmented } = require("@/ui/bits") as typeof import("@/ui/bits");
-const { Aurora } = require("@/ui/aurora") as typeof import("@/ui/aurora");
+const { Aurora, AuroraScreen } = require("@/ui/aurora") as typeof import("@/ui/aurora");
+const { ScrollScreen } = require("@/ui/screen") as typeof import("@/ui/screen");
+const { HeaderHeightContext } = require("expo-router/react-navigation") as typeof import("expo-router/react-navigation");
 
 const light = tokens.light;
 const alpha = (hex: string) => (hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1);
@@ -34,17 +36,17 @@ describe("see-through floating surfaces (R9.1)", () => {
     }
   });
 
-  it("the capsule and its lens are glass, with a dark shadow (never a light halo)", async () => {
+  it("the capsule, with a dark shadow (never a light halo)", async () => {
     await render(
       <SafeAreaProvider initialMetrics={metrics}>
-        <CapsuleTabs tabs={tabs} active="inicio" onSelect={noop} searchLabel="Buscar" onSearch={noop} />
+        <CapsuleTabs tabs={tabs} active="inicio" onSelect={noop} />
       </SafeAreaProvider>,
     );
+    // R10.7 (owner, 2026-12-01): the tab bar became almost opaque with a light rim; see capsule-tabs.test.tsx.
     const capsule = StyleSheet.flatten(screen.getByTestId("capsule").props.style);
-    expect(capsule.backgroundColor).toBe(light.glassFill);
+    expect(capsule.backgroundColor).toBe(light.barFill);
     expect(JSON.stringify(capsule.boxShadow)).toContain(light.glassShadow);
     expect(capsule.elevation ?? 0).toBe(0);
-    expect(StyleSheet.flatten(screen.getByLabelText("Buscar").props.style).backgroundColor).toBe(light.glassFill);
   });
 
   it("the header's buttons are glass too", async () => {
@@ -74,6 +76,37 @@ describe("the aurora (R9.3)", () => {
   it("is drawn behind, never in the way of a touch", async () => {
     await render(<Aurora />);
     expect(screen.getByTestId("aurora").props.pointerEvents).toBe("none");
+  });
+
+  it("a tab's screen lets it show: the screens inside paint no ground of their own; elsewhere they keep it", async () => {
+    await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <AuroraScreen>
+          <ScrollScreen testID="inside">{null}</ScrollScreen>
+        </AuroraScreen>
+      </SafeAreaProvider>,
+    );
+    expect(StyleSheet.flatten(screen.getByTestId("inside").props.style).backgroundColor).toBe("transparent");
+    expect(screen.getByTestId("aurora")).toBeTruthy();
+    await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <ScrollScreen testID="alone">{null}</ScrollScreen>
+      </SafeAreaProvider>,
+    );
+    expect(StyleSheet.flatten(screen.getByTestId("alone").props.style).backgroundColor).toBe(light.background);
+  });
+});
+
+describe("the header (R9.5)", () => {
+  it("what scrolls up fades out under the header instead of being cut, and the fade never takes a touch", async () => {
+    await render(
+      <HeaderHeightContext.Provider value={96}>
+        <AuroraScreen>{null}</AuroraScreen>
+      </HeaderHeightContext.Provider>,
+    );
+    const fade = screen.getByTestId("header-fade");
+    expect(fade.props.pointerEvents).toBe("none");
+    expect(StyleSheet.flatten(fade.props.style)).toMatchObject({ position: "absolute", top: 0, height: 18 });
   });
 });
 

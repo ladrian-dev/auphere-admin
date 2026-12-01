@@ -21,7 +21,7 @@ const tabs = [
 function draw(p: Partial<React.ComponentProps<typeof CapsuleTabs>> = {}) {
   return render(
     <SafeAreaProvider initialMetrics={metrics}>
-      <CapsuleTabs tabs={tabs} active="reservas" onSelect={jest.fn()} searchLabel="Buscar" {...p} />
+      <CapsuleTabs tabs={tabs} active="reservas" onSelect={jest.fn()} {...p} />
     </SafeAreaProvider>,
   );
 }
@@ -32,7 +32,24 @@ describe("the capsule of tabs (spec 087, R5)", () => {
     const all = screen.getAllByRole("tab");
     expect(all.map((t) => t.props.accessibilityLabel)).toEqual(["Inicio", "Bandeja", "Reservas", "Consumo"]);
     expect(all.map((t) => Boolean(t.props.accessibilityState?.selected))).toEqual([false, false, true, false]);
+  });
+
+  it("every tab keeps its name under the icon (owner, 2026-12-01: the name only on the current one did not read well)", async () => {
+    await draw();
     for (const name of ["Inicio", "Bandeja", "Reservas", "Consumo"]) expect(screen.getByText(name)).toBeTruthy();
+  });
+
+  it("stands out from the ground and from what passes under it: almost opaque, a light rim and a wide shadow (R10.7)", async () => {
+    const { tokens } = require("@/theme/tokens.gen") as typeof import("@/theme/tokens.gen");
+    const { StyleSheet } = require("react-native") as typeof import("react-native");
+    await draw();
+    const capsule = StyleSheet.flatten(screen.getByTestId("capsule").props.style);
+    expect(capsule.backgroundColor).toBe(tokens.light.barFill);
+    expect(parseInt(tokens.light.barFill.slice(7), 16) / 255).toBeGreaterThanOrEqual(0.95);
+    expect(capsule.borderColor).toBe(tokens.light.barRim);
+    expect(capsule.borderWidth).toBeGreaterThanOrEqual(1);
+    expect(JSON.stringify(capsule.boxShadow)).toContain(tokens.light.glassShadow);
+    expect(StyleSheet.flatten(screen.getByTestId("capsule-lens").props.style).backgroundColor).toBe(tokens.light.lens);
   });
 
   it("the lens is drawn under the current tab (R5.2)", async () => {
@@ -53,12 +70,33 @@ describe("the capsule of tabs (spec 087, R5)", () => {
     expect(screen.getByLabelText("Bandeja").props.accessibilityHint).toBe("2 esperan");
   });
 
-  it("the round search button sits beside the capsule, and only with a way to search (R5.3)", async () => {
-    const onSearch = jest.fn();
-    await draw({ onSearch });
-    await fireEvent.press(screen.getByLabelText("Buscar"));
-    expect(onSearch).toHaveBeenCalled();
-    await draw({ onSearch: undefined });
+  it("no search button in the bar: search lives in the Bandeja's header (owner, 2026-12-01)", async () => {
+    await draw();
     expect(screen.queryByLabelText("Buscar")).toBeNull();
+  });
+
+  it("the lens is as large as it can be without touching the tabs beside it (owner, 2026-12-01)", async () => {
+    const { StyleSheet } = require("react-native") as typeof import("react-native");
+    await draw();
+    const { lensEdges } = require("@/ui/capsule-tabs") as typeof import("@/ui/capsule-tabs");
+    const cell = (328 - 4 * 2 - 1.5 * 2) / 4;
+    // Under the third tab: its whole cell but 2 on each side — and its pressed pill is the same box (marginHorizontal 2).
+    expect(lensEdges(2, cell)).toEqual({ left: 2 * cell + 2, right: 3 * cell - 2 });
+    const lens = StyleSheet.flatten(screen.getByTestId("capsule-lens").props.style);
+    expect(lens.top).toBe(4);
+    expect(lens.bottom).toBe(4);
+  });
+
+  it("a press is the app's own: the lens's pill in the same box, never the system's ripple (owner, 2026-12-01)", async () => {
+    const { StyleSheet } = require("react-native") as typeof import("react-native");
+    await draw();
+    const tab = screen.getByLabelText("Reservas");
+    expect(tab.props.nativeForegroundAndroid ?? tab.props.nativeBackgroundAndroid).toBeUndefined();
+    expect(StyleSheet.flatten(tab.props.style).marginHorizontal).toBe(2);
+    // The seam between two pills answers to the tab beside it.
+    expect(tab.props.hitSlop).toMatchObject({ left: 2, right: 2 });
+    const presses = screen.getAllByTestId("capsule-press");
+    expect(presses).toHaveLength(4);
+    expect(StyleSheet.flatten(presses[0]!.props.style)).toMatchObject({ position: "absolute", borderRadius: 999 });
   });
 });

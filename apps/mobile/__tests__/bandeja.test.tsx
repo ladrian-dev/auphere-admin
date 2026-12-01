@@ -95,6 +95,8 @@ describe("the list", () => {
   it("filters: all, unread, waiting and resolved — one chosen, with the counts the API gives", async () => {
     list({ data: page([conv()]) });
     await render(<Bandeja />);
+    // Owner, 2026-12-01: they live in one sheet behind «Filtros».
+    await fireEvent.press(screen.getByRole("button", { name: /^Filtros: / }));
     // Spec 056 calls «Todas» «Abiertas»; spec 069 (R9.2): «Esperan a una persona» and the counts as numbers after the label.
     for (const name of [t("inbox.filter.all"), "Sin leer, 1", "Esperan a una persona, 2", "Resueltas"]) expect(screen.getByRole("radio", { name })).toBeTruthy();
     expect(screen.getByRole("radio", { name: t("inbox.filter.all") }).props.accessibilityState).toEqual({ checked: true });
@@ -105,13 +107,17 @@ describe("the list", () => {
   it("the agent filter only with more than one agent", async () => {
     list({ data: page([conv()]) });
     await render(<Bandeja />);
-    expect(screen.queryByRole("button", { name: "Todos los agentes" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: /^Filtros: / }));
+    expect(screen.queryByRole("radio", { name: "Todos los agentes" })).toBeNull();
     mockAgents = [
       { id: "a1", name: "Recepción" },
       { id: "a2", name: "Ventas" },
     ];
     await render(<Bandeja />);
-    expect(screen.getByRole("button", { name: "Todos los agentes" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: /^Filtros: / }));
+    expect(screen.getByRole("radio", { name: "Todos los agentes" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("radio", { name: "Ventas" }));
+    expect(screen.getByRole("button", { name: "Filtros: Abiertas · Ventas" })).toBeTruthy();
   });
 
   it("searches by name or number from the native search bar, once the person stops typing (R10.1)", async () => {

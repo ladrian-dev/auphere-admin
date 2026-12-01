@@ -32,7 +32,7 @@ import { useTheme } from "@/theme/theme";
 import { useActions } from "@/ui/actions";
 import { ContentScroll } from "@/ui/content-scroll";
 import { useOnline } from "@/ui/online";
-import { ErrorState, OfflineBanner, Skeleton } from "@/ui/states";
+import { ErrorState, OfflineBanner, OfflineEmpty, Skeleton } from "@/ui/states";
 import { Text } from "@/ui/text";
 
 type Row = ThreadRow | { kind: "pending"; key: string; p: Pending };
@@ -55,6 +55,9 @@ type Row = ThreadRow | { kind: "pending"; key: string; p: Pending };
  * with «Devolver»; the menu adds «Vaciar chat» and «Eliminar chat», each
  * after its confirmation; a comment shows the post it was left on.
  */
+/** Spec 087 (fiabilidad): a screen whose code throws shows «Reintentar» instead of closing the app. */
+export { CrashScreen as ErrorBoundary } from "@/ui/crash-screen";
+
 export default function ConversationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const t = useT();
@@ -197,13 +200,19 @@ export default function ConversationScreen() {
   const attach = () =>
     actions(
       t("inbox.composer.attach"),
-      attachChoices(t).map((c) => ({ label: c.label, onPress: () => void pick(c.source) })),
+      // A picker or a permission that fails says so instead of escaping (spec 087, fiabilidad).
+      attachChoices(t).map((c) => ({
+        label: c.label,
+        onPress: () => void pick(c.source).catch(() => act.setNotice({ text: t("app.inbox.open.failed"), tone: "warning" })),
+      })),
     );
 
   const open = (messageId: string, mime: string | null) =>
-    void openMedia(messageId, mime).then((ok) => {
-      if (!ok) act.setNotice({ text: t("app.inbox.open.failed"), tone: "warning" });
-    });
+    void openMedia(messageId, mime)
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok) act.setNotice({ text: t("app.inbox.open.failed"), tone: "warning" });
+      });
 
   // R2.4: the agent's reason, whole, when two lines were not enough.
   const readMore = () => {
@@ -241,6 +250,10 @@ export default function ConversationScreen() {
         {toolbar}
         {detail.isError ? (
           <ErrorState body={t("inbox.thread.error")} onRetry={() => void detail.refetch()} />
+        ) : !online ? (
+          <View style={{ paddingTop: underHeader }}>
+            <OfflineEmpty title={t("demo.offline.title")} body={t("demo.offline.body")} />
+          </View>
         ) : (
           <View style={[styles.pad, { paddingTop: underHeader + 16 }]}>
             <Skeleton rows={4} label={t("inbox.thread.loading")} />
