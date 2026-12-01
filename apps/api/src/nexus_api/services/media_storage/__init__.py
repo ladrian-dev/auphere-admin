@@ -27,6 +27,7 @@ from nexus_api.services.media_storage.storage import (
     S3MediaStorage,
     StoredMedia,
     get_media_storage,
+    set_media_storage,
 )
 
 __all__ = [
@@ -36,4 +37,5 @@ __all__ = [
     "S3MediaStorage",
     "StoredMedia",
     "get_media_storage",
+    "set_media_storage",
 ]

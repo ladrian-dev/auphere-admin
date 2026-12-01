@@ -412,14 +412,13 @@ VERIFY_READS: dict[str, str] = {
     # es donde consta qué pasó (y nunca qué dijo el comando, §III).
     "local_exec": "/console/clients/{client_ref}/workstation/executions",
     "invite": "/console/team",
-    # CO-08. No hay sistema de tickets que releer —§25.1 es explícito en que
-    # no se crea uno—, así que lo que se verifica es lo que SÍ se prometió:
-    # que el ticket aterrizó en la tubería que ya existe y que el partner lo
-    # ve en su centro de notificaciones. Declarar aquí un ``kind`` sin
-    # comprobación dejaría la tabla vacía en verde, que es peor que no
-    # verificar: parece verificado.
-    "support_help": "/console/notifications",
-    "support_capability": "/console/notifications",
+    # CO-08, enmendado por la spec 087 (CONTRACT-V2 §20, enmienda v2.4): el
+    # ticket aterriza en la tabla de tickets y el partner lo ve en Soporte, así
+    # que eso es lo que se relee. Abrirlo ya no deja un aviso en la campana de
+    # quien lo abrió (10.5). Declarar aquí un ``kind`` sin comprobación dejaría
+    # la tabla vacía en verde, que es peor que no verificar: parece verificado.
+    "support_help": "/console/support/tickets",
+    "support_capability": "/console/support/tickets",
 }
 
 
@@ -531,10 +530,11 @@ def _observed(kind: str, fresh: Any, payload: dict[str, Any]) -> dict[str, str]:
         }
         return {"knowledge_url": wanted if wanted and wanted in urls else "missing"}
     if kind in ("support_help", "support_capability"):
+        # Spec 087: the ticket is in Soporte's list (a fresh one is open). The
+        # ``ticket_ref`` was born when applying, so it comes from ``result``.
         ref = str((payload.get("result") or {}).get("ticket_ref") or "")
         seen = {
-            str(((item or {}).get("data") or {}).get("ticket_ref") or "")
-            for item in ((fresh or {}).get("items") or [])
+            str((item or {}).get("ticket_ref") or "") for item in ((fresh or {}).get("items") or [])
         }
         return {"ticket_visible": "true" if ref and ref in seen else "false"}
     if kind == "invite":

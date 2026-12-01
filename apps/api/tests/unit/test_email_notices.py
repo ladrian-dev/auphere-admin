@@ -25,7 +25,6 @@ from typing import Any
 import pytest
 import structlog
 
-from nexus_api.api.console.support import _CATEGORY_ROUTING
 from nexus_api.config import get_settings
 from nexus_api.db.models import NotificationKind
 from nexus_api.services.channel_config import CLIENT_PUSH_KIND
@@ -37,6 +36,7 @@ from nexus_api.services.email_notices import (
     client_notice_email,
     partner_notice_email,
 )
+from nexus_api.services.support_tickets.notify import SUPPORT_NOTIFICATION_KINDS
 
 BASE = "https://consola.auphere.test"
 
@@ -56,6 +56,11 @@ class Row:
 
 
 # ── el barrido ────────────────────────────────────────────────────────────
+
+#: Los avisos de soporte no son ``NotificationKind``: los nombra
+#: ``services/support_tickets/notify.py``. Desde la spec 087 (D6) nunca van por
+#: correo: ``notify_partner`` pasa ``email=False`` siempre.
+SUPPORT_KINDS = SUPPORT_NOTIFICATION_KINDS
 
 #: Los tipos que **nunca** salen por correo, con el motivo leído en quien los
 #: emite. ``emit`` manda correo con ``severity`` ≥ ``warning`` o ``email=True``;
@@ -89,6 +94,8 @@ NEVER_EMAILED: dict[str, str] = {
     "agent.suggestions.ready": "improvement/suggestions.py: severity info",
     "agent.correction.proposed": "improvement/corrections.py: severity info",
     "template.recategorized": "whatsapp_account_events.py: severity info",
+    # Spec 087 (D6): ningún aviso de un ticket sale por correo.
+    **{kind: "support_tickets/notify.py: email=False (spec 087, D6)" for kind in SUPPORT_KINDS},
     # Sin emisor: vocabulario que ya no se usa.
     "onboarding.step": "nadie lo emite",
     "channel.degraded": "nadie lo emite (lo sustituyó channel.problem)",
@@ -102,10 +109,6 @@ CLIENT_OWN_TEMPLATE = frozenset({"inbox.waiting", "client.balance_low", "client.
 #: Lo que ``announce(..., to_client=True)`` lleva al cliente (``CLIENT_PUSH_KIND``)
 #: pero siempre en ``info``: las pausas y reanudaciones que hace una persona.
 CLIENT_INFO_ONLY = frozenset({"agent.paused", "agent.resumed", "channel.paused", "channel.resumed"})
-
-#: Los avisos de soporte no son ``NotificationKind``: los nombra
-#: ``api/console/support.py``, y salen siempre (``email=True``).
-SUPPORT_KINDS = frozenset(kind for kind, _action in _CATEGORY_ROUTING.values())
 
 ALL_KINDS = frozenset(k.value for k in NotificationKind) | SUPPORT_KINDS
 
@@ -308,11 +311,6 @@ def test_the_payload_fills_model_days_percent_date_template_and_ticket() -> None
     assert partner_notice_email(paused, "es", "Acme")[0] == (
         "Meta ha pausado la plantilla recordatorio_cita de Acme"
     )
-
-    ticket = Row("support.ticket_opened", {"ticket_ref": "AU-42", "topic": "shopify"})
-    subject, variables = partner_notice_email(ticket, "es", None)
-    assert subject == "Hemos recibido tu consulta AU-42"
-    assert variables["ACTION_URL"] == f"{BASE}/notifications"
 
 
 @pytest.mark.parametrize(

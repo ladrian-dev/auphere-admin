@@ -101,7 +101,15 @@ PARTNER_FORCE_TABLES: dict[str, str] = {
     "workflow_send_receipts": "Idempotencia send. FORCE por partner_id.",
     "partner_model_allowlist": "Allowlist F2. FORCE por partner_id.",
     "tickets": "Tickets F4. FORCE por partner_id.",
-    "ticket_events": "Eventos F4. FORCE por partner_id.",
+    "ticket_events": "Eventos F4. FORCE; spec 087: por su ticket padre, no por partner_id.",
+    # Spec 087 (migración 0246): lo que cuelga de un ticket hereda su
+    # visibilidad por EXISTS sobre ``tickets``; las notas internas solo tienen
+    # la política de administración; las imágenes en espera son de su partner.
+    "ticket_messages": "Respuestas que ve el partner. FORCE por el ticket padre.",
+    "ticket_attachments": "Imágenes de un ticket. FORCE por el ticket padre.",
+    "ticket_reads": "Hasta dónde ha leído cada persona. FORCE por el ticket padre.",
+    "ticket_internal_notes": "Notas del equipo. FORCE solo con la política de admin.",
+    "ticket_uploads": "Imágenes en espera, 24 h. FORCE por partner_id.",
     "admin_impersonation_sessions": "F5 overlay. FORCE + policy app.is_admin.",
     # Spec 002: la máquina es del partner. FORCE con dos políticas (dueña · gestor).
     "partner_devices": "Máquinas del partner. FORCE por partner_id + principal_id / gestor.",

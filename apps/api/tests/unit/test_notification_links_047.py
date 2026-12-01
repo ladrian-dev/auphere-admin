@@ -95,3 +95,12 @@ def test_a_connector_to_authorize_again_opens_its_own_page() -> None:
         "/clients/cultor/integrations/k1"
     )
     assert link_for("integration.reauth_required", "cultor", {}) == "/clients/cultor"
+
+
+def test_a_ticket_notice_opens_its_ticket_in_soporte() -> None:
+    """Spec 087 (4.3): el aviso de un ticket lleva a ese ticket, también los dos de F4."""
+    from nexus_api.api.console.notifications import link_for
+
+    for kind in ("support.reply", "support.resolved", "support.reminder", "support.ticket_opened"):
+        assert link_for(kind, None, {"ticket_ref": "AU-42"}) == "/soporte/AU-42", kind
+    assert link_for("support.reply", "acme-01", {}) is None

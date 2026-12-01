@@ -421,9 +421,12 @@ async def _seed_ticket(session, partner_id: uuid.UUID, ref: str, need: str) -> u
     ticket_id = uuid.uuid4()
     await session.execute(
         sa.text(
+            # Spec 087: la forma de 0246 (``kind``, ``title``, ``body``, ``source``).
             "INSERT INTO tickets "
-            "(id, partner_id, ticket_ref, category, topic, sla, status, need, checked, opened_by) "
-            "VALUES (:id, :p, :r, 'help', 'platform.test', 'best_effort', 'open', :n, '[]'::jsonb, 'test')"
+            "(id, partner_id, ticket_ref, category, topic, sla, status, need, checked, opened_by, "
+            "kind, title, body, source) "
+            "VALUES (:id, :p, :r, 'help', 'platform.test', 'best_effort', 'new', :n, '[]'::jsonb, "
+            "'test', 'question', :n, :n, 'companion')"
         ),
         {"id": str(ticket_id), "p": str(partner_id), "r": ref, "n": need},
     )
@@ -431,7 +434,7 @@ async def _seed_ticket(session, partner_id: uuid.UUID, ref: str, need: str) -> u
         sa.text(
             "INSERT INTO ticket_events "
             "(ticket_id, partner_id, kind, to_status, actor) "
-            "VALUES (:id, :p, 'open', 'open', 'test')"
+            "VALUES (:id, :p, 'open', 'new', 'test')"
         ),
         {"id": str(ticket_id), "p": str(partner_id)},
     )

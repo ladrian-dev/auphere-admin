@@ -525,17 +525,19 @@ class Settings(BaseSettings):
     # **después** de tener evals contra el modelo real (P6), porque hoy no
     # hay forma de ver la degradación que provoca.
     companion_effort: str | None = None
-    # CO-08. Dónde avisa Auphere de un ticket de soporte abierto desde la
-    # consola. Vacío = no se manda correo, y **no pasa nada**: el ticket
-    # existe igual, con su fila de auditoría, su notificación al partner y
-    # su línea de log estructurada (``console.support.ticket_opened``), que
-    # es la que alimenta la agregación por ``topic``. Lo que falta sin esto
-    # es el empujón, no el registro.
-    support_alert_email: str = ""
+    # Spec 087 (D6): los tickets no mandan ningún correo. ``support_alert_email``
+    # se retiró: el equipo se entera por la bandeja «Tickets» del panel.
     # Tickets de soporte por persona y minuto. Bajo a propósito: abrir un
     # ticket es un acto deliberado y con confirmación humana delante, así
     # que una ráfaga solo puede ser un bucle.
     console_support_tickets_per_minute: int = 6
+    # Spec 087 (R2): imágenes de un ticket por persona y minuto. Viajan de una
+    # en una (Vercel corta a 4,5 MB), así que cinco capturas son cinco subidas.
+    console_support_uploads_per_minute: int = 30
+    # Spec 087 (auditoría): respuestas y transiciones de un ticket por persona y
+    # minuto, y cuántas imágenes en espera puede tener una persona a la vez.
+    console_support_replies_per_minute: int = 20
+    support_pending_uploads_max: int = 25
     # Spec 056 (research R3): invitaciones de personas de cliente por partner y
     # minuto, desde la pestaña Acceso. Cada una manda un correo por Resend, que
     # comparten staging y prod (100 al día): una ráfaga solo puede ser un bucle.

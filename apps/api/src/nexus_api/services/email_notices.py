@@ -160,33 +160,8 @@ _VIEW_NOTICES = ("Ver tus avisos", "View your notifications")
 #: partner.
 PARTNER_NOTICES: Mapping[str, NoticeText] = MappingProxyType(
     {
-        "support.ticket_opened": _partner(
-            "/notifications",
-            es=(
-                "Hemos recibido tu consulta {ticket}",
-                "Nuestro equipo de soporte ya la está revisando y te responderá lo antes posible.",
-                _VIEW_NOTICES[0],
-            ),
-            en=(
-                "We've received your request {ticket}",
-                "Our support team is already looking into it and will get back to you as "
-                "soon as possible.",
-                _VIEW_NOTICES[1],
-            ),
-        ),
-        "support.capability_requested": _partner(
-            "/notifications",
-            es=(
-                "Hemos recibido tu solicitud {ticket}",
-                "Nuestro equipo ya la está revisando y te responderá lo antes posible.",
-                _VIEW_NOTICES[0],
-            ),
-            en=(
-                "We've received your request {ticket}",
-                "Our team is already looking into it and will get back to you as soon as possible.",
-                _VIEW_NOTICES[1],
-            ),
-        ),
+        # Spec 087 (D6): los tickets ya no mandan correo; sus avisos van solo a
+        # la campana (``services/support_tickets/notify.py``).
         # La variante la elige ``partner_notice_email``; ésta, la de los dos
         # que faltan, es también la que da ``_client_can_serve`` cuando no
         # puede leer qué falta.

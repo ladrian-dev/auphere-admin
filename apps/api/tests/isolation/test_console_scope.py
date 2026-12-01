@@ -87,6 +87,17 @@ ALLOWED_RESPONSE_FIELDS = {"system_prompt", "summary", "detail"}
 # VALUE cannot carry an end customer's words. Keyed by schema, never by name
 # alone, so an entry here blinds nothing else. Each one says why.
 ALLOWED_FIELDS_BY_SCHEMA: dict[tuple[str, str], str] = {
+    # Spec 087 (R14): Soporte serves the text of the partner's own tickets —
+    # what the partner wrote to Auphere and what Auphere answered — never an
+    # end customer's words. Internal notes never reach a console schema.
+    ("TicketDetailOut", "body"): (
+        "Spec 087: the description the partner wrote when opening its own ticket."
+    ),
+    ("TicketTimelineItemOut", "body"): (
+        "Spec 087: a reply in the partner's own ticket, written by the partner or "
+        "by Auphere for the partner. Internal notes live in another table that no "
+        "console query can read."
+    ),
     ("CatalogErrorOut", "message"): (
         "What Meta answered when it rejected a catalogue operation — a "
         "provider error about the partner's product catalogue, never text a "

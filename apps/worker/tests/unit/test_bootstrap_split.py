@@ -87,6 +87,8 @@ ALL_EXPECTED = {
     "workflow-pack-cron",
     # Spec 003
     "teammate-task-expiry-cron",
+    # Spec 087: los tickets. En ``SCHEDULER_TASK_NAMES``, su ``_spawn`` y aquí.
+    "support-ticket-lifecycle",
     # Spec 043 (Reservas): confirmaciones, liberar, terminar, caducar; el
     # avance de las ofertas de la lista; los avisos al cliente final. En los
     # tres sitios: ``SCHEDULER_TASK_NAMES``, ``_spawn`` y aquí.
