@@ -15,11 +15,12 @@ import { requirePageOperator } from "@/lib/session";
  */
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const operator = await requirePageOperator("read");
-  // R2.5: open tickets next to their entry. A failed read shows no count
-  // rather than a wrong one.
-  const openTickets = await backend
-    .listTickets({ status: "open" })
-    .then((rows) => rows.length)
+  // Spec 087 (6.5): new and unassigned tickets next to their entry — with no
+  // internal e-mail (D6), this number is how the team hears of one. A failed
+  // read shows no count rather than a wrong one.
+  const newTickets = await backend
+    .ticketCounts(operator.id)
+    .then((counts) => counts?.nav ?? 0)
     .catch(() => 0);
 
   return (
@@ -32,7 +33,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </a>
       <AppSidebar
         user={{ name: operator.display_name ?? operator.email, email: operator.email, role: operator.role }}
-        badges={{ "/tickets": openTickets }}
+        badges={{ "/tickets": newTickets }}
       />
       <SidebarInset className="min-h-0 overflow-hidden bg-sidebar">
         <header className="flex h-12 shrink-0 items-center gap-2 px-4">

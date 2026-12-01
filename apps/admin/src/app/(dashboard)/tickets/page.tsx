@@ -1,161 +1,45 @@
-import Link from "next/link";
-
-import {
-  Badge,
-  PageHeader,
-  StatusDot,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@nexus/ui";
+import { TicketInbox } from "@/components/tickets/ticket-inbox";
 import { backend } from "@/lib/backend";
-import { relativeTime } from "@/lib/format";
+import { can } from "@/lib/permissions";
 import { requirePageOperator } from "@/lib/session";
+import { inboxFilters } from "@/lib/tickets";
 
 export const metadata = { title: "Tickets" };
+export const dynamic = "force-dynamic";
 
-const STATUS_TONE: Record<string, "positive" | "danger" | "muted"> = {
-  open: "danger",
-  pending: "muted",
-  closed: "positive",
-};
+type SearchParams = Record<string, string | string[] | undefined>;
 
-const STATUS_LABEL: Record<string, string> = {
-  open: "Abierto",
-  pending: "Pendiente",
-  closed: "Cerrado",
-};
+/** The instant the SLA column counts from: one per request, shared by every row. */
+function requestTime(): number {
+  return Date.now();
+}
 
 /**
- * Inbox F4 — tickets de todos los partners. Sin estado en consola.
- * El POST que los crea sigue siendo /console/support/tickets.
+ * Spec 087 (T036; requisito 6) — the inbox that replaces F4's table. The views,
+ * filters and search live in the address and are whitelisted before they reach
+ * the API. A read that fails leaves its own part out and says so.
  */
-export default async function TicketsPage() {
-  await requirePageOperator("read");
-  const tickets = await backend.listTickets();
-  const counts = {
-    total: tickets.length,
-    open: tickets.filter((t) => t.status === "open").length,
-    pending: tickets.filter((t) => t.status === "pending").length,
-  };
-
+export default async function TicketsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const operator = await requirePageOperator("read");
+  const filters = inboxFilters(await searchParams);
+  const [rows, counts, partners, operators] = await Promise.all([
+    backend.listTickets(filters, operator.id).catch(() => null),
+    backend.ticketCounts(operator.id).catch(() => null),
+    backend
+      .listPartners()
+      .then((all) => all.map((p) => ({ id: p.id, name: p.name })).sort((a, b) => a.name.localeCompare(b.name, "es")))
+      .catch(() => null),
+    backend.listTicketOperators(operator.id).catch(() => null),
+  ]);
   return (
-    <>
-      <PageHeader
-        title="Tickets de partners"
-        description="Bandeja de la plataforma. Los tickets los abre el partner en la consola; aquí se leen y se cierra el estado."
-      />
-
-      <div className="flex items-center gap-6 text-sm text-muted-foreground">
-        <span>
-          <strong className="text-foreground tabular-nums">{counts.total}</strong>{" "}
-          tickets
-        </span>
-        <span>
-          <strong className="text-foreground tabular-nums">{counts.open}</strong>{" "}
-          abiertos
-        </span>
-        {counts.pending > 0 ? (
-          <span>
-            <strong className="text-foreground tabular-nums">
-              {counts.pending}
-            </strong>{" "}
-            pendientes
-          </span>
-        ) : null}
-      </div>
-
-      <div className="rounded-md border border-border bg-card overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Ref</TableHead>
-              <TableHead>Partner</TableHead>
-              <TableHead>Tema</TableHead>
-              <TableHead>Estado</TableHead>
-              <TableHead className="hidden md:table-cell text-right">
-                Abierto
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {tickets.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={5}
-                  className="py-12 text-center text-muted-foreground"
-                >
-                  Sin tickets. Cuando un partner confirme un escalado en la
-                  consola, aparece aquí.
-                </TableCell>
-              </TableRow>
-            ) : (
-              tickets.map((ticket) => (
-                <TableRow
-                  key={ticket.id}
-                  className="transition-colors hover:bg-muted/40"
-                >
-                  <TableCell>
-                    <Link
-                      href={`/tickets/${ticket.id}`}
-                      className="font-mono text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-                    >
-                      {ticket.ticket_ref}
-                    </Link>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-col gap-1">
-                      <Link
-                        href={`/partners/${ticket.partner_id}`}
-                        className="flex flex-col gap-1 outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-                      >
-                        <span className="font-medium">{ticket.partner_name}</span>
-                        <span className="text-xs font-mono text-muted-foreground">
-                          {ticket.partner_slug}
-                        </span>
-                      </Link>
-                      <span className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                        <Link href={`/partners/${ticket.partner_id}/wallet`} className="hover:underline">
-                          Consumo
-                        </Link>
-                        <Link href={`/partners/${ticket.partner_id}/models`} className="hover:underline">
-                          Modelos
-                        </Link>
-                        <Link href={`/partners/${ticket.partner_id}/knowledge`} className="hover:underline">
-                          Conocimiento
-                        </Link>
-                        <Link href={`/partners/${ticket.partner_id}/audit`} className="hover:underline">
-                          Auditoría
-                        </Link>
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <span className="flex flex-col gap-1">
-                      <span className="font-mono text-xs">{ticket.topic}</span>
-                      <Badge variant="outline" className="w-fit">
-                        {ticket.category}
-                      </Badge>
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-2">
-                      <StatusDot tone={STATUS_TONE[ticket.status] ?? "muted"} />
-                      <span>{STATUS_LABEL[ticket.status] ?? ticket.status}</span>
-                    </span>
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell text-right text-muted-foreground tabular-nums">
-                    {relativeTime(ticket.opened_at)}
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
-    </>
+    <TicketInbox
+      filters={filters}
+      rows={rows}
+      counts={counts}
+      partners={partners}
+      operators={operators}
+      canOperate={can(operator, "operate")}
+      now={requestTime()}
+    />
   );
 }

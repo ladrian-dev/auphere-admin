@@ -15,11 +15,11 @@ export type SearchIndex = {
  * fails comes back empty and the palette says so — the others still work.
  */
 export async function loadSearchIndexAction(): Promise<{ index: SearchIndex; partial: boolean }> {
-  await requireOperator("read");
+  const operator = await requireOperator("read");
   const [partners, tenants, tickets] = await Promise.allSettled([
     backend.listPartners(),
     backend.listTenants(),
-    backend.listTickets({ status: "open" }),
+    backend.listTickets({ view: "open" }, operator.id),
   ]);
   return {
     partial: [partners, tenants, tickets].some((r) => r.status === "rejected"),
@@ -30,7 +30,7 @@ export async function loadSearchIndexAction(): Promise<{ index: SearchIndex; par
         tenants.status === "fulfilled" ? tenants.value.map((t) => ({ id: t.id, name: t.name, slug: t.slug })) : [],
       tickets:
         tickets.status === "fulfilled"
-          ? tickets.value.map((t) => ({ id: t.id, ref: t.ticket_ref, topic: t.topic, partner: t.partner_name }))
+          ? tickets.value.map((t) => ({ id: t.ticket_ref, ref: t.ticket_ref, topic: t.title, partner: t.partner?.name ?? "Interno" }))
           : [],
     },
   };

@@ -59,12 +59,17 @@ después hay 132 funciones: 37 de `operate` (sale la vieja y entra la de pausar)
 - tenants/[id]/agent/evals/actions.ts · `deleteCaseAction`
 - tenants/[id]/agent/evals/actions.ts · `triggerRunAction`
 
-#### `operate` — 37
+#### `operate` — 40
+
+La spec 087 (2026-12-01) cambió `patchTicketStatus` por las cuatro acciones de `tickets/actions.ts`.
 
 - partners/[id]/modules/actions.ts · `setPartnerAccessAction`
 - partners/[id]/modules/actions.ts · `setPartnerBetaChannelsAction`
-- partners/actions.ts · `patchTicketStatus`
 - partners/actions.ts · `setPartnerModels`
+- tickets/actions.ts · `addTicketNoteAction`
+- tickets/actions.ts · `createTicketAction`
+- tickets/actions.ts · `patchTicketAction`
+- tickets/actions.ts · `replyTicketAction`
 - partners/actions.ts · `updatePartnerAction`
 - signups/actions.ts · `resendSignupAction`
 - tenants/[id]/_integrations/actions.ts · `deleteOverrideAction`
@@ -190,7 +195,7 @@ después hay 132 funciones: 37 de `operate` (sale la vieja y entra la de pausar)
 - models/actions.ts · `unavailableAction`
 - router/actions.ts · `saveProfileAction`
 
-## Rutas (10)
+## Rutas (12)
 
 | Ruta | Verbo | Permiso |
 |---|---|---|
@@ -204,6 +209,8 @@ después hay 132 funciones: 37 de `operate` (sale la vieja y entra la de pausar)
 | `api/qa/threads/[threadId]/audit` | GET | `qa` |
 | `api/qa/threads/[threadId]/stream` | GET | `qa` |
 | `(dashboard)/partners/[id]/charges/[chargeId]/invoice` | GET | `read` |
+| `api/tickets/uploads` | POST | `operate` |
+| `api/tickets/attachments/[id]` | GET | `read` |
 
 Las siete de QA miraban el rol con `requireQAOperator()`; las dos de conversaciones, no. La de la factura vive dentro de `(dashboard)` y la encontró el compilador al implementar (2026-11-25): por eso la prueba estructural barre todo `route.ts` de `app`, no solo `app/api`.
 
