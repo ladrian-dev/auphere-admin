@@ -9,6 +9,8 @@ import { Text } from "@/ui/text";
 
 /** How far a row travels before letting go does the action (the design's 84 pt). */
 export const SWIPE_THRESHOLD = 84;
+/** How far a finger must travel sideways before the row starts to follow it. */
+export const SWIPE_START = 28;
 /** The width the action's ground opens to. */
 const PANEL = 104;
 
@@ -52,6 +54,10 @@ export function SwipeRow({
       testID={testID}
       enabled={enabled}
       friction={1}
+      // Owner, 2026-12-01: a vertical scroll that drifts sideways must not drag the row — it starts only
+      // after a clearly horizontal move (the library's 10 pt grabbed it while scrolling).
+      dragOffsetFromLeft={SWIPE_START}
+      dragOffsetFromRight={-SWIPE_START}
       leftThreshold={SWIPE_THRESHOLD}
       rightThreshold={SWIPE_THRESHOLD}
       overshootFriction={8}

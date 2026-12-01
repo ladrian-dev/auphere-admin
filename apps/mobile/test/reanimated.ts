@@ -56,6 +56,7 @@ export const FadeInDown = builder("FadeInDown");
 export const FadeOut = builder("FadeOut");
 export const FadeInUp = builder("FadeInUp");
 export const FadeOutDown = builder("FadeOutDown");
+export const SlideInDown = builder("SlideInDown");
 export const LinearTransition = builder("LinearTransition");
 export const ReduceMotion = { System: "system", Always: "always", Never: "never" };
 

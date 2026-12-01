@@ -23,7 +23,9 @@ describe("gen-tokens", () => {
     // Dark: the primary stays the brand green; the ground is the warm ink, not green.
     expect(tokens.dark.primary).toBe("#2CC295");
     expect(tokens.dark.background).not.toBe(tokens.light.background);
-    expect(tokens.dark.foreground).toBe(tokens.light.background);
+    // Owner, 2026-12-01: the app's dark is the demo's — its ink is a softer white than the light ground.
+    expect(tokens.dark.foreground).toBe("#E8F1EE");
+    expect(tokens.dark.mutedForeground).toBe("#95A6A0");
   });
 
   it("keeps the motion budget under 300 ms", () => {

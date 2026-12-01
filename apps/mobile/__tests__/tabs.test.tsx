@@ -55,8 +55,16 @@ describe("the header on iOS 26 (spec 042, T060, T061, R1.1, R1.4, R3.1, R4.6)", 
     const opts = (await renderHook(() => useTabStackOptions())).result.current as Record<string, unknown>;
     expect((opts.headerTitleStyle as { fontSize?: number }).fontSize).toBe(type.title.fontSize);
     expect(opts.headerRight).toBeDefined();
+    // Spec 087, R6.1: the one button sits in a circle, as in the demo.
+    await render(<>{(opts.headerRight as () => React.ReactNode)()}</>);
+    expect(screen.getByTestId("header-group")).toBeTruthy();
     await render(<SettingsToolbar />);
     expect(screen.queryByTestId("toolbar-right")).toBeNull();
+    // Spec 087, R9.3/R9.5: the bar has no ground of its own; the screen's ground and its aurora run under it.
+    expect(opts.headerStyle).toBeUndefined();
+    await render(<>{(opts.headerBackground as () => React.ReactNode)()}</>);
+    expect(screen.getByTestId("aurora-ground")).toBeTruthy();
+    expect(screen.getByTestId("aurora")).toBeTruthy();
     os.restore();
   });
 });
@@ -140,3 +148,4 @@ describe("tabs from /me.nav", () => {
     expect(firstRoute(["bookings"])).toBeNull();
   });
 });
+

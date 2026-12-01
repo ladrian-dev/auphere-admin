@@ -69,16 +69,18 @@ jest.mock("@/api/endpoints", () => ({
     return mockEndpoints;
   },
 }));
-const mockSwipes = new Map<string, { enabled: boolean; onSwipeableOpen: (d: string) => void }>();
+const mockSwipes = new Map<string, { enabled: boolean; onSwipeableOpen: (d: string) => void; dragOffsetFromLeft?: number; dragOffsetFromRight?: number }>();
 jest.mock("react-native-gesture-handler/ReanimatedSwipeable", () => {
   const RN = jest.requireActual<typeof import("react-native")>("react-native");
-  function Swipeable(p: { testID: string; enabled: boolean; onSwipeableOpen: (d: string) => void; children: ReactElement }) {
+  function Swipeable(p: { testID: string; enabled: boolean; onSwipeableOpen: (d: string) => void; dragOffsetFromLeft?: number; dragOffsetFromRight?: number; children: ReactElement }) {
     mockSwipes.set(p.testID, p);
     return <RN.View testID={p.testID}>{p.children}</RN.View>;
   }
   return { __esModule: true, SwipeDirection: { LEFT: "left", RIGHT: "right" }, default: Swipeable };
 });
 const mockOptions: { current: Record<string, unknown> | null } = { current: null };
+/** Draws the header's right buttons inside the screen, for the Android search (owner, 2026-12-01). */
+let mockRenderRight = false;
 jest.mock("expo-router", () => {
   function Toolbar() {
     return null;
@@ -86,9 +88,15 @@ jest.mock("expo-router", () => {
   Toolbar.Button = function ToolbarButton() {
     return null;
   };
-  return {
+  return { useLocalSearchParams: () => ({}),
     router: { push: jest.fn() },
-    Stack: { Screen: ({ options }: { options: Record<string, unknown> }) => ((mockOptions.current = options), null), Toolbar },
+    Stack: {
+      Screen: ({ options }: { options: Record<string, unknown> }) => {
+        mockOptions.current = options;
+        return mockRenderRight && typeof options.headerRight === "function" ? (options.headerRight as () => React.ReactNode)() : null;
+      },
+      Toolbar,
+    },
   };
 });
 jest.mock("expo-image", () => ({ Image: () => null }));
@@ -199,24 +207,82 @@ describe("compact rows (R9.1, R21.2)", () => {
   });
 });
 
-describe("the channel (R9.2, R10.2, R10.3)", () => {
-  it("one channel: no selector", async () => {
+/** Owner, 2026-12-01: every filter lives in one sheet behind «Filtros». */
+const openFilters = async () => fireEvent.press(screen.getByRole("button", { name: /^Filtros: / }));
+
+describe("the channel (R9.2, R10.2, R10.3; owner 2026-12-01: one «Filtros» sheet)", () => {
+  it("one channel: no channel section", async () => {
     mockLists.open = state({ data: page([conv("c1")], ["whatsapp"]) });
     await render(<Bandeja />);
-    expect(screen.queryByRole("button", { name: /^Canal:/ })).toBeNull();
+    await openFilters();
+    expect(screen.queryByRole("radio", { name: "Todos los canales" })).toBeNull();
   });
 
-  it("several: «Todos los canales», and choosing one reads that channel only", async () => {
+  it("several: «Todos los canales» and each channel, chosen at once; the button says it", async () => {
     mockLists.open = state({ data: page([conv("c1")], ["instagram", "whatsapp"]) });
     await render(<Bandeja />);
-    await fireEvent.press(screen.getByRole("button", { name: "Canal: Todos los canales" }));
-    const [title, options] = mockActions.mock.calls[0] as [string, { label: string; onPress: () => void }[]];
-    expect(title).toBe("Canal");
-    expect(options.map((o) => o.label)).toEqual(["Todos los canales", "Instagram", "WhatsApp"]);
-    await act(async () => options[1]!.onPress());
+    expect(screen.getByRole("button", { name: "Filtros: Abiertas" })).toBeTruthy();
+    await openFilters();
+    expect(screen.getByRole("radio", { name: "Todos los canales" }).props.accessibilityState).toEqual({ checked: true });
+    await fireEvent.press(screen.getByRole("radio", { name: "Instagram" }));
     expect(mockCalls).toHaveBeenLastCalledWith("resolved", "", null, "instagram", false);
     expect(mockCalls.mock.calls.some((c) => c[0] === "all" && c[3] === "instagram")).toBe(true);
-    expect(screen.getByRole("button", { name: "Canal: Instagram" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Instagram" }).props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByRole("button", { name: "Filtros: Abiertas · Instagram" })).toBeTruthy();
+  });
+
+  it("«Quitar filtros» goes back to the open ones of every channel", async () => {
+    mockLists.open = state({ data: page([conv("c1")], ["instagram", "whatsapp"]) });
+    await render(<Bandeja />);
+    await openFilters();
+    expect(screen.queryByRole("button", { name: "Quitar filtros" })).toBeNull();
+    await fireEvent.press(screen.getByRole("radio", { name: "WhatsApp" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Quitar filtros" }));
+    expect(screen.getByRole("radio", { name: "Todos los canales" }).props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByRole("button", { name: "Filtros: Abiertas" })).toBeTruthy();
+  });
+});
+
+describe("comfortable to scroll (owner, 2026-12-01: «hipersensibilidad»)", () => {
+  it("a row starts to follow the finger only after a clearly sideways move, not the library's 10 pt", async () => {
+    mockLists.open = state({ data: page([conv("c1")]) });
+    await render(<Bandeja />);
+    const swipe = mockSwipes.get("swipe-c1")!;
+    expect(swipe.dragOffsetFromLeft).toBe(28);
+    expect(swipe.dragOffsetFromRight).toBe(-28);
+  });
+
+  it("lifting the finger after a scroll does not open the chat; a tap in place does", async () => {
+    const { router } = require("expo-router") as { router: { push: jest.Mock } };
+    router.push.mockClear();
+    mockLists.open = state({ data: page([conv("c1")]) });
+    await render(<Bandeja />);
+    const row = screen.getByTestId("conversation-c1");
+    await fireEvent(row, "pressIn", { nativeEvent: { pageX: 100, pageY: 300 } });
+    await fireEvent(row, "press", { nativeEvent: { pageX: 104, pageY: 340 } });
+    expect(router.push).not.toHaveBeenCalled();
+    await fireEvent(row, "pressIn", { nativeEvent: { pageX: 100, pageY: 300 } });
+    await fireEvent(row, "press", { nativeEvent: { pageX: 103, pageY: 304 } });
+    expect(router.push).toHaveBeenCalledWith("/conversacion/c1");
+  });
+});
+
+describe("search on Android (owner, 2026-12-01: in the Bandeja's header, not in the tab bar)", () => {
+  it("a search button beside Ajustes opens the field over the list; closing it clears what was typed", async () => {
+    const { Platform } = require("react-native") as typeof import("react-native");
+    const os = jest.replaceProperty(Platform, "OS", "android");
+    mockLists.open = state({ data: page([conv("c1")]) });
+    mockRenderRight = true;
+    await render(<Bandeja />);
+    expect(mockOptions.current?.headerSearchBarOptions).toBeUndefined();
+    expect(screen.getByLabelText("Abrir ajustes")).toBeTruthy();
+    expect(screen.queryByTestId("inbox-search")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Buscar" }));
+    expect(screen.getByTestId("inbox-search")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Cerrar la búsqueda" }));
+    expect(screen.queryByTestId("inbox-search")).toBeNull();
+    mockRenderRight = false;
+    os.restore();
   });
 });
 
@@ -243,9 +309,8 @@ describe("search (R10)", () => {
     mockLists.open = state({ data: page([], ["instagram", "whatsapp"]) });
     mockLists.resolved = state({ data: page([]) });
     await render(<Bandeja />);
-    await fireEvent.press(screen.getByRole("button", { name: "Canal: Todos los canales" }));
-    const options = mockActions.mock.calls[0]![1] as { onPress: () => void }[];
-    await act(async () => options[2]!.onPress());
+    await openFilters();
+    await fireEvent.press(screen.getByRole("radio", { name: "WhatsApp" }));
     await typeIn("urgencia");
     await waitFor(() => expect(screen.getByText("Nada coincide con «urgencia»")).toBeTruthy());
     expect(screen.getByText(/Buscaste solo en WhatsApp\./)).toBeTruthy();
@@ -348,6 +413,7 @@ describe("each filter's own empty (R3.1)", () => {
   ])("%s empty: %s", async (chip, title, body) => {
     mockLists.open = state({ data: page([]) });
     await render(<Bandeja />);
+    await openFilters();
     await fireEvent.press(screen.getByRole("radio", { name: chip }));
     expect(screen.getByText(title)).toBeTruthy();
     expect(screen.getByText(body)).toBeTruthy();

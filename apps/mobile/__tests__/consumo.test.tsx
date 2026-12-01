@@ -132,30 +132,36 @@ it("a failed read is an error with retry, never zeros", async () => {
  * long does it last?», says whom to talk to, and never makes up a date.
  */
 describe("the answer first (R13)", () => {
-  it("«Te alcanza hasta el <día> <n>» at the 7-day pace, and whom to talk to", async () => {
+  it("how long and until when on one line, at the 7-day pace, and whom to talk to (owner, 2026-12-01: less text)", async () => {
     await view();
     // 8 October plus 11 whole days: Monday 19.
-    expect(screen.getByText("Te alcanza hasta el lunes 19")).toBeTruthy();
-    // Spec 069 (R18.1, R18.2): the pace line says for how long, and whom to ask is «Pídeselo a {partner}».
-    expect(screen.getByText("Para unos 11 días, al ritmo de los últimos 7 días.")).toBeTruthy();
-    expect(screen.getByText("¿Necesitas más saldo? Pídeselo a Auphere.")).toBeTruthy();
+    const line = screen.getByText("Para unos 11 días · hasta el lunes 19");
+    // The pace's basis stays for the screen reader.
+    expect(line.props.accessibilityLabel).toBe("Para unos 11 días, hasta el lunes 19, al ritmo de los últimos 7 días.");
+    expect(screen.getByText("¿Más saldo? Pídeselo a Auphere.")).toBeTruthy();
   });
 
   it("says the month when it is not this one", async () => {
     await view({ summary: summary({ balance: { assigned: true, remaining_cents: 3013, cap_cents: 5000, days_left: 26.4, month_days_left: 24, currency: "USD" } }) });
-    expect(screen.getByText("Te alcanza hasta el martes 3 de noviembre")).toBeTruthy();
+    expect(screen.getByText(/hasta el 3 de noviembre$/)).toBeTruthy();
+  });
+
+  it("another year, short: «31 mar 2027»; the screen reader hears the whole day", async () => {
+    const { untilDayShort, untilDay } = require("@/lib/panel-model") as typeof import("@/lib/panel-model");
+    expect(untilDayShort("2027-03-31", "2026-12-01", "es")).toBe("31 mar 2027");
+    expect(untilDayShort("2026-12-19", "2026-12-01", "es")).toBe(untilDay("2026-12-19", "2026-12-01", "es"));
   });
 
   it("takes the API's own date when it gives one", async () => {
     const balance = { assigned: true, remaining_cents: 3013, cap_cents: 5000, days_left: 11, runs_out_on: "2026-10-17" };
     await view({ summary: summary({ balance } as Partial<UsageSummary>) });
-    expect(screen.getByText("Te alcanza hasta el sábado 17")).toBeTruthy();
+    expect(screen.getByText(/hasta el sábado 17$/)).toBeTruthy();
   });
 
   it("with a partner, names it", async () => {
     await view({ contact: { kind: "partner", name: "Amacrux Demo" } });
     // Spec 069 (R18.2): «Pídeselo a {partner}», as text.
-    expect(screen.getByText("¿Necesitas más saldo? Pídeselo a Amacrux Demo.")).toBeTruthy();
+    expect(screen.getByText("¿Más saldo? Pídeselo a Amacrux Demo.")).toBeTruthy();
   });
 
   it.each([
@@ -165,7 +171,7 @@ describe("the answer first (R13)", () => {
   ])("%s: says it, and no date", async (_name, balance, line) => {
     await view({ summary: summary({ balance } as Partial<UsageSummary>) });
     expect(screen.getByText(line)).toBeTruthy();
-    expect(screen.queryByText(/Te alcanza hasta/)).toBeNull();
+    expect(screen.queryByText(/hasta el/)).toBeNull();
   });
 
   it("the chart says its period and its total (R13.3)", async () => {

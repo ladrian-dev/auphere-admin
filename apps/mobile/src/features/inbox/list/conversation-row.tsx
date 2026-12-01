@@ -1,5 +1,5 @@
 import type { ImageSource } from "expo-image";
-import { memo } from "react";
+import { memo, useRef } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityActionEvent, type AccessibilityActionInfo } from "react-native";
 
 import type { Conversation } from "@/api/endpoints";
@@ -22,6 +22,11 @@ import { channelName, channelOf, initialsOf, isWaitingRow, modeLine, previewOf, 
  * wait is said under it. The whole row is one button with one spoken
  * sentence; its swipe actions are also its accessibility actions (R3.4).
  */
+/** How far a finger may travel between pressing and lifting and still be a tap. */
+const TAP_SLOP = 10;
+/** A press shows only once the finger rests this long: a scroll that starts on a row does not flash it. */
+const PRESS_DELAY_MS = 90;
+
 export const ConversationRow = memo(function ConversationRow({
   c,
   now,
@@ -50,6 +55,7 @@ export const ConversationRow = memo(function ConversationRow({
   onPress: (id: string) => void;
 }) {
   const { colors } = useTheme();
+  const from = useRef<{ x: number; y: number } | null>(null);
   const time = c.last_message ? rowTime(c.last_message.at, now, locale, t) : "";
   // Spec 056 (7.1): the agent's reason in words — a code never reaches the screen.
   const preview = pinned && c.waiting?.reason ? reasonText(c.waiting.reason, t) : previewOf(c, t);
@@ -82,8 +88,18 @@ export const ConversationRow = memo(function ConversationRow({
       accessibilityLabel={spoken}
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}
-      onPress={() => onPress(c.id)}
-      android_ripple={{ color: colors.muted }}
+      // Owner, 2026-12-01: lifting the finger after a scroll must not open a chat — a press that travelled
+      // more than `TAP_SLOP` is a scroll, not a tap — and the press shows only once the finger rests.
+      onPressIn={(e) => {
+        from.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+      }}
+      onPress={(e) => {
+        const start = from.current;
+        const moved = start ? Math.hypot(e.nativeEvent.pageX - start.x, e.nativeEvent.pageY - start.y) : 0;
+        if (moved <= TAP_SLOP) onPress(c.id);
+      }}
+      unstable_pressDelay={PRESS_DELAY_MS}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.muted : colors.card }]}
       testID={`conversation-${c.id}`}
     >

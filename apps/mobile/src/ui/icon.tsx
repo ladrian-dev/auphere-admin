@@ -19,11 +19,11 @@ import CalendarX from "lucide-react-native/icons/calendar-x";
 import ChartColumn from "lucide-react-native/icons/chart-column";
 import Check from "lucide-react-native/icons/check";
 import CheckCheck from "lucide-react-native/icons/check-check";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import CircleAlert from "lucide-react-native/icons/circle-alert";
 import CircleCheck from "lucide-react-native/icons/circle-check";
-import CircleUser from "lucide-react-native/icons/circle-user";
 import Clock from "lucide-react-native/icons/clock";
 import Coins from "lucide-react-native/icons/coins";
 import DoorOpen from "lucide-react-native/icons/door-open";
@@ -50,6 +50,7 @@ import MailCheck from "lucide-react-native/icons/mail-check";
 import MessageCircle from "lucide-react-native/icons/message-circle";
 import MessageSquareQuote from "lucide-react-native/icons/message-square-quote";
 import MessageSquareText from "lucide-react-native/icons/message-square-text";
+import MessageCircleMore from "lucide-react-native/icons/message-circle-more";
 import MessagesSquare from "lucide-react-native/icons/messages-square";
 import Minus from "lucide-react-native/icons/minus";
 import Moon from "lucide-react-native/icons/moon";
@@ -63,6 +64,8 @@ import RotateCw from "lucide-react-native/icons/rotate-cw";
 import Search from "lucide-react-native/icons/search";
 import Shield from "lucide-react-native/icons/shield";
 import SlidersHorizontal from "lucide-react-native/icons/sliders-horizontal";
+import ListFilter from "lucide-react-native/icons/list-filter";
+import Settings from "lucide-react-native/icons/settings";
 import Smartphone from "lucide-react-native/icons/smartphone";
 import Sparkles from "lucide-react-native/icons/sparkles";
 import Store from "lucide-react-native/icons/store";
@@ -128,8 +131,10 @@ export const icons = {
   home: { lucide: House, ios: "house", android: "home" },
   inbox: { lucide: Inbox, ios: "tray", android: "inbox" },
   usage: { lucide: ChartColumn, ios: "chart.bar", android: "bar_chart" },
-  settings: { lucide: CircleUser, ios: "person.crop.circle", android: "account_circle" },
+  // Spec 087, R10.2: the way to Ajustes is a gear (owner, 2026-12-01).
+  settings: { lucide: Settings, ios: "gearshape", android: "settings" },
   more: { lucide: Ellipsis, ios: "ellipsis.circle", android: "more_vert" },
+  filter: { lucide: ListFilter, ios: "line.3.horizontal.decrease.circle", android: "filter_list" },
   giveBack: { lucide: Undo2, ios: "arrow.uturn.backward", android: "undo" },
   unread: { lucide: Mail, ios: "envelope.badge", android: "mark_email_unread" },
   reopen: { lucide: RotateCcw, ios: "arrow.counterclockwise", android: "restart_alt" },
@@ -152,6 +157,8 @@ export const icons = {
   bell: { lucide: Bell, ios: "bell", android: "notifications" },
   external: { lucide: ExternalLink, ios: "arrow.up.right.square", android: "open_in_new" },
   chevron: { lucide: ChevronRight, ios: "chevron.right", android: "chevron_right" },
+  chevronDown: { lucide: ChevronDown, ios: "chevron.down", android: "expand_more" },
+  allChannels: { lucide: MessageCircleMore, ios: "ellipsis.bubble", android: "forum" },
   close: { lucide: X, ios: "xmark", android: "close" },
   retry: { lucide: RotateCw, ios: "arrow.clockwise", android: "refresh" },
   person: { lucide: User, ios: "person", android: "person" },

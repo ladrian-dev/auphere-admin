@@ -37,7 +37,7 @@ describe("Entrar, as the design draws it (R5.1)", () => {
   it("the brand, the headline in the display style, and the card with every way in", async () => {
     await render(<SignIn />);
     expect(screen.getByText("Auphere")).toBeTruthy();
-    const headline = screen.getByRole("header", { name: "Tus clientes, siempre accesibles" });
+    const headline = screen.getByRole("header", { name: "Ningún cliente sin respuesta" });
     expect(headline.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontSize: 28, lineHeight: 34, fontWeight: "600" })]));
     expect(screen.getByLabelText("Correo")).toBeTruthy();
     expect(screen.getByLabelText("Contraseña")).toBeTruthy();

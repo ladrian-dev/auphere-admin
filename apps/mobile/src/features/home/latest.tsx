@@ -93,7 +93,7 @@ function LatestRow({ c, agents, t, onOpen }: { c: Conversation; agents: readonly
       accessibilityRole="button"
       accessibilityLabel={spoken}
       onPress={() => onOpen(c.id)}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [styles.row, pressed ? { backgroundColor: colors.muted } : null]}
       testID={`home-latest-${c.id}`}
     >

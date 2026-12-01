@@ -22,14 +22,14 @@ const t: T = (k, v) => translate("es", k, v);
 const noop = () => undefined;
 
 describe("the day header (R2.2, R2.3, R2.4)", () => {
-  it("marks today and the closed days in the strip, and offers «Hoy» only away from today", async () => {
+  it("marks today and the closed days in the strip; today is reached from the strip, with no «Hoy» button (owner, 2026-12-01)", async () => {
     const onDate = jest.fn();
     await render(
       <DayHeader period="day" onPeriod={noop} date="2026-10-24" today={TODAY} onDate={onDate} config={servicesConfig} view="list" onView={noop} t={t} locale="es" />,
     );
-    expect(screen.getByLabelText("Jueves, 22 de octubre, hoy")).toBeTruthy();
     expect(screen.getByLabelText("Domingo, 25 de octubre, cerrado")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Hoy"));
+    expect(screen.queryByRole("button", { name: "Volver a hoy" })).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Jueves, 22 de octubre, hoy"));
     expect(onDate).toHaveBeenCalledWith(TODAY);
   });
 

@@ -4,6 +4,8 @@ import { StatusBar } from "expo-status-bar";
 import { use, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, TextInput, View, useWindowDimensions } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+
+import { useScrollWhenNeeded } from "@/lib/use-scroll-when-needed";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
 import { useAppConfig } from "@/api/hooks";
@@ -97,6 +99,9 @@ export default function SignIn() {
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState<"password" | "google" | null>(null);
   const [message, setMessage] = useState<MessageKey | null>(null);
+  // Spec 087, R3.2: once the content moves (the keyboard lifts it), the status bar gets the brand's ground behind it.
+  const [scrolled, setScrolled] = useState(false);
+  const fit = useScrollWhenNeeded();
 
   const closed = state.status === "signed-out" && state.closedReason ? (CLOSED[state.closedReason] ?? "app.closed.unknown") : null;
   const shown = message ?? (online ? closed : "app.signIn.offline");
@@ -154,7 +159,8 @@ export default function SignIn() {
 
   // The hero is the brand's dark ground in both themes: what sits on it uses the dark palette.
   const onHero = themeFor("dark").colors;
-  const heroMin = Math.round(Math.min(420, Math.max(300, height * 0.45)));
+  // Spec 087, R3.3: on a phone of ~800 dp everything, Google's note included, fits above the gesture bar.
+  const heroMin = Math.round(Math.min(380, Math.max(260, height * 0.38)));
 
   return (
     <View style={[styles.fill, { backgroundColor: colors.background }]}>
@@ -162,9 +168,17 @@ export default function SignIn() {
       <StatusBar style="light" />
       <KeyboardAwareScrollView
         contentContainerStyle={styles.scroll}
+        // Owner, 2026-12-01: Entrar does not scroll — only when its content does not fit (the largest text).
+        {...fit}
+        overScrollMode="never"
         bounces={false}
         bottomOffset={112}
         keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          const moved = e.nativeEvent.contentOffset.y > 0;
+          if (moved !== scrolled) setScrolled(moved);
+        }}
         testID="entry-scroll"
       >
         <LiquidHero style={{ minHeight: heroMin }}>
@@ -286,12 +300,16 @@ export default function SignIn() {
           )}
         </View>
       </KeyboardAwareScrollView>
+      {scrolled ? (
+        <View testID="status-scrim" pointerEvents="none" style={[styles.scrim, { height: insets.top, backgroundColor: colors.brandGround }]} />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  scrim: { position: "absolute", top: 0, left: 0, right: 0 },
   scroll: { flexGrow: 1 },
   // The card rises 28 pt over the hero; the headline keeps clear of it.
   hero: { flex: 1, justifyContent: "space-between", paddingHorizontal: 24, paddingBottom: 56, gap: 24 },

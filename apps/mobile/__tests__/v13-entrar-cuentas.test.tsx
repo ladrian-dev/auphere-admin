@@ -1,5 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
+// Each screen is required cold in its test: under a busy machine that took over 5 s.
+jest.setTimeout(20_000);
+
 /**
  * Spec 069 (R20.1, R1.4; design §3.3): «No es cliente» and «Sin acceso» keep
  * what they do (spec 031, R1.5 and R1.6) with the design's look — the icon

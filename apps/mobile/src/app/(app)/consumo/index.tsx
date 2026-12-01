@@ -13,7 +13,7 @@ import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { useActions } from "@/ui/actions";
 import { useOnline } from "@/ui/online";
 import { ScrollScreen } from "@/ui/screen";
-import { OfflineBanner } from "@/ui/states";
+import { OfflineBanner, OfflineEmpty } from "@/ui/states";
 
 /**
  * Consumo (R4.2; spec 069, R18): read-only, the client's own money, in its six
@@ -70,9 +70,11 @@ export default function Consumo() {
             t={t}
             locale={locale}
             onRetry={() => void summary.refetch()}
-            onWeb={() => void WebBrowser.openBrowserAsync(`${CONSOLE_URL}/usage`)}
+            onWeb={() => void Promise.resolve(WebBrowser.openBrowserAsync(`${CONSOLE_URL}/usage`)).catch(() => undefined)}
             contact={me.data?.balance_contact ?? null}
           />
+        ) : !online ? (
+          <OfflineEmpty title={t("demo.offline.title")} body={t("demo.offline.body")} />
         ) : (
           <UsageSkeleton />
         )}

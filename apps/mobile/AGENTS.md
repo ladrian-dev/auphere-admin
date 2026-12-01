@@ -44,7 +44,7 @@ la sustituye.
   - La app arranca en iOS 16.4. Sin `isLiquidGlassAvailable()`, la superficie
     se queda como hoy.
   - «Reducir transparencia» y «Aumentar contraste» se respetan siempre.
-  - Android sigue en Material 3 Expressive, sin imitar el vidrio.
+  - Android no usa desenfoque: desde la spec 087 copia la forma de la demo (cápsulas opacas con filo y sombra).
 - **Se ve en el simulador o no está hecho.**
   - Capturas de iOS 26 en claro y oscuro, con texto grande y con «Reducir
     transparencia»; además, Android en claro y oscuro.
@@ -89,4 +89,4 @@ El aspecto lo manda el diseño aprobado por el owner. La spec está en `specs/06
   - Nada pasa de 300 ms ni rebota.
   - Con «Reducir movimiento», fundido o estado final, sin acortar esperas que no son animación.
 - **Datos de ejemplo:** `EXPO_PUBLIC_DEMO=1` en un build de desarrollo sirve toda la app con un negocio ficticio (`src/api/demo/`). Fuera de `__DEV__` no existe, y ningún perfil de `eas.json` lo activa (hay un test que lo comprueba).
-- **Android:** sigue en Material 3, sin vidrio imitado y con las mismas funciones que iOS.
+- **Android:** se ve como la demo desde la spec 087 (owner, 2026-11-30): cápsula de pestañas con lente y búsqueda aparte, botones de cabecera en círculos y cápsulas, sin desenfoque y con las mismas funciones que iOS.

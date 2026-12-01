@@ -95,7 +95,6 @@ export function ThreadFoot({
             online={online}
             t={t}
             onTakeOver={onTakeOver}
-            onGiveBack={onGiveBack}
             onReopen={onReopen}
             onReadMore={onReadMore}
             contactName={mode.kind === "waiting" ? contactName : null}

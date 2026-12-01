@@ -164,7 +164,7 @@ function SlotCell({ s, gap, on, now, t, onPress }: { s: Slot; gap: boolean; on: 
       accessibilityLabel={label}
       accessibilityState={{ selected: on }}
       onPress={onPress}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [
         styles.slot,
         gap ? styles.slotGap : null,
@@ -227,7 +227,7 @@ function CapacityRow({
         accessibilityRole="button"
         accessibilityLabel={`${spoken(r, look.label, t, unit)}, ${sub}`}
         onPress={() => onOpen(r)}
-        android_ripple={{ color: colors.muted }}
+        android_ripple={{ color: colors.ripple, foreground: true }}
         style={({ pressed }) => [styles.row, pressed ? { backgroundColor: colors.muted } : null]}
       >
         <View style={[styles.bubble, { backgroundColor: colors.accentSoft }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>

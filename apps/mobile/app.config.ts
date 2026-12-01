@@ -95,6 +95,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   locales: { es: "./locales/es.json", en: "./locales/en.json" },
   plugins: [
     "expo-router",
+    // Spec 087 (fluidez): the screen's highest refresh rate on Android.
+    "./plugins/with-high-refresh-rate",
     [
       "expo-splash-screen",
       {

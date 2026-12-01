@@ -23,7 +23,7 @@ import { LIQUID_SKSL, addWave, initialState, step, touch, type LiquidState } fro
  *   starts on the hero still scrolls the form above the keyboard.
  * - **It stands still** — one frame at `STILL_T`, deaf to the finger — with
  *   «Reducir movimiento» (R5.2), and for good when 30 frames in a row miss the
- *   50 fps budget after a short warm-up (R22.4, `framePace`). Until the setting is known it paints
+ *   25 fps budget after a short warm-up (R22.4, `framePace`; spec 087). Until the setting is known it paints
  *   the still frame, so nothing moves for a few frames before it.
  * - **It stops** when the screen loses focus or the app leaves the foreground;
  *   it resumes where it was (its own clock, not the wall's).

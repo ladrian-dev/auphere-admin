@@ -2,6 +2,7 @@ import { router, Stack } from "expo-router";
 import { useIsFocused } from "expo-router/react-navigation";
 import { RefreshControl, ScrollView, StyleSheet } from "react-native";
 
+import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import { useHome, useMe } from "@/api/hooks";
 import { useBizNow, useBizToday, useHasReservas, useReservasConfig, useReservasRange, useWaitlist } from "@/api/reservas-hooks";
 import { HomeView } from "@/features/home/home-view";
@@ -13,8 +14,9 @@ import { useLocale, useT } from "@/i18n/t";
 import { clock } from "@/lib/format";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { useTheme } from "@/theme/theme";
+import { useScreenGround } from "@/ui/aurora";
 import { useOnline } from "@/ui/online";
-import { OfflineBanner } from "@/ui/states";
+import { OfflineBanner, OfflineEmpty } from "@/ui/states";
 
 /**
  * Inicio (spec 069, R8): «Hola, {nombre}» as the large title, the day in four
@@ -24,9 +26,11 @@ import { OfflineBanner } from "@/ui/states";
  * No agents and no way into Negocio: neither is a client's module (spec 056, 2.6).
  */
 export default function Inicio() {
+  const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   const t = useT();
   const locale = useLocale();
   const { colors } = useTheme();
+  const ground = useScreenGround(); // spec 087, R9.3: no ground of its own over the aurora
   const online = useOnline();
   const focused = useIsFocused();
   const me = useMe();
@@ -52,9 +56,9 @@ export default function Inicio() {
       {/* Its own scroll, not `ScrollScreen`: the content grows to the screen so the bottom card stays in the thumb's reach. */}
       <ScrollView
         testID="inicio"
-        style={{ backgroundColor: colors.background }}
+        style={{ backgroundColor: ground }}
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 32)]}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.primaryText} colors={[colors.primaryDeep]} />}
       >
         {!online && home.data ? <OfflineBanner since={clock(new Date(home.dataUpdatedAt), locale)} /> : null}
@@ -76,6 +80,8 @@ export default function Inicio() {
             waiting={inbox.waiting}
             counts={counts.data ?? null}
           />
+        ) : !online ? (
+          <OfflineEmpty title={t("demo.offline.title")} body={t("demo.offline.body")} />
         ) : (
           <HomeSkeleton />
         )}

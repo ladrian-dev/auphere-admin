@@ -4,10 +4,11 @@ import { useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
+import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import { useBizToday, useJoinWaitlist, useReservasConfig } from "@/api/reservas-hooks";
 import { useLocale, useT } from "@/i18n/t";
 import { haptics } from "@/motion/haptics";
-import { useTheme } from "@/theme/theme";
+import { useScreenGround } from "@/ui/aurora";
 import { useOnline } from "@/ui/online";
 import { ErrorState, Skeleton } from "@/ui/states";
 import { useToast } from "@/ui/toast";
@@ -20,11 +21,12 @@ import { WaitlistAddForm } from "./waitlist-add";
  * (spec 069, R16.1). One key per attempt, so a double tap never adds twice.
  */
 export default function WaitlistAddScreen() {
+  const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   const t = useT();
   const locale = useLocale();
   const online = useOnline();
   const toast = useToast();
-  const { colors } = useTheme();
+  const ground = useScreenGround(); // spec 087, R9.3: no ground of its own over the aurora
   const config = useReservasConfig();
   const today = useBizToday(config.data);
   const join = useJoinWaitlist();
@@ -35,8 +37,8 @@ export default function WaitlistAddScreen() {
     <>
       <Stack.Screen options={{ title: t("reservas.wl.add.title"), headerLargeTitleEnabled: false }} />
       <KeyboardAwareScrollView
-        style={{ backgroundColor: colors.background }}
-        contentContainerStyle={styles.content}
+        style={{ backgroundColor: ground }}
+        contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 48)]}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         bottomOffset={24}

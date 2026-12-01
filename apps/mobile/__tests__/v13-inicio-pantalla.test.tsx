@@ -163,13 +163,17 @@ describe("the four tiles (R8.1, R8.2)", () => {
     expect(onUsage).toHaveBeenCalledTimes(2);
   });
 
-  it("Hoy wears the mint frame: the highlight's soft ground and its border (log, decision 2)", async () => {
+  it("Hoy looks like the other three tiles: no mint frame (spec 087, R7.1; owner, 2026-11-19)", async () => {
     await view();
     const today = screen.getByTestId("tile-today");
-    expect(within(today).getByTestId("tile-highlight")).toBeTruthy();
-    expect(StyleSheet.flatten(within(today).getByTestId("tile-highlight").props.style).backgroundColor).toBe(tokens.light.highlightSoft);
-    expect(StyleSheet.flatten(today.props.style).borderColor).toBe(tokens.light.highlight);
-    expect(within(screen.getByTestId("tile-balance")).queryByTestId("tile-highlight")).toBeNull();
+    expect(within(today).queryByTestId("tile-highlight")).toBeNull();
+    expect(StyleSheet.flatten(today.props.style).borderColor).toBe(StyleSheet.flatten(screen.getByTestId("tile-balance").props.style).borderColor);
+  });
+
+  it("the tile's kicker is the demo's small label, so «Conversaciones» fits on one line (spec 087, R7.2)", async () => {
+    await view();
+    const kicker = within(screen.getByTestId("tile-today")).getByText("Hoy");
+    expect(StyleSheet.flatten(kicker.props.style).fontSize).toBe(13);
   });
 
   it("Escenario 3: without Reservas there is no Hoy, and the other three fill the space (two, then one across)", async () => {
@@ -381,6 +385,42 @@ describe("whoever waits, at the bottom (R8.4)", () => {
     expect(screen.getByText("1 conversación espera a una persona")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Atender ahora" }));
     expect(onAttend).toHaveBeenCalledWith("c-first");
+  });
+
+  it("owner, 2026-12-01: the card goes right above «Lo último en la Bandeja», in the page — not pinned over the tab bar", async () => {
+    const h = home({ waiting: { count: 1, first_conversation_id: lucia.id } });
+    await view({ waiting: ready([lucia]), latest: ready([conv({ name: "Diego Ramírez" })]), home: h });
+    expect(screen.getByTestId("home-waiting")).toBeTruthy();
+    // In the page's own order: the card's testID comes before the latest's heading.
+    const order = JSON.stringify(screen.toJSON());
+    expect(order.indexOf("home-waiting")).toBeGreaterThan(-1);
+    expect(order.indexOf("home-waiting")).toBeLessThan(order.indexOf("Lo último en la Bandeja"));
+  });
+
+  it("its «X» closes it for that wait; someone else waiting brings it back", async () => {
+    const h = home({ waiting: { count: 1, first_conversation_id: lucia.id } });
+    await view({ waiting: ready([lucia]), home: h });
+    await fireEvent.press(screen.getByRole("button", { name: "Cerrar el aviso" }));
+    expect(screen.queryByTestId("home-waiting")).toBeNull();
+    await screen.rerender(element({ waiting: ready([lucia, other]), home: home({ waiting: { count: 2, first_conversation_id: lucia.id } }) }, { onRetry: jest.fn(), onAttend: jest.fn(), onUsage: jest.fn(), onInbox: jest.fn(), onReservas: jest.fn(), onOpen: jest.fn() }));
+    expect(screen.getByTestId("home-waiting")).toBeTruthy();
+  });
+
+  it("owner, 2026-12-01: the pinned card can be closed without attending — an «X» named for screen readers", async () => {
+    const { WaitingCard } = require("@/features/home/footer") as typeof import("@/features/home/footer");
+    const onDismiss = jest.fn();
+    const onAttend = jest.fn();
+    await render(<WaitingCard c={lucia} count={1} firstId={lucia.id} now={NOW} t={t} n={String} onAttend={onAttend} pinned onDismiss={onDismiss} />);
+    await fireEvent.press(screen.getByRole("button", { name: "Cerrar el aviso" }));
+    expect(onDismiss).toHaveBeenCalled();
+    expect(onAttend).not.toHaveBeenCalled();
+  });
+
+  it("closed, it stays closed for the same wait and comes back when someone else waits", () => {
+    const { pinnedKey } = require("@/features/home/home-view") as typeof import("@/features/home/home-view");
+    expect(pinnedKey({ c: lucia, count: 1, firstId: lucia.id })).toBe(pinnedKey({ c: lucia, count: 1, firstId: lucia.id }));
+    expect(pinnedKey({ c: lucia, count: 2, firstId: lucia.id })).not.toBe(pinnedKey({ c: lucia, count: 1, firstId: lucia.id }));
+    expect(pinnedKey({ c: other, count: 1, firstId: other.id })).not.toBe(pinnedKey({ c: lucia, count: 1, firstId: lucia.id }));
   });
 
   it("a reason given as a code is said in words, never as a code (spec 056, 7.1)", async () => {

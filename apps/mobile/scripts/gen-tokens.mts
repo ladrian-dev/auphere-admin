@@ -145,6 +145,77 @@ const APP_ROLES: Record<string, { light: Expr; dark: Expr }> = {
     light: { over: "var(--color-mountain-meadow)", alpha: 0.16, ground: "var(--card)" },
     dark: { over: "var(--color-mountain-meadow)", alpha: 0.16, ground: "var(--card)" },
   },
+  /**
+   * Spec 087 (Requisito 9): the demo's floating bars and controls. `glassFill`
+   * is what the capsule and the header's buttons are made of: translucent, so
+   * the content shows through (no blur on Android, 069 R4.3), but dense enough
+   * that their labels read over any row. `lens` marks the current tab;
+   * `segTrack` and `segThumb` are the segmented control's track and its thumb.
+   */
+  glassFill: {
+    light: "color-mix(in oklab, var(--card) 92%, transparent)",
+    dark: "color-mix(in oklab, var(--secondary) 92%, transparent)",
+  },
+  // Owner, 2026-12-01: the current tab on a lighter ground than the mint — white on the light bar, a light veil on the dark one.
+  lens: {
+    light: "var(--card)",
+    dark: "color-mix(in oklab, var(--foreground) 14%, transparent)",
+  },
+  segTrack: {
+    light: "color-mix(in oklab, var(--foreground) 7%, transparent)",
+    dark: "color-mix(in oklab, var(--foreground) 7%, transparent)",
+  },
+  segThumb: {
+    light: "var(--card)",
+    dark: { over: "var(--color-accent-soft)", alpha: 0.2, ground: "var(--card)" },
+  },
+  /**
+   * Spec 087, R10.7: the tab bar as the owner's references draw it — almost
+   * opaque, a light rim and a wide shadow, so it stands out from the ground
+   * and from a button passing under it. The current tab is a pill of `segThumb`.
+   */
+  barFill: {
+    light: "color-mix(in oklab, var(--secondary) 96%, transparent)",
+    dark: "color-mix(in oklab, var(--secondary) 97%, transparent)",
+  },
+  barRim: {
+    light: "var(--card)",
+    dark: "color-mix(in oklab, var(--foreground) 16%, transparent)",
+  },
+  /** Spec 087, R10.6: a chosen chip as the demo draws it — a mint fill with its ink on it, no border (the demo's `--ap-sel`). */
+  chipOn: {
+    light: "var(--color-pistachio)",
+    dark: { over: "var(--color-mountain-meadow)", alpha: 0.28, ground: "var(--card)" },
+  },
+  onChipOn: {
+    light: "var(--color-pine)",
+    dark: { over: "var(--color-mountain-meadow)", alpha: 0.55, ground: "var(--color-anti-flash)" },
+  },
+  /** Spec 087, R10.3: the demo's switch thumb, white in both themes (its track off stays `subtle`, 3:1 on a card). */
+  toggleThumb: { light: "var(--color-white)", dark: "var(--color-white)" },
+  /** The press ripple, drawn over the content (owner, 2026-12-01): a see-through veil, so a label stays legible under the finger. */
+  ripple: {
+    light: "color-mix(in oklab, var(--foreground) 12%, transparent)",
+    dark: "color-mix(in oklab, var(--foreground) 16%, transparent)",
+  },
+  /** The soft shadow under what floats (the capsule, the header's buttons): dark in both themes, never a halo. */
+  glassShadow: {
+    light: "color-mix(in oklab, var(--color-dark-green) 34%, transparent)",
+    dark: "color-mix(in oklab, var(--color-dark-green) 80%, transparent)",
+  },
+  /** The soft green aurora at the top of the screens (the demo's three radial lights). */
+  auroraA: {
+    light: "color-mix(in oklab, var(--color-mountain-meadow) 20%, transparent)",
+    dark: "color-mix(in oklab, var(--color-mountain-meadow) 16%, transparent)",
+  },
+  auroraB: {
+    light: "color-mix(in oklab, var(--color-accent-soft) 55%, transparent)",
+    dark: "color-mix(in oklab, var(--color-bangladesh-green) 30%, transparent)",
+  },
+  auroraC: {
+    light: "color-mix(in oklab, var(--color-caribbean-green) 10%, transparent)",
+    dark: "color-mix(in oklab, var(--color-caribbean-green) 6%, transparent)",
+  },
   /** The toast is the inverse of the screen: dark on a light screen, light on a dark one. */
   toastBg: { light: "var(--foreground)", dark: "var(--foreground)" },
   toastFg: { light: "var(--background)", dark: "var(--background)" },
@@ -196,9 +267,46 @@ function px(name: string): number {
   return Number(m[1]);
 }
 
+/**
+ * The app's dark as the approved demo draws it (owner, 2026-12-01: «¿el modo
+ * oscuro puede ser igual al de la demo?»): the demo's own dark values
+ * (`docs/ux/auphere-customers/demo/src/css/10-app.css` `.vp.dk`, and the
+ * owner's 19 Nov layer in `40-auphere.css`). Only the app's palette: the
+ * shared `tokens.css` (and so the web console) is not touched.
+ */
+const DEMO_DARK: Record<string, string> = {
+  foreground: "#E8F1EE", // --ap-ink
+  cardForeground: "#E8F1EE",
+  accentForeground: "#E8F1EE",
+  mutedForeground: "#95A6A0", // --ap-muted, 6:1 on a card
+  subtle: "#7F8F8A", // --ap-placeholder
+  border: "#2B3732", // --ap-line
+  secondary: "#222C28", // --ap-sunken
+  muted: "#222C28",
+  warning: "#F5B54A",
+  warningText: "#F5B54A",
+  warningBg: "#33260E",
+  destructive: "#FF8A80",
+  dangerText: "#FF8A80",
+  dangerBg: "#3B1A17",
+  positiveText: "#4ADE9B",
+  positiveBg: "#12301F",
+  // What is chosen is ink, white on the dark (19 Nov): chips, the chosen day.
+  chipOn: "#EAF1EE",
+  onChipOn: "#0F1A17",
+  selection: "#EAF1EE",
+  onSelection: "#0F1A17",
+  // The tab's pill: a light veil (the demo's --gl-lens).
+  lens: "#FFFFFF17",
+  // The aurora, almost neutral (19 Nov): a breath of mint and a dark grey.
+  auroraA: "#2CC2950F",
+  auroraB: "#242E2A73",
+  auroraC: "#00DF8100",
+};
+
 const out = {
   light: { ...palette(light), ...appPalette(light, "light") },
-  dark: { ...palette(dark), ...appPalette(dark, "dark") },
+  dark: { ...palette(dark), ...appPalette(dark, "dark"), ...DEMO_DARK },
   brand: BRAND,
   radius: { sm: px("--radius-sm"), md: px("--radius-md"), full: px("--radius-full") },
   text: {

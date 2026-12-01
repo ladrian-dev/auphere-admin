@@ -164,7 +164,8 @@ describe("buttons, in the platform's shape and touch (spec 042, T071, T078, R4.8
 
     const os = jest.replaceProperty(Platform, "OS", "android");
     await render(<Button label="Guardar" onPress={() => undefined} />);
-    expect(screen.getByRole("button", { name: "Guardar" }).props.nativeBackgroundAndroid).toEqual(expect.objectContaining({ type: "RippleAndroid" }));
+    // Spec 087 (owner, 2026-12-01): in front of the content, clipped to the capsule — behind it Android drew a rectangle.
+    expect(screen.getByRole("button", { name: "Guardar" }).props.nativeForegroundAndroid).toEqual(expect.objectContaining({ type: "RippleAndroid" }));
     os.restore();
   });
 
@@ -235,14 +236,14 @@ describe("type, in the system's own styles on iOS and the tokens on Android (spe
     expect(screen.getByText("Flor y Encanto").props.maxFontSizeMultiplier).toBeCloseTo(43 / 22, 3);
   });
 
-  it("Android: the tokens' scale", () => {
-    const { tokens } = require("@/theme/tokens.gen") as typeof import("@/theme/tokens.gen");
+  // Spec 087 (R9.4) amends 042 R7.3 on Android: the approved demo's compact scale.
+  it("Android: the demo's scale (body 15.5, secondary lines 13.5, small 12)", () => {
     const t = load("android");
-    expect(t.body.fontSize).toBe(tokens.text.base);
-    expect(t.largeTitle.fontSize).toBe(tokens.text["2xl"]);
-    expect(t.title.fontSize).toBe(tokens.text.xl);
-    expect(t.headline.fontSize).toBe(tokens.text.md);
-    expect(t.caption.fontSize).toBe(tokens.text.xs);
+    expect(t.body.fontSize).toBe(15.5);
+    expect(t.headline.fontSize).toBe(16);
+    expect(t.subhead.fontSize).toBe(13.5);
+    expect(t.caption.fontSize).toBe(12);
+    expect(t.largeTitle.fontSize).toBe(28);
     for (const v of Object.values(t)) expect((v as { letterSpacing?: number }).letterSpacing).toBeUndefined();
   });
 });

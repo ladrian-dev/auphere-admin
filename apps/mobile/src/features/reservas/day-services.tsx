@@ -177,7 +177,7 @@ export function ServicesRow({
         accessibilityRole="button"
         accessibilityLabel={label}
         onPress={() => onOpen(r)}
-        android_ripple={{ color: colors.muted }}
+        android_ripple={{ color: colors.ripple, foreground: true }}
         testID={`res-${r.id}`}
         style={({ pressed }) => [
           styles.card,

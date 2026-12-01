@@ -53,3 +53,12 @@ it("spec 044 (D5): a reservation is the contact's sheet; the forms open tall", a
   expect(opts.reserva).toMatchObject({ presentation: "formSheet", sheetAllowedDetents: [0.6, 1], sheetGrabberVisible: true, headerShown: false });
   expect(opts.reservaForm).toMatchObject({ presentation: "formSheet", sheetAllowedDetents: [1], headerShown: false });
 });
+
+it("Android: Ajustes has the tabs' header — no ground of its own, the aurora under it (owner, 2026-12-01)", async () => {
+  const os = jest.replaceProperty(Platform, "OS", "android");
+  mockGlass = false;
+  const { ajustes } = (await renderHook(() => useSheetOptions())).result.current;
+  expect(ajustes.headerStyle).toBeUndefined();
+  expect(typeof ajustes.headerBackground).toBe("function");
+  os.restore();
+});

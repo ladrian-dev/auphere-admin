@@ -1,5 +1,7 @@
 import { Platform, useColorScheme } from "react-native";
 
+import { usePreferences } from "@/lib/preferences";
+
 import { tokens, type Palette } from "./tokens.gen";
 
 /**
@@ -25,8 +27,11 @@ export function themeFor(scheme: Scheme): Theme {
   return { scheme, colors: tokens[scheme], brand: tokens.brand[scheme], radius: tokens.radius, space };
 }
 
+/** The phone's light or dark, unless Ajustes chose one for the app (spec 087, R10.3). */
 export function useTheme(): Theme {
-  return themeFor(useColorScheme() === "dark" ? "dark" : "light");
+  const phone = useColorScheme() === "dark" ? "dark" : "light";
+  const { appearance } = usePreferences();
+  return themeFor(appearance === "system" ? phone : appearance);
 }
 
 /** Minimum touch target (R14.5): 44 pt on iOS, 48 dp on Android. One number keeps both. */
@@ -41,8 +46,11 @@ export function slopFor(height: number, target: number = MIN_TARGET): { top: num
   return { top: s, bottom: s };
 }
 
-/** The top corners of a sheet rising from the bottom, from the scale: one value for every sheet. */
-export const SHEET_RADIUS = tokens.radius.md * 2;
+/**
+ * The top corners of a sheet rising from the bottom: one value for every sheet.
+ * 28, as the demo's sheets (owner, 2026-12-01: at 16 the wide sheet read as square).
+ */
+export const SHEET_RADIUS = 28;
 
 /**
  * The app's one radius scale (spec 069, D4, R1.10): the design's concentric

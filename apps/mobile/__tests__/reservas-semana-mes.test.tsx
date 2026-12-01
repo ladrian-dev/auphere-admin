@@ -96,6 +96,19 @@ describe("the month (R3.3)", () => {
     expect(onDay).toHaveBeenCalledWith("2026-10-22");
   });
 
+  it("only today is in ink — never the same day number of another month (owner, 2026-12-01)", async () => {
+    const { tokens } = require("@/theme/tokens.gen") as typeof import("@/theme/tokens.gen");
+    // Looking at November with today on 1 December: no day of November is marked.
+    await render(<MonthGrid month="2026-11-01" days={[]} today="2026-12-01" onDay={jest.fn()} t={t} locale="es" />);
+    const one = screen.getByLabelText("Domingo, 1 de noviembre, sin reservas");
+    expect(StyleSheet.flatten(one.props.style).backgroundColor).not.toBe(tokens.light.selection);
+    expect(one.props.accessibilityState).toMatchObject({ selected: false });
+    // In December, 1 December is the one in ink.
+    await render(<MonthGrid month="2026-12-01" days={[]} today="2026-12-01" onDay={jest.fn()} t={t} locale="es" />);
+    const today = screen.getByLabelText("Martes, 1 de diciembre, sin reservas");
+    expect(StyleSheet.flatten(today.props.style).backgroundColor).toBe(tokens.light.selection);
+  });
+
   it("«Cerrado» shrinks to fit a seventh of the phone instead of becoming «Cerra…» (first iOS pass)", async () => {
     await render(<MonthGrid month="2026-10-15" days={days} today="2026-10-22" onDay={jest.fn()} t={t} locale="es" />);
     const closed = screen.getByText("Cerrado", { includeHiddenElements: true });

@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import type { Counts, Home } from "@/api/endpoints";
+import type { Conversation, Counts, Home } from "@/api/endpoints";
 import type { Locale, T } from "@/i18n/t";
 import { formatNumber } from "@/lib/format";
 import { Card } from "@/ui/card";
@@ -69,6 +70,8 @@ export function HomeView({
   const waitCount = home && hasInbox && home.waiting ? home.waiting.count : null;
   const trouble = home ? balanceAttention(home) : null;
   const calm = useCalmOnce(waitCount, focused, trouble !== null);
+  // Owner, 2026-12-01: the card can be closed; it stays closed for that wait and comes back when someone else waits.
+  const [closed, setClosed] = useState<string | null>(null);
 
   if (home === null) return <ErrorState body={t("common.error.backend")} onRetry={onRetry} />;
 
@@ -87,6 +90,8 @@ export function HomeView({
   });
   const someoneWaits = (waitCount ?? 0) > 0;
   const first = waiting?.state === "ready" ? firstWaiting(waiting.items, home.waiting?.first_conversation_id) : null;
+  const waitKey = someoneWaits ? pinnedKey({ c: first, count: waitCount ?? 0, firstId: home.waiting?.first_conversation_id ?? null }) : null;
+  const showWaiting = someoneWaits && hasInbox && waitKey !== closed;
   // Without Consumo there is no Saldo tile, but a balance in trouble is still said (031 R4.1): the agent may be silent.
   const notice = trouble && !modules.includes("usage") ? trouble : null;
 
@@ -118,17 +123,33 @@ export function HomeView({
             </Text>
           </Card>
         ) : null}
+        {/* Owner, 2026-12-01: whoever waits goes right above «Lo último en la Bandeja», not pinned over the tab bar. */}
+        {showWaiting ? (
+          <WaitingCard
+            c={first}
+            count={waitCount ?? 0}
+            firstId={home.waiting?.first_conversation_id ?? null}
+            now={now}
+            t={t}
+            n={n}
+            onAttend={onAttend}
+            onDismiss={() => setClosed(waitKey)}
+          />
+        ) : null}
         {latest && onOpenConversation ? <Latest peek={latest} someoneWaits={someoneWaits} agents={me.agents} t={t} onOpen={onOpenConversation} /> : null}
       </View>
       <View style={styles.foot}>
-        {someoneWaits && hasInbox ? (
-          <WaitingCard c={first} count={waitCount ?? 0} firstId={home.waiting?.first_conversation_id ?? null} now={now} t={t} n={n} onAttend={onAttend} />
-        ) : calm ? (
+        {someoneWaits && hasInbox ? null : calm ? (
           <CalmCard body={balanceLastsMonth(home.balance, now) ? t("v13.home.calm.body") : t("v13.home.calm.body.noBalance")} t={t} />
         ) : null}
       </View>
     </View>
   );
+}
+
+/** Which wait a closed card was about: the same first person and count stay closed; anyone new opens it again. */
+export function pinnedKey(w: { count: number; firstId: string | null; c: Conversation | null }): string {
+  return `${w.c?.id ?? w.firstId ?? ""}:${w.count}`;
 }
 
 const styles = StyleSheet.create({

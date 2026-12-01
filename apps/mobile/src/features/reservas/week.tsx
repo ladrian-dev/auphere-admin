@@ -64,7 +64,7 @@ export function WeekServices({
               haptics.select();
               onDay(d);
             }}
-            android_ripple={{ color: colors.muted }}
+            android_ripple={{ color: colors.ripple, foreground: true }}
             testID={`week-${d}`}
             style={({ pressed }) => [styles.weekRow, i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border } : null, pressed ? { backgroundColor: colors.muted } : null]}
           >
