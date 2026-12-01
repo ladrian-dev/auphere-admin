@@ -49,17 +49,32 @@ describe("spec 087 — el modelo del editor", () => {
   });
 
   it("el recorte limita el lienzo y nunca sale de la imagen", () => {
-    let s = reduce(base(), { type: "pointer-mark", kind: "crop", x1: -50, y1: 100, x2: 400, y2: 900 });
+    let s = keys(base(), "c");
+    s = reduce(s, { type: "pointer", from: { x: -50, y: 100 }, to: { x: 400, y: 900 } });
     expect(s.crop).toEqual({ x: 0, y: 100, width: 400, height: 500 });
     s = reduce(s, { type: "undo" });
     expect(s.crop).toBeNull();
   });
 
-  it("el texto se pone con su contenido, y vacío no deja marca", () => {
-    let s = reduce(base(), { type: "pointer-mark", kind: "text", x1: 10, y1: 10, x2: 10, y2: 10, text: "No lee las fotos" });
-    expect(s.marks[0]).toMatchObject({ kind: "text", text: "No lee las fotos" });
-    s = reduce(s, { type: "pointer-mark", kind: "text", x1: 10, y1: 10, x2: 10, y2: 10, text: "   " });
+  it("el texto se pone donde se pulsó con su contenido, y vacío no deja marca", () => {
+    let s = keys(base(), "t");
+    s = reduce(s, { type: "pointer", from: { x: 10, y: 12 }, to: { x: 10, y: 12 } });
+    expect(s.pendingText).toEqual({ x: 10, y: 12 });
+    s = reduce(s, { type: "text", text: "No lee las fotos" });
+    expect(s.marks[0]).toMatchObject({ kind: "text", text: "No lee las fotos", x1: 10, y1: 12 });
+    s = reduce(s, { type: "pointer", from: { x: 10, y: 10 }, to: { x: 10, y: 10 } });
+    s = reduce(s, { type: "text", text: "   " });
     expect(s.marks).toHaveLength(1);
+  });
+
+  it("con el ratón, un clic sin arrastrar no deja marca y suelta la elegida; arrastrar sí la deja", () => {
+    let s = reduce(base(), { type: "pointer", from: { x: 100, y: 100 }, to: { x: 300, y: 200 } });
+    expect(s.marks).toHaveLength(1);
+    expect(s.selected).toBe(s.marks[0]!.id);
+    s = reduce(s, { type: "pointer", from: { x: 50, y: 50 }, to: { x: 52, y: 51 } });
+    expect(s.marks).toHaveLength(1);
+    expect(s.selected).toBeNull();
+    expect(s.cursor).toEqual({ x: 52, y: 51 });
   });
 
   it("recuerda tapar con una imagen pegada o subida, no con una capturada", () => {

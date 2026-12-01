@@ -264,7 +264,7 @@
   Tokens de `@nexus/ui`, sin hex. T025 en verde.
   _Requisitos: 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 2.1_
 - [x] T028 [US1] **El botón y la entrada.**
-  - `components/support/support-button.tsx` (Lucide `life-buoy`, 16 px, objetivo ≥ 24 px, nombre accesible): abre el diálogo y recibe `build` y `shell` del servidor (R15).
+  - `components/support/support-button.tsx` (Lucide `headset`, 16 px, objetivo ≥ 24 px, nombre accesible): abre el diálogo y recibe `build` y `shell` del servidor (R15).
   - En la cabecera de `console-shell-v2.tsx` va entre `ThemeSwitch` y `NotificationsBellMenu`; en `console-shell-v1.tsx`, junto a `NotificationsBell`. **Solo con sesión de partner**: nunca para una persona de cliente.
   - «Soporte» en el grupo `nav.group.account` de `components/shell/nav.ts` (con su `module` en `PARTNER_MODULES`) y `soporte` en `SECTION` de `crumbs-v2.ts`.
   - El layout lee `VERCEL_GIT_COMMIT_SHA` (7 caracteres).
@@ -509,6 +509,18 @@
 - [x] T066 **Recorrido de `quickstart.md`** en local (pasos 1–11). Las capturas, en Chrome, Safari y Firefox de escritorio. Lo que no se pueda en local queda anotado para staging.
   _Requisitos: 3.3, CE-001–CE-008_
   Hecho el 2026-12-01 en Chromium. **En el navegador:** pasos 1 a 6, 8 y 10 (abrir con captura y marcas de teclado; borrador; panel con respuesta, nota, asignación, estado y una imagen adjunta que llega a la consola; viewer solo lectura; punto y campana, vuelta a «En curso», resuelto y reabierto; interno, oculto con partner y «Mostrar al partner»; cerrado y uno nuevo enlazado) y la historia 7 (una idea hasta «Disponible» con su enlace). **Solo en pruebas:** el 7 (no hay un segundo partner en la base local; lo cubre el barrido de aislamiento), el 9 (ciclo de vida, con el reloj movido) y el 11 (Companion, apagado en el partner de prueba). El recorrido encontró un fallo que las pruebas no veían: la lista y el punto de Soporte fallaban para quien había leído dos tickets o más (subconsulta sin correlacionar); arreglado con su prueba. **Safari y Firefox quedan para staging**: aquí solo hay Chromium de Playwright.
+
+---
+
+## Fase 10 — Lo que encontró la prueba en staging (2026-12-01)
+
+Luis probó la rama en staging tras el PR 84. Fallos del editor y un cambio de icono; nada de la API ni de la app móvil.
+
+- [x] T067 [US4] **Pulsar sobre la captura no tumba la consola, el cursor de teclado solo sale con el teclado, y añadir un texto no envía el ticket.** La prueba primero, en rojo: `apps/console/src/components/support/__tests__/annotation-editor.test.tsx`, con konva sustituido por un lienzo falso que dispara sus eventos; reproduce `Cannot read properties of null (reading 'x')`. Causa: `pointerup` leía `start` dentro de un actualizador de estado que React ejecuta después, cuando `start` ya es `null`; el error subía al límite de la ruta («No se pudo cargar esta pantalla»). Arreglo: la acción `pointer` del modelo (`annotation-model.ts`) recibe los dos puntos ya leídos; un clic sin arrastrar suelta la marca elegida y no deja una invisible, salvo con «Texto»; el cursor sigue al puntero. El cursor se pinta solo tras una tecla o con el foco por teclado (`:focus-visible`), y lo quitan el ratón y la pérdida del foco. Al revisarlo en el navegador apareció un tercero: el editor vive dentro del formulario de «Nuevo ticket» y React lleva el envío a través del portal, así que añadir un texto enviaba el ticket (o saltaba a su título vacío) con el editor abierto; el formulario del texto corta la propagación, con su prueba en rojo primero.
+  _Requisitos: 3.5, 3.7, 3.10_
+  Hecho el 2026-12-01: las cinco pruebas del editor en verde, `verify.sh js` en verde, y en Chromium (consola local) clic sin marca, flecha arrastrada, texto con un clic, cursor que aparece con Tab o con una flecha y se va con el ratón, sin errores en la consola.
+- [x] T068 **El acceso a Soporte lleva auriculares (Lucide `headset`), no un salvavidas**, a petición de Luis: la barra, el menú del perfil, la navegación del teléfono (shell v2) y la tarjeta de soporte del Companion. `docs/soporte-tickets.md` y `quickstart.md` lo nombran así. La fila «Soporte» de Ajustes en la app móvil (un correo, anterior a la 087) no se toca: la app no es para partners.
+  _Requisitos: 1.1_
 
 ---
 
