@@ -26,6 +26,7 @@ export type Mark = {
   opaque?: true;
 };
 
+export type Point = { x: number; y: number };
 export type Crop = { x: number; y: number; width: number; height: number };
 type Snapshot = { marks: Mark[]; crop: Crop | null };
 
@@ -46,7 +47,8 @@ export type EditorState = {
 export type EditorAction =
   | { type: "key"; key: string; shift: boolean }
   | { type: "tool"; tool: Tool }
-  | { type: "pointer-mark"; kind: Tool; x1: number; y1: number; x2: number; y2: number; text?: string }
+  /** Pressed on the image at `from` and let go at `to`, with the current tool. */
+  | { type: "pointer"; from: Point; to: Point }
   | { type: "text"; text: string }
   | { type: "select"; id: string | null }
   | { type: "move"; id: string; dx: number; dy: number }
@@ -123,8 +125,8 @@ export function reduce(s: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
     case "tool":
       return { ...s, tool: action.tool, anchor: null, pendingText: null, selected: null };
-    case "pointer-mark":
-      return place(s, action.kind, action.x1, action.y1, action.x2, action.y2, action.text);
+    case "pointer":
+      return onPointer(s, action.from, action.to);
     case "text":
       return s.pendingText ? place(s, "text", s.pendingText.x, s.pendingText.y, s.pendingText.x, s.pendingText.y, action.text) : s;
     case "select":
@@ -151,6 +153,23 @@ export function reduce(s: EditorState, action: EditorAction): EditorState {
     case "key":
       return onKey(s, action.key, action.shift);
   }
+}
+
+/**
+ * A press on the image. The text tool asks for its words where it was pressed;
+ * the others need a drag, so a plain click (a few pixels of jitter included)
+ * only lets go of the selection instead of leaving an invisible mark. The
+ * keyboard cursor follows the pointer, so the keyboard picks up from there.
+ */
+function onPointer(s: EditorState, from: Point, to: Point): EditorState {
+  const at = (p: Point): Point => ({ x: clamp(p.x, 0, s.width), y: clamp(p.y, 0, s.height) });
+  const cursor = at(to);
+  if (s.tool === "text") return { ...s, cursor, pendingText: at(from), selected: null, anchor: null };
+  const jitter = Math.max(4, Math.round(s.width / 200));
+  if (Math.abs(to.x - from.x) < jitter && Math.abs(to.y - from.y) < jitter) {
+    return { ...s, cursor, selected: null, anchor: null };
+  }
+  return { ...place(s, s.tool, from.x, from.y, to.x, to.y), cursor };
 }
 
 function onKey(s: EditorState, key: string, shift: boolean): EditorState {

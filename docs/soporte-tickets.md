@@ -6,8 +6,8 @@ Lo que existe hoy (spec 087, 2026-12-01). El porqué y las decisiones están en 
 
 ## Qué es
 
-Un partner cuenta un fallo, una idea o una pregunta desde cualquier vista de la consola: el
-salvavidas de la barra superior abre «Nuevo ticket». Lo sigue en **Soporte**
+Un partner cuenta un fallo, una idea o una pregunta desde cualquier vista de la consola: los
+auriculares de la barra superior abren «Nuevo ticket». Lo sigue en **Soporte**
 (`/soporte` y `/soporte/AU-n`). El equipo de Auphere lo recibe, lo responde y lo lleva en la
 bandeja **Tickets** del panel, donde también abre tickets internos o en nombre de un partner.
 Es el mismo ticket a los dos lados.
@@ -71,7 +71,7 @@ por él: lo vencido primero.
 
 Ningún ticket manda correo, en ninguna dirección (D6). Al partner le avisan la campana
 (`support.reply`, `.waiting`, `.resolved`, `.closed`, `.idea_status`, `.reminder`,
-`.opened_by_auphere`, que llevan a `/soporte/AU-n`) y un punto en el salvavidas mientras tenga
+`.opened_by_auphere`, que llevan a `/soporte/AU-n`) y un punto en los auriculares mientras tenga
 respuestas sin leer. Lo que hace el propio partner no le avisa. El equipo se entera por el
 número de «Tickets» del menú del panel: los nuevos sin asignar. Se mantiene la línea de log
 `console.support.ticket_opened`.

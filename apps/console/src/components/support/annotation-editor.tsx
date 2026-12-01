@@ -16,6 +16,7 @@ import {
   type EditorAction,
   type EditorState,
   type Mark,
+  type Point,
   type Tool,
 } from "./annotation-model";
 
@@ -67,6 +68,9 @@ export function AnnotationEditor({
   const [saving, setSaving] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
   const [textDraft, setTextDraft] = React.useState("");
+  /** The keyboard cursor is drawn only while the canvas is used from the
+   *  keyboard: with the mouse it was a red circle in the middle of the image. */
+  const [keyboard, setKeyboard] = React.useState(false);
   const hostRef = React.useRef<HTMLDivElement>(null);
   const konvaRef = React.useRef<{ Konva: KonvaModule; stage: InstanceType<KonvaModule["Stage"]>; image: HTMLImageElement; scale: number } | null>(null);
   const dispatch = React.useCallback((action: EditorAction) => setState((s) => (s ? reduce(s, action) : s)), []);
@@ -108,15 +112,15 @@ export function AnnotationEditor({
   React.useEffect(() => {
     const k = konvaRef.current;
     if (!k || !state) return;
-    draw(k, state, dispatch);
-  }, [state, dispatch]);
+    draw(k, state, dispatch, { cursor: keyboard });
+  }, [state, dispatch, keyboard]);
 
   // Pointer: drag to place a mark (the keyboard path is in `onKeyDown`).
   React.useEffect(() => {
     const k = konvaRef.current;
     if (!k || !state) return;
-    let start: { x: number; y: number } | null = null;
-    const toImage = () => {
+    let start: Point | null = null;
+    const toImage = (): Point | null => {
       const p = k.stage.getPointerPosition();
       return p ? { x: Math.round(p.x / k.scale), y: Math.round(p.y / k.scale) } : null;
     };
@@ -126,14 +130,13 @@ export function AnnotationEditor({
       start = toImage();
     });
     k.stage.on("pointerup.place", () => {
-      const end = toImage();
-      if (!start || !end) return;
-      setState((s) => {
-        if (!s) return s;
-        if (s.tool === "text") return { ...s, pendingText: { ...start! } };
-        return reduce(s, { type: "pointer-mark", kind: s.tool, x1: start!.x, y1: start!.y, x2: end.x, y2: end.y });
-      });
+      // Read and clear `start` here, never inside a state updater: React may run
+      // the updater later, during render, when `start` is already null — that
+      // threw and took the whole console down (staging, 2026-12-01).
+      const from = start;
       start = null;
+      const to = toImage();
+      if (from && to) dispatch({ type: "pointer", from, to });
     });
     return () => {
       k.stage.off("pointerdown.place");
@@ -153,7 +156,17 @@ export function AnnotationEditor({
     const handled = ["Enter", "Delete", "Backspace", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "a", "r", "t", "o", "c", "A", "R", "T", "O", "C"];
     if (!handled.includes(event.key)) return;
     event.preventDefault();
+    setKeyboard(true);
     dispatch({ type: "key", key: event.key, shift: event.shiftKey });
+  }
+
+  /** Reached with Tab: show the cursor straight away, so the keys have a place. */
+  function onFocus(event: React.FocusEvent<HTMLDivElement>) {
+    try {
+      if (event.currentTarget.matches(":focus-visible")) setKeyboard(true);
+    } catch {
+      // A browser without :focus-visible: the first key shows the cursor.
+    }
   }
 
   async function use() {
@@ -234,6 +247,9 @@ export function AnnotationEditor({
           aria-label={t("support.editor.canvas")}
           aria-describedby="support-editor-keys"
           onKeyDown={onKeyDown}
+          onFocus={onFocus}
+          onBlur={() => setKeyboard(false)}
+          onPointerDown={() => setKeyboard(false)}
           className={cn("min-h-40 w-full overflow-hidden rounded-md border border-border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring")}
         />
         {!state && !failed ? (
@@ -250,6 +266,10 @@ export function AnnotationEditor({
             className="flex min-w-0 items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
+              // The editor lives inside «Nuevo ticket»'s form, and React carries
+              // the submit through the portal: without this, adding a label sent
+              // the ticket (or jumped to its empty title) with the editor open.
+              e.stopPropagation();
               dispatch({ type: "text", text: textDraft });
               setTextDraft("");
               hostRef.current?.focus();
@@ -286,7 +306,7 @@ function draw(
   k: { Konva: KonvaModule; stage: InstanceType<KonvaModule["Stage"]>; image: HTMLImageElement; scale: number },
   s: EditorState,
   dispatch: (a: EditorAction) => void,
-  opts: { forExport?: boolean } = {},
+  opts: { forExport?: boolean; cursor?: boolean } = {},
 ) {
   const { Konva, stage, image, scale } = k;
   stage.destroyChildren();
@@ -312,7 +332,9 @@ function draw(
     if (s.anchor) {
       layer.add(new Konva.Circle({ x: s.anchor.x * scale, y: s.anchor.y * scale, radius: 4, fill: marker(), listening: false }));
     }
-    layer.add(new Konva.Circle({ x: s.cursor.x * scale, y: s.cursor.y * scale, radius: 6, stroke: marker(), strokeWidth: 2, listening: false }));
+    if (opts.cursor) {
+      layer.add(new Konva.Circle({ x: s.cursor.x * scale, y: s.cursor.y * scale, radius: 6, stroke: marker(), strokeWidth: 2, listening: false }));
+    }
   }
   layer.draw();
 }

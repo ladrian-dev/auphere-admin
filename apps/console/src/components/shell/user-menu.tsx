@@ -1,6 +1,6 @@
 "use client";
 
-import { Languages, LifeBuoy, LogOut, Moon, Smartphone, Sun } from "lucide-react";
+import { Headset, Languages, LogOut, Moon, Smartphone, Sun } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -92,7 +92,7 @@ export function UserMenu({ user, who, partnerName, collapsed }: Props) {
               {/* Spec 087 (1.1): Soporte, for a partner's person only (D3). */}
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => router.push("/soporte")}>
-                <LifeBuoy /> {t("support.menu")}
+                <Headset /> {t("support.menu")}
               </DropdownMenuItem>
             </>
           )}

@@ -21,7 +21,7 @@ Tras tocar esquemas o textos de la consola: `uv run python scripts/export_openap
 Necesitas dos partners (A y B) con una persona cada uno, y una cuenta de panel con rol admin y otra
 con rol viewer.
 
-1. **Abrir (historia 1).** Como A, en Clientes, pulsa el salvavidas. Elige «Algo falla», escribe
+1. **Abrir (historia 1).** Como A, en Clientes, pulsa los auriculares. Elige «Algo falla», escribe
    título y descripción, elige un cliente, «Puedo seguir», pega una captura con ⌘V y envía.
    Esperado: «Ticket AU-n enviado» con «Ver mi ticket». Ningún correo en Mailhog.
 2. **Borrador.** Abre el modal, escribe, cierra con Esc, cambia de vista y vuelve a abrir: el texto
@@ -34,7 +34,7 @@ con rol viewer.
    `NOTA-SECRETA`, responde al partner y pasa a «Esperando al partner».
 5. **Viewer.** Con la cuenta viewer, abre el mismo ticket: se lee entero, no hay caja de respuesta
    ni controles, y `PATCH` a mano da 403.
-6. **Seguir (historia 3).** Como A: punto en el salvavidas y aviso en la campana con texto. El aviso
+6. **Seguir (historia 3).** Como A: punto en los auriculares y aviso en la campana con texto. El aviso
    lleva al ticket. `NOTA-SECRETA` no aparece en ningún sitio (busca en las respuestas de red).
    Responde con otra captura: pasa a «En curso».
 7. **Aislamiento.** Como B, pide `/soporte/AU-n` del ticket de A: «no existe». La lista de B no lo

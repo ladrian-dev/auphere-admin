@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, LifeBuoy, Route } from "lucide-react";
+import { Check, Copy, Headset, Route } from "lucide-react";
 import * as React from "react";
 
 import { Badge, Button } from "@nexus/ui";
@@ -142,7 +142,7 @@ export function TicketRef({ ticket }: { ticket: SupportTicket }) {
   return (
     <div className="mt-3 min-w-0 rounded-sm border border-border bg-muted p-3">
       <div className="flex min-w-0 items-center gap-2">
-        <LifeBuoy aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <Headset aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <h4 className="min-w-0 flex-1 text-xs font-medium text-muted-foreground">{t("companion.support.opened")}</h4>
         <Badge variant="outline" className="shrink-0">
           {t(`companion.support.category.${ticket.category}` as const)}

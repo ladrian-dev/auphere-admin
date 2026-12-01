@@ -248,6 +248,7 @@ Noventa días después de cerrarse AU-134, sus capturas se borran. El ticket y s
 7. Cada herramienta DEBE poder elegirse con una letra, y toda marca DEBE poder ponerse, moverse y quitarse solo con el teclado, sin arrastrar (WCAG 2.5.7).
 8. IF la imagen viene pegada o subida THEN el editor DEBE recordar que se tapen los datos de clientes, porque esa imagen no se tapa sola.
 9. La captura y el editor NO DEBEN cargarse en la consola hasta que el partner abra el diálogo de un ticket.
+10. WHEN el partner pulsa sobre la imagen sin arrastrar THEN el editor NO DEBE fallar ni dejar una marca, salvo con «Texto», que DEBE pedir sus palabras donde se pulsó. El cursor del teclado DEBE verse solo mientras se usa el teclado. Añadir un texto a la captura NO DEBE enviar el ticket ni sacar el foco del editor. _(Añadido tras la prueba de Luis en staging, 2026-12-01: pulsar sobre la captura tumbaba la vista entera, el cursor salía siempre como un círculo rojo en medio de la imagen, y al revisarlo apareció que añadir un texto enviaba el formulario del ticket.)_
 
 ### Requisito 4 — Soporte en la consola: lista y detalle
 
