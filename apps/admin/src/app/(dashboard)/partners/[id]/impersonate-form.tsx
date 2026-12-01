@@ -8,9 +8,22 @@ import { Button, Input, Textarea } from "@nexus/ui";
 
 import { startImpersonationAction } from "../actions";
 
-export function ImpersonateForm({ partnerId }: { partnerId: string }) {
+/**
+ * F5's audited overlay. Spec 087 reuses it for «Ver como» on a ticket's
+ * partner card: `defaultReason` names the ticket and `onStarted` takes the
+ * operator to the partner once it is open.
+ */
+export function ImpersonateForm({
+  partnerId,
+  defaultReason = "",
+  onStarted,
+}: {
+  partnerId: string;
+  defaultReason?: string;
+  onStarted?: () => void;
+}) {
   const router = useRouter();
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(defaultReason);
   const [ttl, setTtl] = useState("900");
   const [busy, setBusy] = useState(false);
 
@@ -34,7 +47,8 @@ export function ImpersonateForm({ partnerId }: { partnerId: string }) {
         return;
       }
       toast.success("Impersonación activa — sigues siendo admin");
-      router.refresh();
+      if (onStarted) onStarted();
+      else router.refresh();
     } finally {
       setBusy(false);
     }

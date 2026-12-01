@@ -1059,3 +1059,38 @@ Las dos cosas quedan **anotadas como deuda con nombre**, no como fallo.
 | Fecha | Cambio | Motivo |
 |---|---|---|
 | 2026-08-19 | **v2.3** — §19.1 la llamada de cierre lleva `tools` + `tool_choice:"none"`; §19.2 `trial` gana `client_ref`; §19.3 `exhausted` y `budget.paused` son la misma condición; §19.4 `CompanionActionOut` gana `ticket_ref` y `sla`; §19.5 la fase `publish` se resuelve porque el rango es por run; §19.6 los `work_kind` sin puerta de entrada quedan como deuda con nombre | Tercer 400 encontrado al completar la pasada por navegador, más las cinco lagunas que levantaron D y F al cerrar |
+
+## 20. Enmienda v2.4 — el ticket aterriza en Soporte (spec 087)
+
+> **Añadida el 2026-12-01 con la spec 087** (`specs/087-tickets-de-partners/`).
+> Cambia el §4.3 sin reescribirlo: lo de arriba sigue siendo la historia de
+> por qué era así.
+
+### 20.1. Qué cambia
+
+El §4.3 decía que no había sistema de tickets (§25.1) y que un ticket del
+Companion aterrizaba en `console_notifications` y en un correo interno. Desde la
+spec 087 hay tickets de verdad, y el del Companion es uno más:
+
+1. **Aterriza en la tabla `tickets`** con `source = companion`, su `AU-n` de la
+   misma secuencia y su expediente (`need`, `checked`, `alternative`, `bridge`)
+   convertido en título y descripción. El partner lo ve en Soporte
+   (`/soporte/AU-n`), «desde el Companion».
+2. **No deja aviso en la campana de quien lo abrió** (spec 087, 10.5): lo abrió él.
+3. **No manda correo, en ninguna dirección** (D6): ni el acuse ni la alerta
+   interna. El equipo lo ve en la bandeja «Tickets» del panel. Se mantiene la
+   línea de log estructurada `console.support.ticket_opened`, con `topic` y
+   partner, que es la que alimenta el §25.2.
+4. La fila de `audit_log` con actor `companion:<user_id>` se mantiene.
+
+### 20.2. Lo que no cambia
+
+- El cuerpo que aplica `console.apply` (`POST /console/support/tickets` con
+  `category`, `topic`, `need`, `checked`, `alternative`, `bridge`) es el mismo:
+  la ruta acepta además el cuerpo de la consola, distinguido por sus campos.
+- La respuesta conserva `ticket_ref`, `category`, `topic`, `sla` y `opened_at`
+  (y añade `kind` y `status`), así que el evento `support.ticket` es el mismo.
+- La verificación sigue existiendo para los dos `kind`: relee
+  `GET /console/support/tickets` y `ticket_visible` comprueba el `AU-n` en la
+  lista (ver PLAN-CO-08 §D3.1).
+

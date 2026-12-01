@@ -217,11 +217,11 @@ function PersonRow({
     <li className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-3" data-slot="client-person" data-status={m.status} aria-busy={busy || undefined}>
       <div className="grid min-w-0 flex-1 basis-56 gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="min-w-0 font-medium break-words">{who}</span>
+          <span data-private className="min-w-0 font-medium break-words">{who}</span>
           <StatusBadge tone={status.tone}>{t(status.key)}</StatusBadge>
         </div>
         {m.name || until ? (
-          <p className="min-w-0 text-sm text-pretty break-words text-muted-foreground">
+          <p data-private className="min-w-0 text-sm text-pretty break-words text-muted-foreground">
             {[m.name ? m.email : null, until ? t("clientAccess.person.until", { date: until }) : null].filter(Boolean).join(" · ")}
           </p>
         ) : null}

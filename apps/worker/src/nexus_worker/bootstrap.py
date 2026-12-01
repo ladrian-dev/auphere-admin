@@ -111,6 +111,7 @@ from nexus_worker.streams.reservation_templates_cron import run_reservation_temp
 from nexus_worker.streams.reservations_cron import run_reservations_cron
 from nexus_worker.streams.schedule_dispatch_cron import run_schedule_dispatch_cron
 from nexus_worker.streams.service_memberships_cron import run_service_memberships_cron
+from nexus_worker.streams.support_ticket_cron import run_support_ticket_cron
 from nexus_worker.streams.teammate_task_expiry_cron import run_teammate_task_expiry_cron
 from nexus_worker.streams.tiktok_token_refresh_cron import run_tiktok_token_refresh_cron
 from nexus_worker.streams.usage_alerts_cron import run_usage_alerts_cron
@@ -214,6 +215,9 @@ SCHEDULER_TASK_NAMES = frozenset(
         # Spec 003 — cierra las tareas de teammate vencidas. Corre sin persona,
         # así que es del planificador y no del runner.
         "teammate-task-expiry-cron",
+        # Spec 087 — los tickets: recordatorio, cierres automáticos y la
+        # retención de las capturas. También en ``_spawn`` y en ``ALL_EXPECTED``.
+        "support-ticket-lifecycle",
         # Spec 043 — Reservas: confirmaciones, liberar, terminar y caducar (60 s);
         # el avance de las ofertas de la lista (15 s); los avisos al cliente
         # final (10 s); y P3, el Google Calendar del equipo (120 s). También en
@@ -608,6 +612,8 @@ def scheduler_tasks(ctx: WorkerContext, *, heartbeat: bool = True) -> list[async
         _spawn("workflow-pack-cron", run_workflow_pack_cron(stop=ctx.stop)),
         # Spec 003: las tareas de teammate que vencieron esperando (R6.1).
         _spawn("teammate-task-expiry-cron", run_teammate_task_expiry_cron(stop=ctx.stop)),
+        # Spec 087: los tickets que no se quedan colgados.
+        _spawn("support-ticket-lifecycle", run_support_ticket_cron(stop=ctx.stop)),
         _spawn(
             "cobranza-reminder-cron",
             run_cobranza_reminder_cron(stop=ctx.stop, redis=ctx.redis),

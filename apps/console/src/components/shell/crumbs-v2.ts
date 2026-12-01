@@ -26,6 +26,8 @@ const SECTION: Record<string, MessageKey> = {
   billing: "nav.billing",
   keys: "nav.keys",
   notifications: "notif.title",
+  // Spec 087: Soporte, y dentro un ticket por su AU-n.
+  soporte: "support.page.title",
 };
 
 /** Subpáginas con nombre propio dentro de una sección. */
@@ -84,6 +86,7 @@ export function crumbsFor(pathname: string, names: Readonly<Record<string, strin
   const section = SECTION[first];
   if (!section) return [];
   const out: Crumb[] = [{ href: `/${first}`, label: { key: section } }];
+  if (first === "soporte" && rest[0]) return lastIsHere([...out, { href: null, label: { text: decode(rest[0]) } }]);
   const subpage = rest[0] ? SUBPAGE[first]?.[rest[0]] : undefined;
   if (subpage) out.push({ href: null, label: { key: subpage } });
   return lastIsHere(out);

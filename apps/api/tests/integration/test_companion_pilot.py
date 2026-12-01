@@ -397,14 +397,17 @@ async def test_confirming_opens_the_ticket_and_the_reference_comes_back(
     # Identificador estable, no una frase: la interfaz lo traduce.
     assert ticket["sla"] == "next_business_day"
 
-    # Y aterrizó donde §4.3 dice: el centro de notificaciones del partner.
+    # Spec 087 (enmienda v2.4 de CONTRACT-V2): aterriza en Soporte, desde el
+    # Companion, y no deja aviso en la campana de quien lo abrió (10.5).
+    soporte = await client.get("/console/support/tickets?state=open", headers=a["headers"]())
+    assert soporte.status_code == 200
+    row = next(i for i in soporte.json()["items"] if i["ticket_ref"] == ticket["ticket_ref"])
+    assert row["opened_by"]["kind"] == "companion"
     notifications = await client.get("/console/notifications", headers=a["headers"]())
-    assert notifications.status_code == 200
     kinds = {n["kind"] for n in notifications.json()["items"]}
-    assert "support.ticket_opened" in kinds, kinds
-    row = next(n for n in notifications.json()["items"] if n["kind"] == "support.ticket_opened")
-    assert row["data"]["ticket_ref"] == ticket["ticket_ref"]
-    assert row["severity"] == "info"
+    assert "support.ticket_opened" not in kinds, kinds
+    verify = next(e["data"] for e in events if e["event"] == "verify.result")
+    assert verify["ok"] is True, verify
 
     # Y la auditoría del partner lo cuenta como una frase, con la persona
     # detrás del Companion (cabo 3).

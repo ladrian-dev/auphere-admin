@@ -15,11 +15,12 @@ type AttentionRow = { key: string; href: string; title: string; detail: string }
 /** R3.2: everything waiting on the team, oldest ticket first. */
 function attentionRows(o: AdminOverview): AttentionRow[] {
   return [
+    // Spec 087: new and unassigned, by their AU-n; an internal one has no partner.
     ...o.open_tickets.map((t) => ({
       key: `t-${t.id}`,
-      href: `/tickets/${t.id}`,
-      title: `Ticket ${t.ticket_ref} · ${t.topic}`,
-      detail: `${t.partner_name} · abierto ${relativeTime(t.opened_at)}`,
+      href: `/tickets/${t.ticket_ref}`,
+      title: `Ticket ${t.ticket_ref} · ${t.title}`,
+      detail: `${t.partner_name || "Interno"} · abierto ${relativeTime(t.opened_at)}`,
     })),
     // Spec 041: a declined card stops automatic charges — the partner may run dry.
     ...(o.charges_paused ?? []).map((c) => ({
@@ -103,7 +104,7 @@ export default async function HomePage() {
       {rows.length === 0 && overview.unreadable.length === 0 ? (
         <div className="flex items-center gap-3 rounded-md bg-card px-4 py-3 ring-1 ring-foreground/10" role="status">
           <CheckCircle2 aria-hidden="true" className="size-5 shrink-0 text-status-positive" />
-          <p className="text-sm">Nada espera al equipo: sin tickets abiertos, sin altas pendientes y todos los clientes con tope.</p>
+          <p className="text-sm">Nada espera al equipo: sin tickets nuevos por asignar, sin altas pendientes y todos los clientes con tope.</p>
         </div>
       ) : (
         <section aria-labelledby="attention-h" className="flex flex-col gap-2 rounded-md bg-card p-4 ring-1 ring-status-danger/30">

@@ -168,6 +168,22 @@ LINKS: dict[str, str] = {
     "agent.model_reset": "/clients/{ref}/agents/{agent}?tab=quality",
     "model.price_change": "/clients/{ref}/agents/{agent}?tab=quality",
     "reservas.pass_not_ready": "/clients/{ref}",
+    # Spec 087 (4.3): un aviso de un ticket lleva a ese ticket en Soporte. Los
+    # dos de F4 también: sus filas siguen en las campanas de hoy.
+    **{
+        kind: "/soporte/{ticket}"
+        for kind in (
+            "support.reply",
+            "support.waiting",
+            "support.resolved",
+            "support.closed",
+            "support.idea_status",
+            "support.reminder",
+            "support.opened_by_auphere",
+            "support.ticket_opened",
+            "support.capability_requested",
+        )
+    },
 }
 
 
@@ -206,10 +222,12 @@ def link_for(
         "connection": data.get("connection_id"),
         # Spec 082: la rutina, para abrir su hilo y no la lista entera.
         "schedule": data.get("schedule_id"),
+        # Spec 087: el ticket, por su AU-n.
+        "ticket": data.get("ticket_ref"),
     }
     needed = [
         k
-        for k in ("ref", "agent", "channel", "connection", "schedule")
+        for k in ("ref", "agent", "channel", "connection", "schedule", "ticket")
         if "{" + k + "}" in template
     ]
     if any(not values[k] for k in needed):

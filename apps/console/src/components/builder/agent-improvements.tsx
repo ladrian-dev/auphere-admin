@@ -345,7 +345,7 @@ function ImprovementDialog({
             {item.test ? (
               <div className="grid min-w-0 gap-1 text-sm">
                 <p className="font-medium">{t("improve.test", { name: item.test.name })}</p>
-                {item.test.first_message ? <p className="text-pretty break-words text-muted-foreground">{t("improve.test.first", { text: item.test.first_message })}</p> : null}
+                {item.test.first_message ? <p data-private className="text-pretty break-words text-muted-foreground">{t("improve.test.first", { text: item.test.first_message })}</p> : null}
                 {item.test.plan ? <p className="text-pretty break-words text-muted-foreground">{item.test.plan}</p> : null}
                 {item.test.critical ? <StatusBadge tone="warn" className="justify-self-start">{t("improve.test.critical")}</StatusBadge> : null}
               </div>

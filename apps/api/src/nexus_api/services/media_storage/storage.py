@@ -85,6 +85,16 @@ class MediaStorage(abc.ABC):
     async def get_object(self, key: str) -> tuple[bytes, str]:
         """Read an object's bytes + content-type. Used by the multimodal pipeline."""
 
+    @abc.abstractmethod
+    async def put_object(self, *, key: str, content: bytes, content_type: str) -> StoredMedia:
+        """Store bytes under a key the caller chose (spec 087: ``support/…``,
+        which belongs to no tenant)."""
+
+    @abc.abstractmethod
+    async def delete_object(self, key: str) -> None:
+        """Delete an object. Deleting a key that is already gone succeeds: the
+        retention job retries, and a second pass must not fail (spec 087, 13.3)."""
+
 
 # ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -235,6 +245,23 @@ class S3MediaStorage(MediaStorage):
     async def get_object(self, key: str) -> tuple[bytes, str]:
         return await asyncio.to_thread(self._get_blocking, key)
 
+    async def put_object(self, *, key: str, content: bytes, content_type: str) -> StoredMedia:
+        await self._put(key=key, body=content, content_type=content_type)
+        return StoredMedia(
+            bucket=self._bucket,
+            key=key,
+            content_type=content_type,
+            size_bytes=len(content),
+            sha256=hashlib.sha256(content).hexdigest(),
+        )
+
+    async def delete_object(self, key: str) -> None:
+        # S3 answers 204 for a key that does not exist, so a retry is safe.
+        try:
+            await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=key)
+        except Exception as exc:
+            raise MediaStorageError(f"s3 DELETE failed for {key}: {exc}") from exc
+
     # ── blocking helpers ─────────────────────────────────────────────────────
 
     def _put_blocking(self, *, key: str, body: bytes, content_type: str) -> None:
@@ -345,6 +372,19 @@ class InMemoryMediaStorage(MediaStorage):
         if key not in self._objects:
             raise MediaStorageError(f"in-memory storage: unknown key {key!r}")
         return self._objects[key]
+
+    async def put_object(self, *, key: str, content: bytes, content_type: str) -> StoredMedia:
+        self._objects[key] = (content, content_type)
+        return StoredMedia(
+            bucket="memory",
+            key=key,
+            content_type=content_type,
+            size_bytes=len(content),
+            sha256=hashlib.sha256(content).hexdigest(),
+        )
+
+    async def delete_object(self, key: str) -> None:
+        self._objects.pop(key, None)
 
 
 # ── singleton accessor ──────────────────────────────────────────────────────

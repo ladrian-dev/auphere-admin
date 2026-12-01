@@ -176,6 +176,11 @@ describe("ticket reference — the thing you repeat over the phone (v2 §4.4)", 
     expect(live?.textContent).toContain("AU-142");
   });
 
+  it("links to the ticket in Soporte, where it is followed (spec 087, 11.1)", () => {
+    renderConfirm(withTicket());
+    expect(screen.getByRole("link", { name: "Seguirlo en Soporte" })).toHaveAttribute("href", "/soporte/AU-142");
+  });
+
   it("translates the other two sla values too", () => {
     renderConfirm(withTicket("best_effort"));
     expect(screen.getByText(/Sin plazo comprometido/)).toBeInTheDocument();

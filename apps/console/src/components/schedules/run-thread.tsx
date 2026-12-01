@@ -151,10 +151,10 @@ function RunCard({
         </span>
       </header>
 
-      <p className="text-sm text-muted-foreground">«{run.instruction}»</p>
+      <p data-private className="text-sm text-muted-foreground">«{run.instruction}»</p>
 
       {run.answer ? (
-        <p className="whitespace-pre-wrap text-sm">{run.answer}</p>
+        <p data-private className="whitespace-pre-wrap text-sm">{run.answer}</p>
       ) : run.error_code ? (
         <p className="text-sm text-destructive">{t(errorKey(run.error_code))}</p>
       ) : null}

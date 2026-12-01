@@ -74,6 +74,11 @@ dependencies = [
     # CP-15: multipart uploads of knowledge documents from the partner
     # console (``POST /console/clients/{ref}/knowledge``). Apache-2.0.
     "python-multipart>=0.0.20",
+    # Spec 087: re-encode the screenshots partners attach to a support ticket
+    # (magic bytes, no metadata, a pixel cap). MIT-CMU licence, read in full
+    # and quoted in specs/087-tickets-de-partners/research.md R1. Imported only
+    # in ``services/support_tickets/images.py``.
+    "pillow==13.0.0",
     # Spec 005: Stripe Billing — hosted Checkout, the Customer Portal and
     # webhook signature verification. MIT licence, read in full and quoted
     # in specs/005-membresias-y-cobro/research.md D1. MIT does not reach
