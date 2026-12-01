@@ -172,6 +172,14 @@ export function TicketRef({ ticket }: { ticket: SupportTicket }) {
       <div className="mt-2 min-w-0">
         <TopicChip topic={ticket.topic} />
       </div>
+
+      {/* Spec 087 (11.1): the same ticket as any other, followed in Soporte. */}
+      <a
+        href={`/soporte/${encodeURIComponent(ticket.ref)}`}
+        className="mt-2 inline-block text-xs font-medium text-foreground underline underline-offset-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {t("companion.support.follow")}
+      </a>
     </div>
   );
 }

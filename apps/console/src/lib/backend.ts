@@ -23,6 +23,8 @@ export class BackendError extends Error {
     public readonly status: number,
     public readonly url: string,
     public readonly body: unknown,
+    /** Spec 087 (R15): the API's `x-request-id`, so a ticket can name the request. */
+    public readonly requestId: string | null = null,
   ) {
     super(
       `backend ${status} ${url}: ${
@@ -203,7 +205,7 @@ async function attemptOnce<T>(token: string, path: string, method: Method, opts:
       parsed = text;
     }
   }
-  if (!res.ok) throw new BackendError(res.status, url, parsed);
+  if (!res.ok) throw new BackendError(res.status, url, parsed, res.headers.get("x-request-id"));
   return parsed as T;
 }
 
@@ -600,6 +602,7 @@ export type { Opts };
  */
 import { agendaApi } from "./backend/agenda";
 import { schedulesApi } from "./backend/schedules";
+import { supportApi } from "./backend/support";
 import { agentConnectorsApi } from "./backend/agent-connectors";
 import { agentDraftApi } from "./backend/agent-draft";
 import { agentImproveApi } from "./backend/agent-improve";
@@ -681,6 +684,8 @@ export function backendFor(principal: Principal) {
     // Spec 057: la agenda de cada agente («Agenda (Reservas)» en Conectores).
     ...agendaApi(call),
     ...schedulesApi(call),
+    // Spec 087: Soporte.
+    ...supportApi(call),
     // Spec 047 (historia 23): Agente › Avanzado › Calidad.
     ...modelQualityApi(call),
     // Spec 017 (R5): herramientas y habilidades, en una sola lectura.

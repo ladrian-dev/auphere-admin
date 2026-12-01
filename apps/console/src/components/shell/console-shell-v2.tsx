@@ -1,6 +1,6 @@
 "use client";
 
-import { PanelLeft } from "lucide-react";
+import { LifeBuoy, PanelLeft } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as React from "react";
@@ -15,6 +15,8 @@ import { ConsoleCommandPaletteV2 } from "./console-command-palette";
 import { NAV_COLLAPSED, NAV_COOKIE } from "./console-version";
 import { isActive, type NavItem } from "./nav";
 import { navV2, splitForPhone } from "./nav-v2";
+import { SupportButton } from "@/components/support/support-button";
+
 import { NotificationsBellMenu } from "./notifications-bell";
 import { ProfileMenu } from "./profile-menu";
 import { ShellBreadcrumbs } from "./shell-breadcrumbs";
@@ -62,7 +64,12 @@ export function ConsoleShellV2({ who, user, partnerName, defaultCollapsed = fals
     document.cookie = `${NAV_COOKIE}=${next ? NAV_COLLAPSED : "open"}; path=/; max-age=31536000; samesite=lax`;
   }
 
-  const account = nav.bottom.map((item) => ({ href: item.href, label: t(item.labelKey), icon: item.icon }));
+  // Spec 087 (1.1): «Soporte» joins the account, so it is reachable up to 900 px,
+  // where the top bar has no room for the life buoy.
+  const account = [
+    ...nav.bottom.map((item) => ({ href: item.href, label: t(item.labelKey), icon: item.icon })),
+    { href: "/soporte", label: t("support.menu"), icon: LifeBuoy },
+  ];
   const phone = splitForPhone(nav.top);
   const more = phone.more.map((item) => ({ href: item.href, label: t(item.labelKey), icon: item.icon }));
 
@@ -148,6 +155,7 @@ export function ConsoleShellV2({ who, user, partnerName, defaultCollapsed = fals
             <div className="flex-1" />
             <ConsoleCommandPaletteV2 />
             <ThemeSwitch className="max-shell:hidden" />
+            <SupportButton className="max-shell:hidden" />
             <NotificationsBellMenu initialUnread={null} />
             <div data-slot="shell-mobile-profile" className="shell:hidden">
               <ProfileMenu user={user} role={who.role} partnerName={partnerName} account={account} variant="avatar" side="bottom" theme more={more} />

@@ -40,6 +40,10 @@ vi.mock("@/components/shell/console-shell-v2", () => ({
   },
 }));
 vi.mock("@/components/companion/companion-launcher", () => ({ CompanionLauncher: () => <span data-companion="" /> }));
+// Spec 087: Soporte wraps a partner's frame; its own suite tests it.
+vi.mock("@/components/support/support-context", () => ({
+  SupportProvider: ({ children, shell }: { children: React.ReactNode; shell: string }) => <div data-support={shell}>{children}</div>,
+}));
 
 const ConsoleLayout = (await import("../layout")).default;
 
@@ -74,12 +78,15 @@ describe("(console)/layout — qué marco ve cada partner", () => {
     expect(shell()).toBe("v2");
     expect(screen.getByText("contenido")).toBeInTheDocument();
     expect(state.me).toHaveBeenCalledTimes(1);
+    // Spec 087: Soporte va con el marco de un partner.
+    expect(document.querySelector('[data-support="v2"]')).not.toBeNull();
   });
 
   it("un partner sin activar ve la consola de hoy", async () => {
     state.me.mockResolvedValue({ console_version: "v1" });
     await paint();
     expect(shell()).toBe("v1");
+    expect(document.querySelector('[data-support="v1"]')).not.toBeNull();
   });
 
   it("sin el campo (una API de antes) es la consola de hoy", async () => {
@@ -99,6 +106,8 @@ describe("(console)/layout — qué marco ve cada partner", () => {
     await paint();
     expect(shell()).toBe("v1");
     expect(state.me).not.toHaveBeenCalled();
+    // Spec 087 (D3): una persona de cliente no tiene Soporte.
+    expect(document.querySelector("[data-support]")).toBeNull();
   });
 
   it("el marco nuevo recuerda el menú plegado y recibe al Companion si el partner lo tiene", async () => {

@@ -7,6 +7,7 @@ import { ConsoleCommandPalette } from "@/components/shell/console-command-palett
 import { LiteNotificationsBell } from "@/components/shell/lite-notifications-bell";
 import { LiteSearch } from "@/components/shell/lite-search";
 import { NotificationsBell } from "@/components/shell/notifications-bell";
+import { SupportButton } from "@/components/support/support-button";
 import type { Principal } from "@/lib/principal";
 
 /**
@@ -55,6 +56,7 @@ export function ConsoleShellV1({ principal, skipLabel, children }: { principal: 
           {principal.kind === "partner" ? (
             <>
               <ConsoleCommandPalette role={principal.role} modules={principal.modules} />
+              <SupportButton />
               <NotificationsBell initialUnread={null} />
             </>
           ) : (

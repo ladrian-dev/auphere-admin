@@ -126,7 +126,7 @@ export default async function ClientLayout({ params, children }: { params: Promi
               </span>
             ) : null}
             {client.health.display_phone_number ? (
-              <span className="text-sm text-muted-foreground">{client.health.display_phone_number}</span>
+              <span data-private className="text-sm text-muted-foreground">{client.health.display_phone_number}</span>
             ) : null}
             {/* Spec 024 (Requisito 3.1): un agente limitado a una lista lo dice
                 aquí, con el camino a donde se cambia. */}

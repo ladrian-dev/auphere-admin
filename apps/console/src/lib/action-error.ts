@@ -1,6 +1,7 @@
 import type { MessageKey } from "@/i18n/messages";
+import { recordFailedRequest } from "@/lib/failed-requests";
 
-type Failed = { ok: false; status: number; message: string; code?: string | null };
+type Failed = { ok: false; status: number; message: string; code?: string | null; requestId?: string | null };
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 /**
@@ -30,6 +31,9 @@ const WORDED: Readonly<Record<string, MessageKey>> = {
  * humans) passes through. A code the console has words for wins.
  */
 export function actionErrorText(res: Failed, t: T): string {
+  // Spec 087 (R15): the one place failed actions are read, so the place a
+  // ticket learns which requests failed in this tab.
+  if (res.requestId) recordFailedRequest(res.requestId);
   const worded = res.code ? WORDED[res.code] : undefined;
   if (worded) return t(worded);
   if (res.status === 401 || res.status === 403) return t("common.forbidden");

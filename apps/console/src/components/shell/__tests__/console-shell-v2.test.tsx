@@ -194,6 +194,8 @@ describe("ConsoleShellV2 — el marco", () => {
       ["Equipo", "/team"],
       ["Facturación", "/billing"],
       ["API", "/keys"],
+      // Spec 087 (1.1): Soporte vive aquí también, para que llegue hasta 900 px.
+      ["Soporte", "/soporte"],
     ]) {
       expect(within(menu).getByRole("menuitem", { name })).toHaveAttribute("href", href);
     }

@@ -50,6 +50,13 @@ export function notificationText(locale: Locale, n: Pick<Notification, "kind" | 
       .map((key) => translate(locale, key));
     return translate(locale, "notif.kind.reservas.pass_not_ready", { ...vars, missing: words.join(", ") });
   }
+  // Spec 087: el estado de una idea, en las palabras que ve el partner.
+  if (n.kind === "support.idea_status") {
+    const status = typeof n.data?.status === "string" ? n.data.status : "";
+    const key = `support.status.${status === "new" ? "new.idea" : status === "closed" ? "closed.idea" : status}` as MessageKey;
+    const word = key in messages ? translate(locale, key) : status;
+    return translate(locale, "notif.kind.support.idea_status", { ...vars, status_word: word });
+  }
   // Spec 047 (45.7): «Pedir saldo» con su nota, si la trae.
   if (n.kind === "client.balance_request") {
     const by = typeof n.data?.by_name === "string" && n.data.by_name.trim() ? n.data.by_name.trim() : null;
