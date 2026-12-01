@@ -16,7 +16,7 @@ const { SupportProvider } = await import("../support-context");
 const { SupportButton } = await import("../support-button");
 
 /**
- * Spec 087 (1.1, 1.2, 4.9; D3): el salvavidas de la barra. Solo existe en la
+ * Spec 087 (1.1, 1.2, 4.9; D3): los auriculares de la barra. Solo existe en la
  * consola de un partner (su proveedor); una persona de cliente no lo tiene.
  */
 describe("spec 087 — el botón de Soporte", () => {

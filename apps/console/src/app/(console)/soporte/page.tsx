@@ -8,7 +8,7 @@ export const generateMetadata = () => pageTitle("support.page.title");
 
 /**
  * Soporte (spec 087, historia 3): los tickets de todo el equipo del partner.
- * Llega desde el menú del perfil, el salvavidas de la barra y «Mis tickets» del
+ * Llega desde el menú del perfil, los auriculares de la barra y «Mis tickets» del
  * diálogo. Una persona de cliente no llega aquí (D3).
  */
 export default async function SoportePage() {

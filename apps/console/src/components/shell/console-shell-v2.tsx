@@ -1,6 +1,6 @@
 "use client";
 
-import { LifeBuoy, PanelLeft } from "lucide-react";
+import { Headset, PanelLeft } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as React from "react";
@@ -65,10 +65,10 @@ export function ConsoleShellV2({ who, user, partnerName, defaultCollapsed = fals
   }
 
   // Spec 087 (1.1): «Soporte» joins the account, so it is reachable up to 900 px,
-  // where the top bar has no room for the life buoy.
+  // where the top bar has no room for the support button.
   const account = [
     ...nav.bottom.map((item) => ({ href: item.href, label: t(item.labelKey), icon: item.icon })),
-    { href: "/soporte", label: t("support.menu"), icon: LifeBuoy },
+    { href: "/soporte", label: t("support.menu"), icon: Headset },
   ];
   const phone = splitForPhone(nav.top);
   const more = phone.more.map((item) => ({ href: item.href, label: t(item.labelKey), icon: item.icon }));
