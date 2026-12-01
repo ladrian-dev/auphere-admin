@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { endpoints, type NoticeKind, type Notices } from "@/api/endpoints";
 import { useMe, useNotices } from "@/api/hooks";
@@ -27,6 +27,7 @@ import { Icon, icons, type IconName } from "@/ui/icon";
 import { useOnline } from "@/ui/online";
 import { OfflineBanner } from "@/ui/states";
 import { Text } from "@/ui/text";
+import { AuroraScreen, useScreenGround } from "@/ui/aurora";
 import { Toggle } from "@/ui/toggle";
 import { useActions } from "@/ui/actions";
 import { setAppearance, setLanguage, usePreferences, type AppearancePref } from "@/lib/preferences";
@@ -60,9 +61,9 @@ const CHANNELS: readonly ChannelKind[] = ["whatsapp", "instagram", "messenger"];
 export default function Ajustes() {
   const t = useT();
   const locale = useLocale();
-  const { colors } = useTheme();
   const online = useOnline();
   const prefs = usePreferences();
+  const ground = useScreenGround();
   // What the appearance control shows: the tap's choice at once, the stored one otherwise.
   const [appearanceShown, setAppearanceShown] = useState<AppearancePref | null>(null);
   const appearance = appearanceShown ?? prefs.appearance;
@@ -156,11 +157,11 @@ export default function Ajustes() {
 
   const name = me.data?.user.name ?? "";
 
-  return (
+  const scroll = (
     // With Liquid Glass the sheet's own material shows through; before it, the container is opaque (spec 042, R1.7).
     <ScrollView
       testID="settings-scroll"
-      style={glassAvailable() ? undefined : { backgroundColor: colors.background }}
+      style={glassAvailable() ? undefined : { backgroundColor: ground }}
       contentContainerStyle={styles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
@@ -366,6 +367,8 @@ export default function Ajustes() {
       </Text>
     </ScrollView>
   );
+  // Owner, 2026-12-01: on Android, as the tabs — the aurora behind and what scrolls fades under the header.
+  return Platform.OS === "android" ? <AuroraScreen>{scroll}</AuroraScreen> : scroll;
 }
 
 /**

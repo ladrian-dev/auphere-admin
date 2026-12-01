@@ -95,7 +95,6 @@ type P = {
   waiting?: InboxPeek | null;
   counts?: Counts | null;
   focused?: boolean;
-  pinWaiting?: boolean;
 };
 
 function element(p: P, fns: Record<string, jest.Mock>) {
@@ -117,7 +116,6 @@ function element(p: P, fns: Record<string, jest.Mock>) {
       counts={p.counts === undefined ? { unread: 2, waiting: 0 } : p.counts}
       onOpenConversation={fns.onOpen!}
       focused={p.focused ?? true}
-      pinWaiting={p.pinWaiting}
     />
   );
 }
@@ -389,22 +387,23 @@ describe("whoever waits, at the bottom (R8.4)", () => {
     expect(onAttend).toHaveBeenCalledWith("c-first");
   });
 
-  it("spec 087, R10.5: on Android the card leaves the scroll — Inicio pins it above the tab bar, compact, so «Atender» shows without scrolling", async () => {
-    const { WaitingCard } = require("@/features/home/footer") as typeof import("@/features/home/footer");
-    const { homeWaiting } = require("@/features/home/home-view") as typeof import("@/features/home/home-view");
+  it("owner, 2026-12-01: the card goes right above «Lo último en la Bandeja», in the page — not pinned over the tab bar", async () => {
     const h = home({ waiting: { count: 1, first_conversation_id: lucia.id } });
-    await view({ waiting: ready([lucia]), home: h, pinWaiting: true });
+    await view({ waiting: ready([lucia]), latest: ready([conv({ name: "Diego Ramírez" })]), home: h });
+    expect(screen.getByTestId("home-waiting")).toBeTruthy();
+    // In the page's own order: the card's testID comes before the latest's heading.
+    const order = JSON.stringify(screen.toJSON());
+    expect(order.indexOf("home-waiting")).toBeGreaterThan(-1);
+    expect(order.indexOf("home-waiting")).toBeLessThan(order.indexOf("Lo último en la Bandeja"));
+  });
+
+  it("its «X» closes it for that wait; someone else waiting brings it back", async () => {
+    const h = home({ waiting: { count: 1, first_conversation_id: lucia.id } });
+    await view({ waiting: ready([lucia]), home: h });
+    await fireEvent.press(screen.getByRole("button", { name: "Cerrar el aviso" }));
     expect(screen.queryByTestId("home-waiting")).toBeNull();
-    const w = homeWaiting(me(), h, ready([lucia]));
-    expect(w).toMatchObject({ count: 1, firstId: lucia.id });
-    expect(w?.c?.id).toBe(lucia.id);
-    const onAttend = jest.fn();
-    await render(<WaitingCard {...w!} now={NOW} t={t} n={String} onAttend={onAttend} pinned />);
-    const card = screen.getByTestId("home-waiting");
-    expect(within(card).getByText("Pide que le devuelvan la seña de 20 €.").props.numberOfLines).toBe(1);
-    expect(JSON.stringify(StyleSheet.flatten(card.props.style).boxShadow)).toContain(tokens.light.glassShadow);
-    await fireEvent.press(within(card).getByRole("button", { name: "Atender a Lucía" }));
-    expect(onAttend).toHaveBeenCalledWith(lucia.id);
+    await screen.rerender(element({ waiting: ready([lucia, other]), home: home({ waiting: { count: 2, first_conversation_id: lucia.id } }) }, { onRetry: jest.fn(), onAttend: jest.fn(), onUsage: jest.fn(), onInbox: jest.fn(), onReservas: jest.fn(), onOpen: jest.fn() }));
+    expect(screen.getByTestId("home-waiting")).toBeTruthy();
   });
 
   it("owner, 2026-12-01: the pinned card can be closed without attending — an «X» named for screen readers", async () => {

@@ -730,11 +730,9 @@ aurora devuelve el fondo del tema. En iOS nada de esto cambia.
   trasero en 240 ms, sin rebote.
 - **Botones de icono.** La onda de pulsación queda dentro de su forma
   (`foreground`, sin `borderless`). Ajustes se abre con un engranaje.
-- **Inicio.** En Android, quien espera a una persona va fijo y compacto encima
-  de la barra (`homeWaiting` + `WaitingCard pinned`), así «Atender» se ve sin
-  desplazar; el contenido deja sitio para él. Se cierra con su «X» sin atender
-  (`onDismiss`); sigue cerrada para esa espera (`pinnedKey`) y vuelve cuando
-  espera alguien más.
+- **Inicio.** Quien espera a una persona va justo encima de «Lo último en la
+  Bandeja», dentro de la página, y se cierra con su «X» sin atender; sigue
+  cerrada para esa espera (`pinnedKey`) y vuelve cuando espera alguien más.
 - **Bandeja.** Los grupos dibujan su borde en todo el contorno. En Android no
   hay barra de búsqueda nativa: un botón de búsqueda en la cabecera, junto a
   Ajustes, abre un campo encima de la lista (`InboxSearchField`); cerrarlo borra
@@ -781,3 +779,26 @@ aurora devuelve el fondo del tema. En iOS nada de esto cambia.
 - La onda de pulsación de Android se dibuja delante del contenido, recortada a
   la forma y con un velo translúcido (`colors.ripple`): detrás del contenido
   Android la pintaba como un rectángulo que tapaba las esquinas redondeadas.
+- Las hojas que suben desde abajo tienen 28 dp de radio arriba (`SHEET_RADIUS`); su fondo oscuro cubre toda la
+  pantalla, también tras las esquinas, y aparece con un fundido mientras la hoja
+  sube.
+- Bandeja: una fila solo se arrastra tras 28 dp en horizontal (`SWIPE_START`) y
+  un toque que se movió más de 10 dp (un desplazamiento) no abre el chat.
+- Reservas: en el mes solo hoy va en negro, por su fecha completa; no hay
+  botón «Hoy» (a hoy se vuelve desde la tira de días o las flechas) y el título
+  del día no lleva «· hoy».
+- Los controles segmentados (y Lista/Cuadrícula) se mueven como la barra de
+  pestañas: una pastilla que se desliza y se estira un poco, sin rebote
+  (`useSlidingThumb`), y una opción que encoge bajo el dedo (`PressableOption`).
+- Consumo: primero el gasto, debajo el saldo; el saldo dice en una línea cuánto
+  dura y hasta cuándo («Para unos 4 meses · hasta el 31 mar 2027»,
+  `untilDayShort`); el ritmo de los últimos 7 días queda para el lector.
+- El modo oscuro es el de la demo (`DEMO_DARK` en `scripts/gen-tokens.mts`): sus
+  valores sustituyen a los de `tokens.css` solo en la paleta de la app, así la
+  consola web no cambia. La aurora en oscuro es casi neutra y se dibuja con
+  difuminado y un grano imperceptible para que el degradado no muestre anillos. El
+  grano va en coordenadas de la ventana y sobre el suelo pintado por Skia en la
+  cabecera, el cuerpo y el fundido, y el lienzo cubre toda la pantalla: así no
+  aparecen líneas donde se juntan.
+- Ajustes, en Android, tiene la cabecera de las pestañas: sin fondo propio, con la
+  aurora y el difuminado de lo que se desplaza bajo ella (`sheets.ts`, `AuroraScreen`).

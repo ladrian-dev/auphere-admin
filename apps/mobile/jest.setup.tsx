@@ -35,6 +35,7 @@ jest.mock("@shopify/react-native-skia", () => {
     Shader: Nothing,
     RadialGradient: Nothing,
     LinearGradient: Nothing,
+    FractalNoise: Nothing,
     vec: (x: number, y: number) => ({ x, y }),
     Skia: { Matrix: matrix, RuntimeEffect: { Make: () => null } },
   };

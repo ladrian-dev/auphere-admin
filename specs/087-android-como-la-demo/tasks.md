@@ -73,3 +73,14 @@
 - [x] T073 Barra: lente al máximo (2 dp de separación), pulsación propia con la misma pastilla y animación de estiramiento (bordes a 180/240 ms). Visto en el Honor. _Requisitos: 11.10_
 - [x] T074 Aurora con Skia (GPU) en lugar de SVG; pestañas sin desmontar; la lente se mueve solo con transformaciones. Cambio de pestaña en producción: de 450 ms a ~70 ms el peor fotograma. _Requisitos: 11.12_
 - [x] T075 Cambio de tema: tema propio de la app (sin `Appearance.setColorScheme`), selector primero, cambio 120 ms después y velo del fondo anterior que se disuelve en 240 ms (`ThemeFade`). Grabado en el Honor: sin estados a medias. _Requisitos: 11.11_
+- [x] T076 Hojas con 28 dp de radio arriba (`SHEET_RADIUS`). _Requisitos: 11.13_
+- [x] T077 Bandeja: deslizar desde 28 dp (`SWIPE_START`) y toque que se movió más de 10 dp no abre el chat (`TAP_SLOP`), con 90 ms antes de marcar la pulsación. _Requisitos: 11.14_
+- [x] T078 Mes: solo hoy en negro; sin botón «Hoy» en día, semana y mes. Visto en el Honor. _Requisitos: 11.15_
+- [x] T079 Hojas: fondo oscuro a pantalla completa detrás de las esquinas, con fundido, y la hoja sube (`motion/sheet-in.ts`). _Requisitos: 11.16_
+- [x] T080 Reservas: título del día sin «· hoy». _Requisitos: 11.17_
+- [x] T081 Inicio: la tarjeta de espera, con su «X», encima de «Lo último en la Bandeja»; deja de ir fija sobre la barra. _Requisitos: 10.5_
+- [x] T082 Controles segmentados con la pastilla deslizante y la pulsación de la barra (`ui/sliding-thumb.tsx`), también Lista/Cuadrícula. _Requisitos: 11.18_
+- [x] T083 Consumo: gasto arriba, saldo debajo en una línea (`untilDayShort`). Visto en el Honor. _Requisitos: 11.19_
+- [x] T084 Oscuro como la demo: `DEMO_DARK` en `scripts/gen-tokens.mts` (solo la app). Comparado con la demo a 360 de ancho: el fondo mide lo mismo arriba, en medio y abajo. _Requisitos: 11.20_
+- [x] T085 Aurora sin anillos ni líneas: `dither` y grano `FractalNoise` al 4 % en superposición, en coordenadas de la ventana y sobre el suelo pintado por Skia en cabecera, cuerpo y fundido (si no, sus bordes se ven); el lienzo cubre toda la pantalla y el fundido mezcla los mismos píxeles con una máscara. Medido en el Honor: degradado continuo y suelo #0D1412 exacto desde la mitad. _Requisitos: 11.21_
+- [x] T086 Ajustes en Android: cabecera con `AuroraGround` y la pantalla envuelta en `AuroraScreen` (aurora y difuminado al desplazar). Visto en el Honor. _Requisitos: 11.22_

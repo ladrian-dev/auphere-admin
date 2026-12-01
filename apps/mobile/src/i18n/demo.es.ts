@@ -12,6 +12,13 @@ export const demoEs = {
   "demo.filters.clear": "Quitar filtros",
   "demo.filters.done": "Listo",
   "demo.filters.button": "Filtros: {summary}",
+  "demo.usage.lasts.months": "Para unos {n} meses",
+  "demo.usage.lasts.days": "Para unos {n} días",
+  "demo.usage.lasts.day": "Para 1 día",
+  "demo.usage.lasts.lessThanDay": "Para menos de un día",
+  "demo.usage.line": "{lasts} · hasta el {date}",
+  "demo.usage.line.spoken": "{lasts}, hasta el {date}, al ritmo de los últimos 7 días.",
+  "demo.usage.ask": "¿Más saldo? Pídeselo a {partner}.",
   "demo.search.close": "Cerrar la búsqueda",
   // ── Ajustes (R10.3, R10.4) ──────────────────────────────────────
   "demo.settings.appearance": "Apariencia",

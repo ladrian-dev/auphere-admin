@@ -1,5 +1,8 @@
 import { use, useState, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
+
+import { sheetIn } from "@/motion/sheet-in";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
 import type { Counts, InboxFilter } from "@/api/endpoints";
@@ -110,11 +113,15 @@ export function Filters({
         <Icon name={icons.chevronDown} size={16} tone={changed ? "onChipOn" : "mutedForeground"} />
       </Pressable>
 
-      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)} statusBarTranslucent navigationBarTranslucent>
-        <Pressable accessibilityLabel={t("app.close")} style={[styles.scrim, { backgroundColor: colors.scrim }]} onPress={() => setOpen(false)} />
-        <View
-          accessibilityViewIsModal
-          testID="inbox-filters-sheet"
+      {/* Owner, 2026-12-01: the dark ground covers the whole screen, behind the sheet's rounded corners too;
+          it fades in while the sheet rises. */}
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)} statusBarTranslucent navigationBarTranslucent>
+        <View style={styles.backdrop}>
+          <Pressable accessibilityLabel={t("app.close")} style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} onPress={() => setOpen(false)} />
+          <Animated.View
+            entering={sheetIn}
+            accessibilityViewIsModal
+            testID="inbox-filters-sheet"
           style={[styles.sheet, { backgroundColor: colors.card, borderTopLeftRadius: SHEET_RADIUS, borderTopRightRadius: SHEET_RADIUS, paddingBottom: bottomInset + 12 }]}
         >
           <View style={[styles.grabber, { backgroundColor: colors.border }]} />
@@ -200,6 +207,7 @@ export function Filters({
               <Button label={t("demo.filters.done")} full onPress={() => setOpen(false)} />
             </View>
           </View>
+          </Animated.View>
         </View>
       </Modal>
     </View>
@@ -267,8 +275,8 @@ const styles = StyleSheet.create({
   button: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: TOUCH, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, overflow: "hidden", alignSelf: "flex-start", maxWidth: "100%" },
   strong: { fontWeight: "600" },
   summary: { flexShrink: 1 },
-  scrim: { flex: 1 },
-  sheet: { paddingTop: 8, paddingHorizontal: 16, maxHeight: "85%" },
+  backdrop: { flex: 1, justifyContent: "flex-end" },
+  sheet: { paddingTop: 8, paddingHorizontal: 16, maxHeight: "85%", overflow: "hidden" },
   grabber: { alignSelf: "center", width: 36, height: 5, borderRadius: 3, marginBottom: 8 },
   sheetTitle: { paddingHorizontal: 4, paddingBottom: 8 },
   sections: { gap: 16, paddingBottom: 12 },

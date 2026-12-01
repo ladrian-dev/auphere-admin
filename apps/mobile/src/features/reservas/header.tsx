@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { PanResponder, Pressable, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 
 import type { ResConfig } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
@@ -7,8 +8,9 @@ import { addDays, addMonths, isClosed, weekStart, type LocalDate } from "@/lib/r
 import { haptics } from "@/motion/haptics";
 import { MIN_TARGET, RADII, slopFor, TOUCH, useTheme } from "@/theme/theme";
 import { Segmented } from "@/ui/bits";
-import { Button, IconButton } from "@/ui/button";
+import { IconButton } from "@/ui/button";
 import { Icon, icons, type IconName } from "@/ui/icon";
+import { PressableOption, useSlidingThumb } from "@/ui/sliding-thumb";
 import { Text } from "@/ui/text";
 
 import { dayNumber, dayTitle, monthTitle, stripWeekday, weekRange } from "./format";
@@ -72,21 +74,9 @@ export function DayHeader({
           <WeekStrip date={date} today={today} onDate={onDate} config={config} marks={marks} t={t} locale={locale} />
           <View style={styles.titleRow}>
             <Text variant="headline" accessibilityRole="header" style={styles.flex}>
-              {date === today ? t("reservas.day.today", { day: dayTitle(date, locale) }) : dayTitle(date, locale)}
+              {/* Owner, 2026-12-01: the day alone, without «· hoy» — the strip above already marks today. */}
+              {dayTitle(date, locale)}
             </Text>
-            {date !== today ? (
-              <Button
-                label={t("reservas.today")}
-                variant="secondary"
-                compact
-                icon={icons.google}
-                accessibilityLabel={t("reservas.today.back")}
-                onPress={() => {
-                  haptics.light();
-                  onDate(today);
-                }}
-              />
-            ) : null}
             {config.mode === "services" ? <ViewToggle value={view} onChange={onView} t={t} /> : null}
           </View>
         </>
@@ -104,18 +94,6 @@ export function DayHeader({
             <Text variant="headline" accessibilityRole="header" style={styles.center}>
               {period === "week" ? weekRange(weekStart(date), locale, t) : monthTitle(date, locale)}
             </Text>
-            {(period === "week" ? weekStart(date) !== weekStart(today) : date.slice(0, 7) !== today.slice(0, 7)) ? (
-              <Button
-                label={t("reservas.today")}
-                variant="secondary"
-                compact
-                accessibilityLabel={t("reservas.today.back")}
-                onPress={() => {
-                  haptics.light();
-                  onDate(today);
-                }}
-              />
-            ) : null}
           </View>
           <IconButton
             icon={icons.chevron}
@@ -138,12 +116,24 @@ function ViewToggle({ value, onChange, t }: { value: DayView; onChange: (v: DayV
     { value: "list", label: t("reservas.view.list"), icon: icons.list },
     { value: "grid", label: t("reservas.view.grid"), icon: icons.grid },
   ];
+  const index = Math.max(0, options.findIndex((o) => o.value === value));
+  // Owner, 2026-12-01: the same motion as the tab bar — the thumb slides and stretches, the icon gives under the finger.
+  const thumb = useSlidingThumb(index, MIN_TARGET);
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={t("reservas.view")} style={[styles.toggle, { backgroundColor: colors.segTrack }]}>
+      <Animated.View
+        testID="view-toggle-thumb"
+        pointerEvents="none"
+        style={[
+          styles.toggleThumb,
+          { backgroundColor: colors.segThumb, boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 8, spreadDistance: -2, color: colors.glassShadow }] },
+          thumb,
+        ]}
+      />
       {options.map((o) => {
         const on = o.value === value;
         return (
-          <Pressable
+          <PressableOption
             key={o.value}
             accessibilityRole="radio"
             accessibilityLabel={o.label}
@@ -153,15 +143,10 @@ function ViewToggle({ value, onChange, t }: { value: DayView; onChange: (v: DayV
               onChange(o.value);
             }}
             hitSlop={slopFor(36)}
-            android_ripple={{ color: colors.ripple, foreground: true }}
-            // Spec 087 (R9.2): the segmented control's thumb, filled and without a border.
-            style={[
-              styles.toggleButton,
-              on ? { backgroundColor: colors.segThumb, boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 8, spreadDistance: -2, color: colors.glassShadow }] } : null,
-            ]}
+            style={styles.toggleButton}
           >
             <Icon name={o.icon} size={18} tone={on ? "primaryText" : "mutedForeground"} />
-          </Pressable>
+          </PressableOption>
         );
       })}
     </View>
@@ -274,5 +259,6 @@ const styles = StyleSheet.create({
   closed: { textDecorationLine: "line-through" },
   toggle: { flexDirection: "row", padding: 3, borderRadius: 999 },
   // 36 tall with the slop above and below; as wide as the platform's minimum (R3.3: 48 dp on Android).
-  toggleButton: { minWidth: MIN_TARGET, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: 999, overflow: "hidden" },
+  toggleButton: { width: MIN_TARGET, minHeight: 36 },
+  toggleThumb: { position: "absolute", top: 3, bottom: 3, left: 3, width: MIN_TARGET, borderRadius: 999 },
 });

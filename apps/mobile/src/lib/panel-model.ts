@@ -65,6 +65,25 @@ export function untilDay(date: string, today: string, locale: "es" | "en"): stri
   return `${weekday} ${day}${otherMonth ? ` de ${month}` : ""}${otherYear ? ` de ${date.slice(0, 4)}` : ""}`;
 }
 
+/**
+ * The same day, short, for the one line of Consumo's balance (owner,
+ * 2026-12-01: less text): «lunes 19» this month, «3 de noviembre» another,
+ * «31 mar 2027» another year. The full day stays for the screen reader.
+ */
+export function untilDayShort(date: string, today: string, locale: "es" | "en"): string {
+  if (date.slice(0, 7) === today.slice(0, 7)) return untilDay(date, today, locale);
+  const at = new Date(`${date}T12:00:00Z`);
+  const opts = (o: Intl.DateTimeFormatOptions) => at.toLocaleDateString(locale, { ...o, timeZone: "UTC" });
+  const day = Number(date.slice(8, 10));
+  const otherYear = date.slice(0, 4) !== today.slice(0, 4);
+  if (otherYear) {
+    const month = opts({ month: "short" }).replace(".", "");
+    return locale === "en" ? `${month} ${day}, ${date.slice(0, 4)}` : `${day} ${month} ${date.slice(0, 4)}`;
+  }
+  const month = opts({ month: "long" });
+  return locale === "en" ? `${month} ${day}` : `${day} de ${month}`;
+}
+
 /** The phone's own today, as a wall date: what «hasta el …» counts from. */
 export function localToday(now: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");

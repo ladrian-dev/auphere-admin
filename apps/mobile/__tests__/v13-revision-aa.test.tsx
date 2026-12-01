@@ -87,14 +87,16 @@ describe("where they are used", () => {
   // Spec 087 (R9.2) amends H08: as the demo, the chosen segment is a filled thumb without a border; its word is heavier.
   it("the chosen segment is told apart by its thumb and a heavier word, not by colour alone", async () => {
     await render(<Segmented options={[{ value: "day", label: "Día" }, { value: "week", label: "Semana" }]} value="day" onChange={noop} label="Periodo" />);
-    const chosen = StyleSheet.flatten(screen.getByRole("radio", { name: "Día" }).props.style);
-    expect(chosen.backgroundColor).toBe(light.segThumb);
+    // Owner, 2026-12-01: one thumb that slides under the chosen option (as the tab bar's lens).
+    expect(StyleSheet.flatten(screen.getByTestId("segmented-thumb").props.style).backgroundColor).toBe(light.segThumb);
+    expect(screen.getByRole("radio", { name: "Día" }).props.accessibilityState).toMatchObject({ checked: true });
     expect(StyleSheet.flatten(screen.getByText("Día").props.style).fontWeight).toBe("600");
   });
 
   it("list or grid: the chosen one has the same filled thumb", async () => {
     await render(<DayHeader period="day" onPeriod={noop} date={TODAY} today={TODAY} onDate={noop} config={servicesConfig} view="list" onView={noop} t={t} locale="es" />);
-    expect(StyleSheet.flatten(screen.getByRole("radio", { name: "Lista" }).props.style).backgroundColor).toBe(light.segThumb);
+    expect(StyleSheet.flatten(screen.getByTestId("view-toggle-thumb").props.style).backgroundColor).toBe(light.segThumb);
+    expect(screen.getByRole("radio", { name: "Lista" }).props.accessibilityState).toMatchObject({ checked: true });
   });
 
   it("a field's placeholder is in the muted ink, not the 3.6:1 one (1.4.3, H09)", async () => {

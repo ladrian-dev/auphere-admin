@@ -1,8 +1,10 @@
 import { createContext, use, useCallback, useState, type ReactNode } from "react";
 import { ActionSheetIOS, Modal, Platform, Pressable, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useT } from "@/i18n/t";
+import { sheetIn } from "@/motion/sheet-in";
 import { SHEET_RADIUS, TOUCH, useTheme } from "@/theme/theme";
 
 import { Icon, icons } from "./icon";
@@ -54,9 +56,12 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
     <Ctx value={show}>
       {children}
       {Platform.OS !== "ios" ? (
-        <Modal visible={sheet !== null} transparent animationType="slide" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
-          <Pressable accessibilityLabel={t("app.close")} style={[styles.scrim, { backgroundColor: colors.scrim }]} onPress={close} />
-          <View
+        // The dark ground covers the whole screen, behind the sheet's rounded corners too, and fades in while the sheet rises.
+        <Modal visible={sheet !== null} transparent animationType="fade" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
+          <View style={styles.backdrop}>
+          <Pressable accessibilityLabel={t("app.close")} style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} onPress={close} />
+          <Animated.View
+            entering={sheetIn}
             accessibilityViewIsModal
             style={[styles.sheet, { backgroundColor: colors.card, borderTopLeftRadius: SHEET_RADIUS, borderTopRightRadius: SHEET_RADIUS, paddingBottom: insets.bottom + 8 }]}
           >
@@ -99,6 +104,7 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
                 {t("app.cancel")}
               </Text>
             </Pressable>
+          </Animated.View>
           </View>
         </Modal>
       ) : null}
@@ -113,7 +119,7 @@ export function useActions(): Show {
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1 },
+  backdrop: { flex: 1, justifyContent: "flex-end" },
   sheet: { paddingTop: 8, paddingHorizontal: 8 },
   title: { paddingHorizontal: 16, paddingVertical: 12 },
   message: { paddingHorizontal: 16, paddingBottom: 8 },

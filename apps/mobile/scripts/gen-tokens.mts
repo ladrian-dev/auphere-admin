@@ -267,9 +267,46 @@ function px(name: string): number {
   return Number(m[1]);
 }
 
+/**
+ * The app's dark as the approved demo draws it (owner, 2026-12-01: «¿el modo
+ * oscuro puede ser igual al de la demo?»): the demo's own dark values
+ * (`docs/ux/auphere-customers/demo/src/css/10-app.css` `.vp.dk`, and the
+ * owner's 19 Nov layer in `40-auphere.css`). Only the app's palette: the
+ * shared `tokens.css` (and so the web console) is not touched.
+ */
+const DEMO_DARK: Record<string, string> = {
+  foreground: "#E8F1EE", // --ap-ink
+  cardForeground: "#E8F1EE",
+  accentForeground: "#E8F1EE",
+  mutedForeground: "#95A6A0", // --ap-muted, 6:1 on a card
+  subtle: "#7F8F8A", // --ap-placeholder
+  border: "#2B3732", // --ap-line
+  secondary: "#222C28", // --ap-sunken
+  muted: "#222C28",
+  warning: "#F5B54A",
+  warningText: "#F5B54A",
+  warningBg: "#33260E",
+  destructive: "#FF8A80",
+  dangerText: "#FF8A80",
+  dangerBg: "#3B1A17",
+  positiveText: "#4ADE9B",
+  positiveBg: "#12301F",
+  // What is chosen is ink, white on the dark (19 Nov): chips, the chosen day.
+  chipOn: "#EAF1EE",
+  onChipOn: "#0F1A17",
+  selection: "#EAF1EE",
+  onSelection: "#0F1A17",
+  // The tab's pill: a light veil (the demo's --gl-lens).
+  lens: "#FFFFFF17",
+  // The aurora, almost neutral (19 Nov): a breath of mint and a dark grey.
+  auroraA: "#2CC2950F",
+  auroraB: "#242E2A73",
+  auroraC: "#00DF8100",
+};
+
 const out = {
   light: { ...palette(light), ...appPalette(light, "light") },
-  dark: { ...palette(dark), ...appPalette(dark, "dark") },
+  dark: { ...palette(dark), ...appPalette(dark, "dark"), ...DEMO_DARK },
   brand: BRAND,
   radius: { sm: px("--radius-sm"), md: px("--radius-md"), full: px("--radius-full") },
   text: {

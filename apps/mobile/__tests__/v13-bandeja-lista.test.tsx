@@ -69,10 +69,10 @@ jest.mock("@/api/endpoints", () => ({
     return mockEndpoints;
   },
 }));
-const mockSwipes = new Map<string, { enabled: boolean; onSwipeableOpen: (d: string) => void }>();
+const mockSwipes = new Map<string, { enabled: boolean; onSwipeableOpen: (d: string) => void; dragOffsetFromLeft?: number; dragOffsetFromRight?: number }>();
 jest.mock("react-native-gesture-handler/ReanimatedSwipeable", () => {
   const RN = jest.requireActual<typeof import("react-native")>("react-native");
-  function Swipeable(p: { testID: string; enabled: boolean; onSwipeableOpen: (d: string) => void; children: ReactElement }) {
+  function Swipeable(p: { testID: string; enabled: boolean; onSwipeableOpen: (d: string) => void; dragOffsetFromLeft?: number; dragOffsetFromRight?: number; children: ReactElement }) {
     mockSwipes.set(p.testID, p);
     return <RN.View testID={p.testID}>{p.children}</RN.View>;
   }
@@ -240,6 +240,30 @@ describe("the channel (R9.2, R10.2, R10.3; owner 2026-12-01: one «Filtros» she
     await fireEvent.press(screen.getByRole("button", { name: "Quitar filtros" }));
     expect(screen.getByRole("radio", { name: "Todos los canales" }).props.accessibilityState).toEqual({ checked: true });
     expect(screen.getByRole("button", { name: "Filtros: Abiertas" })).toBeTruthy();
+  });
+});
+
+describe("comfortable to scroll (owner, 2026-12-01: «hipersensibilidad»)", () => {
+  it("a row starts to follow the finger only after a clearly sideways move, not the library's 10 pt", async () => {
+    mockLists.open = state({ data: page([conv("c1")]) });
+    await render(<Bandeja />);
+    const swipe = mockSwipes.get("swipe-c1")!;
+    expect(swipe.dragOffsetFromLeft).toBe(28);
+    expect(swipe.dragOffsetFromRight).toBe(-28);
+  });
+
+  it("lifting the finger after a scroll does not open the chat; a tap in place does", async () => {
+    const { router } = require("expo-router") as { router: { push: jest.Mock } };
+    router.push.mockClear();
+    mockLists.open = state({ data: page([conv("c1")]) });
+    await render(<Bandeja />);
+    const row = screen.getByTestId("conversation-c1");
+    await fireEvent(row, "pressIn", { nativeEvent: { pageX: 100, pageY: 300 } });
+    await fireEvent(row, "press", { nativeEvent: { pageX: 104, pageY: 340 } });
+    expect(router.push).not.toHaveBeenCalled();
+    await fireEvent(row, "pressIn", { nativeEvent: { pageX: 100, pageY: 300 } });
+    await fireEvent(row, "press", { nativeEvent: { pageX: 103, pageY: 304 } });
+    expect(router.push).toHaveBeenCalledWith("/conversacion/c1");
   });
 });
 

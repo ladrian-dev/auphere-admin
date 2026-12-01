@@ -231,7 +231,7 @@ export default function ReservasScreen() {
               ) : period === "week" ? (
                 <WeekHeat config={config.data} slots={occupancy.data?.slots ?? []} from={weekStart(date)} onCell={goDay} t={t} locale={locale} />
               ) : (
-                <MonthGrid month={date} days={occupancy.data?.days ?? []} counts={counts} today={today} selected={date} onDay={(d) => goDay(d)} t={t} locale={locale} />
+                <MonthGrid month={date} days={occupancy.data?.days ?? []} counts={counts} today={today} onDay={(d) => goDay(d)} t={t} locale={locale} />
               )}
               {waitlist.length > 0 ? <WaitlistCard items={waitlist} onPress={() => router.push("/reservas/espera")} t={t} /> : null}
               {/* Room for the floating buttons over the last rows. */}

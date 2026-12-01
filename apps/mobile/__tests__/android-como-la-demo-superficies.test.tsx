@@ -63,12 +63,21 @@ describe("the segmented control (R9.2)", () => {
     const track = StyleSheet.flatten(screen.getByLabelText("Periodo").props.style);
     expect(track.backgroundColor).toBe(light.segTrack);
     expect(track.borderRadius).toBe(999);
-    const chosen = StyleSheet.flatten(screen.getByRole("radio", { name: "Día" }).props.style);
-    expect(chosen.backgroundColor).toBe(light.segThumb);
-    expect(chosen.borderWidth ?? 0).toBe(0);
+    const thumb = StyleSheet.flatten(screen.getByTestId("segmented-thumb").props.style);
+    expect(thumb.backgroundColor).toBe(light.segThumb);
+    expect(thumb.borderWidth ?? 0).toBe(0);
     const on = StyleSheet.flatten(screen.getByText("Día").props.style);
     const off = StyleSheet.flatten(screen.getByText("Semana").props.style);
     expect(Number(on.fontWeight)).toBeGreaterThan(Number(off.fontWeight));
+  });
+
+  it("moves as the tab bar does: one thumb the width of an option, sliding by transforms (owner, 2026-12-01)", async () => {
+    const { fireEvent } = require("@testing-library/react-native") as typeof import("@testing-library/react-native");
+    await render(<Segmented options={[{ value: "day", label: "Día" }, { value: "week", label: "Semana" }, { value: "month", label: "Mes" }]} value="week" onChange={noop} label="Periodo" />);
+    await fireEvent(screen.getByLabelText("Periodo"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 306, height: 42 } } });
+    const thumb = StyleSheet.flatten(screen.getByTestId("segmented-thumb").props.style);
+    expect(thumb.width).toBe(100);
+    expect(thumb.position).toBe("absolute");
   });
 });
 

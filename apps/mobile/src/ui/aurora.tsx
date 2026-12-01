@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { Canvas, Group, LinearGradient, Mask, RadialGradient, Rect, Skia, vec } from "@shopify/react-native-skia";
+import { Canvas, FractalNoise, Group, LinearGradient, Mask, RadialGradient, Rect, Skia, vec } from "@shopify/react-native-skia";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 
 import { useTheme } from "@/theme/theme";
@@ -32,41 +32,71 @@ function lights(colors: Palette, w: number, h: number) {
  * three full-screen gradients behind every tab cost a 300 ms frame each time a
  * tab appeared (measured in production on the Honor). Skia draws them on the GPU.
  */
-function Lights({ offset, ground, width, height }: { offset: number; ground: boolean; width: number; height: number }) {
+function Lights({
+  offset,
+  ground,
+  width,
+  height,
+  top = 0,
+  opacity = 1,
+}: {
+  offset: number;
+  ground: boolean;
+  width: number;
+  height: number;
+  /** Where in the canvas this band starts (the fade draws thin bands). */
+  top?: number;
+  /** The band's opacity, on each paint — no offscreen layer, which loses a tone on the dark ground. */
+  opacity?: number;
+}) {
   const { colors } = useTheme();
   const { width: w, height: h } = useWindowDimensions();
   return (
     <Group>
-      {ground ? <Rect x={0} y={0} width={width} height={height} color={colors.background} /> : null}
+      {ground ? <Rect x={0} y={top} width={width} height={height} color={colors.background} opacity={opacity} /> : null}
       {lights(colors, w, h).map((l) => {
         const cy = l.cy - offset;
         // An ellipse: a circle of radius `rx` squashed to `ry` around its centre.
         const squash = Skia.Matrix().translate(l.cx, cy).scale(1, l.ry / l.rx).translate(-l.cx, -cy);
         return (
-          <Rect key={l.id} x={0} y={0} width={width} height={height}>
+          // Dithered: a soft gradient on a dark ground otherwise shows its 8-bit steps as rings (owner, 2026-12-01).
+          <Rect key={l.id} x={0} y={top} width={width} height={height} opacity={opacity} dither>
             <RadialGradient c={vec(l.cx, cy)} r={l.rx} colors={[l.c.on, l.c.off]} positions={[0, l.end]} matrix={squash} />
           </Rect>
         );
       })}
+      {/* A grain too fine to see breaks the gradient's last steps into noise, so no ring shows on a dark ground. */}
+      {/* In the window's coordinates, so the header, the fade and the body draw the very same grain where they meet:
+          a grain that stopped or shifted at an edge showed as a line (owner, 2026-12-01). */}
+      <Group transform={[{ translateY: -offset }]}>
+        <Rect x={0} y={offset + top} width={width} height={height} opacity={GRAIN * opacity} blendMode="overlay">
+          <FractalNoise freqX={0.9} freqY={0.9} octaves={1} seed={7} />
+        </Rect>
+      </Group>
     </Group>
   );
 }
+
+/** How strong the anti-banding grain is: enough to dissolve the steps, never seen as texture. */
+const GRAIN = 0.04;
 
 /**
  * The demo's soft green aurora at the top of the screens (spec 087, R9.3):
  * three radial lights over the ground, drawn behind everything and never in
  * the way of a touch. `offset` is how far below the top of the window this
  * view starts, so a header and the body under it draw one continuous light.
+ * It paints the ground itself: the grain must blend with the same pixels in
+ * the header, the body and the fade, or their edges show as lines.
  */
 export function Aurora({ offset = 0 }: { offset?: number }) {
   const { width: w, height: h } = useWindowDimensions();
-  // Only the part of the window that has light: below ~70 % of its height every light has faded out.
-  const height = Math.max(0, Math.round(h * 0.7 - offset));
+  // The whole window below `offset`: the grain covers it all, so it never stops half-way down (a line).
+  const height = Math.max(0, Math.round(h - offset));
   return (
     <View testID="aurora" pointerEvents="none" style={StyleSheet.absoluteFill}>
       {height > 0 ? (
         <Canvas style={{ width: w, height }} pointerEvents="none">
-          <Lights offset={offset} ground={false} width={w} height={height} />
+          <Lights offset={offset} ground width={w} height={height} />
         </Canvas>
       ) : null}
     </View>
@@ -96,6 +126,8 @@ function HeaderFade({ offset }: { offset: number }) {
   return (
     <View testID="header-fade" pointerEvents="none" style={[styles.fade, { height: HEADER_FADE }]}>
       <Canvas style={{ width: w, height: HEADER_FADE }} pointerEvents="none">
+        {/* The same pixels as the body under it (ground, lights and grain in the window's coordinates), faded by a
+            mask: where it blends identical pixels it cannot draw an edge, only fade what scrolls under the header. */}
         <Mask
           mode="alpha"
           mask={

@@ -6,6 +6,8 @@ module.exports = {
   preset: "jest-expo",
   setupFiles: ["<rootDir>/jest.setup.tsx"],
   testMatch: ["<rootDir>/__tests__/**/*.test.ts?(x)"],
+  // A screen required cold in its first test can take over 5 s on a busy machine (whole-suite runs).
+  testTimeout: 20_000,
   transformIgnorePatterns: [
     "node_modules/(?!(?:.pnpm/)?((jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|lucide-react-native|@shopify/react-native-skia|@tanstack|openapi-fetch|eventsource-parser))",
   ],
