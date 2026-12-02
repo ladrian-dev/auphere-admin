@@ -696,6 +696,33 @@ APK; `staging`, AAB para la pista interna de Play y el build de TestFlight. Lo
 que falta crear (Play Console, Firebase, claves) y los comandos están en
 [`specs/044-la-app-con-reservas/evidence/builds.md`](../specs/044-la-app-con-reservas/evidence/builds.md).
 
+## Versión 1.3.1 (spec 087, Android como la demo)
+
+`version` 1.3.1 y `runtimeVersion` que la sigue. Entra solo por las tiendas, por
+dos razones:
+
+- **Código nativo en Android.** `plugins/with-high-refresh-rate.js` escribe en
+  la `MainActivity` la petición de la frecuencia de refresco más alta. Un OTA
+  no lo lleva.
+- **D19.** La 087 rediseña Android y añade ajustes (Apariencia e Idioma), y por
+  aire solo van arreglos.
+
+Revisado el 2026-12-02 contra la 1.3.0 de las tiendas (main `44a43298`):
+
+- Sin dependencias, parches, assets ni permisos nuevos, y el plugin es el único
+  cambio nativo.
+- La API que usa la app es la misma que la de producción: la 087 no la toca, y
+  su `openapi.json` es igual en develop y en main.
+- Apariencia e Idioma se guardan en el teléfono. No añaden ningún tipo de dato:
+  el idioma ya viajaba al entrar, con el registro del teléfono. La seguridad
+  de los datos de Play y la privacidad del App Store no cambian.
+- iOS no tiene cambio nativo, pero le llegan los cambios de la 087 que no son
+  solo de Android: Ajustes, el botón de filtros de la Bandeja, Consumo, la
+  pantalla de fallo, «Sin conexión», el titular de Entrar y el oscuro de la
+  demo. Se probaron en el Honor, no en un iPhone.
+- Novedades para las dos tiendas en `apps/mobile/store/{app-store,play}/ficha.md`.
+  La de Play añade el diseño de Android.
+
 ### Android como la demo: superficies y letra (spec 087, Requisito 9)
 
 En Android la cápsula de pestañas, su búsqueda y los botones de cabecera son

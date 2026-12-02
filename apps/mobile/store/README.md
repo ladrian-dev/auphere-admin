@@ -12,6 +12,7 @@ Lo que hace falta para mandar la app a revisión en el App Store y en Google Pla
 | `play/*.png` | Icono, imagen destacada (es y en) y siete capturas de 1080 × 2424 |
 | `play_assets.py` | Genera las imágenes de Play |
 | `check_limits.py` | Comprueba la longitud de los textos de las dos fichas |
+| `1.3.1.md` | Origen, builds y pasos de envío de la 1.3.1 |
 
 Antes de pegar un texto, `python3 apps/mobile/store/check_limits.py` tiene que salir en verde.
 
@@ -98,7 +99,7 @@ Lo que decide o hace Luis:
 
 El perfil `production` de `eas.json` apunta a `api.auphere.com` y `console.auphere.com`, usa el canal `production` y sube el número de build solo. La variable `GOOGLE_SERVICES_JSON` existe en el entorno `production` de EAS (comprobado el 2026-11-21). El paquete y el bundle id son los mismos que en staging, y también las credenciales de EAS.
 
-- **iOS:** `npx eas-cli build --platform ios --profile production` y después `npx eas-cli submit --platform ios --profile production --latest`. Ese build se asocia a la versión 1.3.0 en App Store Connect.
+- **iOS:** `npx eas-cli build --platform ios --profile production` y después `npx eas-cli submit --platform ios --profile production --latest`. Ese build se asocia a su versión en App Store Connect (la 1.3.1 desde el 2026-12-02).
 - **Android:** en EAS fallará igual que el de staging mientras no se cambie la máquina (punto 5). En este Mac es el mismo comando del punto 5, con `--profile production` y otro nombre de salida. El AAB se sube a mano a la pista de producción, o primero a la interna para probarlo.
 
 Cambios de la app que piden su spec (la 070, cuando se abra):

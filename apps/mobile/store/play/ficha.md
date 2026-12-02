@@ -1,4 +1,4 @@
-# Ficha de Google Play — Auphere Customers 1.3.0
+# Ficha de Google Play — Auphere Customers 1.3.1
 
 Play Console, cuenta de FACELAD, app `4973322287045435016`. Textos para pegar tal cual; los límites se comprueban con `../check_limits.py`.
 
@@ -44,7 +44,13 @@ Para entrar necesitas una cuenta de Auphere. Te la da Auphere o la empresa que g
 
 ### Notas de la versión (500)
 
-Primera versión pública.
+Novedades de la 1.3.1:
+
+- Ajustes: elige la apariencia de la app (sistema, clara u oscura) y su idioma.
+- Bandeja: un solo botón de filtros para el estado, el canal y el agente.
+- Consumo: primero lo gastado y, debajo, el saldo.
+- Si una pantalla falla, se reintenta sin cerrar la app. Sin conexión, la app lo dice en vez de quedarse cargando.
+- Android estrena el diseño de Auphere: barra de pestañas flotante, búsqueda propia en la Bandeja y una pantalla más fluida.
 
 ## English (en-US)
 
@@ -84,7 +90,13 @@ To sign in you need an Auphere account, provided by Auphere or by the company th
 
 ### Release notes (500)
 
-First public release.
+What's new in 1.3.1:
+
+- Settings: choose the app's appearance (system, light or dark) and its language.
+- Inbox: one Filters button for status, channel and agent.
+- Usage: what you have spent first, your balance below.
+- If a screen fails, retry it without closing the app. Offline, the app says so instead of loading forever.
+- Android gets Auphere's new look: a floating tab bar, its own search in the Inbox and a smoother screen.
 
 ## Datos de la ficha
 
