@@ -1,4 +1,4 @@
-# Ficha del App Store — Auphere Customers 1.3.0
+# Ficha del App Store — Auphere Customers 1.3.1
 
 App Store Connect, equipo de FACELAD, app `6825002452`. Textos para pegar tal cual; los límites se comprueban con `../check_limits.py`.
 
@@ -50,7 +50,12 @@ agente,bandeja,reservas,citas,agenda,clientes,mensajes,atención,negocio,avisos,
 
 ### Novedades de la versión
 
-Primera versión pública.
+Novedades de la 1.3.1:
+
+- Ajustes: elige la apariencia de la app (sistema, clara u oscura) y su idioma.
+- Bandeja: un solo botón de filtros para el estado, el canal y el agente.
+- Consumo: primero lo gastado y, debajo, el saldo.
+- Si una pantalla falla, se reintenta sin cerrar la app. Sin conexión, la app lo dice en vez de quedarse cargando.
 
 ## English (en-US)
 
@@ -98,7 +103,12 @@ agent,inbox,bookings,appointments,schedule,clients,messages,support,business,not
 
 ### What's new
 
-First public release.
+What's new in 1.3.1:
+
+- Settings: choose the app's appearance (system, light or dark) and its language.
+- Inbox: one Filters button for status, channel and agent.
+- Usage: what you have spent first, your balance below.
+- If a screen fails, retry it without closing the app. Offline, the app says so instead of loading forever.
 
 ## Datos de la app
 
