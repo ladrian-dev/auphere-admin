@@ -31,7 +31,9 @@ export type SchemaMessages = {
 
 const DEFAULT_MESSAGES: SchemaMessages = {
   tooLong: "Too long.",
-  time: "Use HH:MM (24 h).",
+  // Spec 091: the field takes «3pm» or «15:00» and shows the business's format;
+  // what reaches here is always HH:MM, so this only fires on a broken value.
+  time: "Write a valid time, for example 3:00 PM or 15:00.",
   openBeforeClose: "Opening time must be before closing time.",
   timezone: "Unknown timezone.",
   turnsRequired: "Set the number of turns for that trigger.",

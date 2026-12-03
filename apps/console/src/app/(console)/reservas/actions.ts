@@ -382,6 +382,16 @@ const patchSchema = z
       .optional(),
     reminder_enabled: z.boolean().optional(),
     release_unconfirmed: z.boolean().optional(),
+    // Spec 091 (5.1): los dos avisos y la franja sin avisos. Los márgenes los
+    // comprueba la API (422 con su `field`); aquí solo la forma.
+    notices: z
+      .object({
+        first: z.object({ enabled: z.boolean().optional(), hours: z.number().int().optional() }).strict().optional(),
+        second: z.object({ enabled: z.boolean().optional(), hours: z.number().int().optional() }).strict().optional(),
+        quiet: z.object({ from: z.number().int().optional(), until: z.number().int().optional() }).strict().optional(),
+      })
+      .strict()
+      .optional(),
     slot_step_minutes: z.union([z.literal(15), z.literal(30), z.literal(60)]).optional(),
     capacity: z
       .object({

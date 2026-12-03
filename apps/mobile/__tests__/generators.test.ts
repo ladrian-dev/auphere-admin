@@ -45,7 +45,7 @@ describe("gen-i18n", () => {
 });
 
 describe("--check", () => {
-  it.each(["gen-schema.mts", "gen-tokens.mts", "gen-i18n.mts"])("%s passes on the committed file", (script) => {
+  it.each(["gen-schema.mts", "gen-tokens.mts", "gen-i18n.mts", "gen-clock.mts"])("%s passes on the committed file", (script) => {
     expect(() => run(script, "--check")).not.toThrow();
   });
 

@@ -29,7 +29,7 @@ export function filterBookings(list: readonly Booking[], filter: ListFilter, sta
  * with time and length, client and service, professional, status and origin.
  */
 export function ServicesList({ staff }: { staff: StaffMember[] }) {
-  const { t, locale, url, bookings, data, today, open } = useReservas();
+  const { t, locale, url, bookings, data, today, open, settings } = useReservas();
   const words = useWords();
   const [filter, setFilter] = React.useState<ListFilter>("all");
   const shown = filterBookings(bookings, filter, url.staff);
@@ -87,8 +87,9 @@ export function ServicesList({ staff }: { staff: StaffMember[] }) {
                             b.status === "cancelled" && "text-muted-foreground",
                           )}
                         >
-                          <span className="flex w-20 shrink-0 flex-col tabular-nums">
-                            <span className="text-sm font-medium">{b.local.start}</span>
+                          {/* Spec 091: «12:30 p. m.» needs more room than «12:30». */}
+                          <span className={cn("flex shrink-0 flex-col tabular-nums", settings.clock === "12h" ? "w-24" : "w-20")}>
+                            <span className="text-sm font-medium whitespace-nowrap">{words.time(b.local.start)}</span>
                             <span className="text-xs text-muted-foreground">{formatMinutes(s.to - s.from)}</span>
                           </span>
                           <span className="flex min-w-0 flex-1 basis-40 flex-col">

@@ -54,6 +54,8 @@ export default async function ScheduleDetailPage({
     api.getClient(client).catch(() => null),
   ]);
   const timezone = detail?.timezone ?? "UTC";
+  // Spec 091 (1.4): su formato, el que decide la API; sin el cliente, UTC en 24 h.
+  const clock = detail?.clock ?? "24h";
   const writes = can(principal.role, "schedules:write");
 
   return (
@@ -81,7 +83,7 @@ export default async function ScheduleDetailPage({
           {schedule.pause_reason ? <span>{t(reasonKey(schedule.pause_reason))}</span> : null}
           <span className="tabular-nums">
             {schedule.next_run_at
-              ? atTheBusiness(schedule.next_run_at, timezone, principal.locale)
+              ? atTheBusiness(schedule.next_run_at, timezone, principal.locale, clock)
               : t("schedules.when.never")}
           </span>
         </p>
@@ -94,6 +96,7 @@ export default async function ScheduleDetailPage({
         first={runs}
         canRun={writes}
         timezone={timezone}
+        clock={clock}
         locale={principal.locale}
       />
     </>

@@ -1,3 +1,5 @@
+import type { ClockFormat } from "@nexus/ui/lib/clock";
+
 import type { Call } from "../backend";
 import type { Day, Hours, Price, ShiftIn } from "./business-sections";
 
@@ -43,6 +45,8 @@ export type ReservasSettings = {
   mode: ReservasMode;
   capacity_kind: CapacityKind | null;
   timezone: string;
+  /** Spec 091 (contracts/api-fields.md): the business's effective format — the one chosen in its ficha, else its country's. Only the API decides it. */
+  clock: ClockFormat;
   currency: string;
   /** Spec 055: si `currency` se sabe de verdad; si no, el modal pide elegirla. */
   currency_set?: boolean;
@@ -61,7 +65,28 @@ export type ReservasSettings = {
   reminder_enabled: boolean;
   release_unconfirmed: boolean;
   capacity: CapacitySettings | null;
+  /**
+   * Spec 091 (5.1, contracts/reservas-settings.md): when the automatic notices go
+   * out — Servicios only. Aforo (and an API from before 091) leaves it out: the
+   * screen then shows no «Cuándo avisar».
+   */
+  notices?: ReservasNotices;
   version: number;
+};
+
+/** One automatic notice: on or off, and how many hours before the appointment, within the server's `min`–`max`. */
+export type ReservasNotice = { enabled: boolean; hours: number; min: number; max: number };
+/**
+ * The quiet window (5.6): whole hours of the business's day — integers, not
+ * `HH:MM` — with the server's margins. It has no `enabled`: it cannot be turned off.
+ */
+export type ReservasQuiet = { from: number; until: number; from_min: number; from_max: number; until_min: number; until_max: number };
+export type ReservasNotices = { first: ReservasNotice; second: ReservasNotice; quiet: ReservasQuiet };
+/** `PATCH …/settings` `notices`: only what changes. */
+export type ReservasNoticesPatch = {
+  first?: { enabled?: boolean; hours?: number };
+  second?: { enabled?: boolean; hours?: number };
+  quiet?: { from?: number; until?: number };
 };
 
 /** `PATCH …/settings`: any subset of the editable fields (never `mode` nor `capacity_kind`). */
@@ -73,6 +98,7 @@ export type ReservasSettingsPatch = {
   release_unconfirmed?: boolean;
   slot_step_minutes?: number;
   capacity?: Partial<CapacitySettings>;
+  notices?: ReservasNoticesPatch;
 };
 
 export type LocationHours = { location: { id: string; name: string }; has_own_hours: boolean; label: string | null };
@@ -205,7 +231,9 @@ export type BookingEventKind =
   | "waitlist_accepted"
   | "notified"
   | "notify_failed"
-  | "released";
+  | "released"
+  /** Spec 091 (5.10): an automatic notice that did not go out, `data: {notice, why}`. */
+  | "notice_skipped";
 export type BookingEvent = {
   kind: BookingEventKind;
   at: string;

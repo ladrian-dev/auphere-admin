@@ -61,7 +61,7 @@ function Figures() {
           <Metric label={t("reservas.kpi.inside")} value={t("reservas.kpi.ofSeats", { count: n(inside), seats: n(seats) })} />
         ) : peak ? (
           // The hour is the figure; the people go under it (a long «21:00 · 32 de 36» was cut).
-          <Metric label={t("reservas.kpi.peak")} value={peak.time} hint={t("reservas.kpi.peakHint", { count: n(peak.present), seats: n(seats) })} />
+          <Metric label={t("reservas.kpi.peak")} value={words.time(peak.time)} hint={t("reservas.kpi.peakHint", { count: n(peak.present), seats: n(seats) })} />
         ) : (
           <Metric label={t("reservas.kpi.people")} value={n(people)} hint={words.unit} />
         )}

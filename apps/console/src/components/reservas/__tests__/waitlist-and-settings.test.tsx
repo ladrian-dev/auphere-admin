@@ -274,13 +274,20 @@ describe("Ajustes · Servicios", () => {
   it("switches save at once with the version they read; a stale one reloads", async () => {
     a.patchSettingsAction.mockResolvedValueOnce({ ok: false, status: 412, message: "", code: "stale" });
     renderView(servicesData(), { url: { tab: "settings" } });
-    await userEvent.click(screen.getByRole("switch", { name: "Recordatorio por WhatsApp 24 horas antes" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Recordatorio por WhatsApp" }));
     await waitFor(() => expect(a.patchSettingsAction).toHaveBeenCalledWith({ version: 4, patch: { reminder_enabled: false } }));
     expect(toasts.error).toHaveBeenCalledWith("Alguien cambió esto mientras tanto. Te enseñamos lo último.");
     expect(a.reservasScreenAction).toHaveBeenCalled();
     a.patchSettingsAction.mockResolvedValueOnce({ ok: true, data: servicesSettings({ version: 5 }) });
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Antelación mínima para avisar" }), "240");
     await waitFor(() => expect(a.patchSettingsAction).toHaveBeenLastCalledWith({ version: 4, patch: { waitlist: { lead_minutes: 240 } } }));
+  });
+
+  it("business hours (spec 091): the week is said in the business clock", () => {
+    renderView({ ...servicesData(), settings: servicesSettings({ clock: "12h" }) }, { url: { tab: "settings" } });
+    const section = screen.getByRole("region", { name: "Horario del negocio" });
+    expect(within(section).getAllByText("9:00 a. m. – 2:00 p. m. · 3:00 p. m. – 7:00 p. m.")).toHaveLength(5);
+    expect(within(section).getByText("10:00 a. m. – 2:00 p. m.")).toBeInTheDocument();
   });
 
   it("business hours (spec 056): the ficha's week, only the touched days, and a 422 said on its day", async () => {
@@ -510,6 +517,16 @@ describe("Ajustes · Aforo", () => {
     await userEvent.selectOptions(firsts[1]!, "14:00");
     expect(within(section).getByText(/Revisa las horas/)).toBeInTheDocument();
     expect(within(section).getByRole("button", { name: "Guardar" })).toBeDisabled();
+  });
+
+  it("booking hours in 12 h (spec 091, 1.4): the options read «2:00 p. m.», the value stays `14:00`", async () => {
+    renderView({ ...capacityData(), settings: capacitySettings({ clock: "12h" }) }, { url: { tab: "settings" } });
+    const section = screen.getByRole("region", { name: "Horario de reservas" });
+    const first = within(section).getAllByRole("combobox", { name: "Primera llegada" })[1]! as HTMLSelectElement;
+    const option = Array.from(first.options).find((o) => o.value === "14:00");
+    expect(option?.textContent).toBe("2:00 p. m.");
+    await userEvent.selectOptions(first, "14:00");
+    expect(first).toHaveValue("14:00");
   });
 
   it("confirmation by WhatsApp with its moment, «liberar», and upcoming blocks", async () => {

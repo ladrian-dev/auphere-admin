@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 
 import type { ResConfig, Slot } from "@/api/reservas";
-import type { T } from "@/i18n/t";
-import { currentSlot, hhmm, type WallTime } from "@/lib/reservas-model";
+import { useLocale, type T } from "@/i18n/t";
+import { oneFullStop } from "@/lib/biz-clock";
+import { currentSlot, timeOf, timeStyle, type WallTime } from "@/lib/reservas-model";
 import { useTheme } from "@/theme/theme";
 import { Button } from "@/ui/button";
 import { Field } from "@/ui/field";
@@ -42,6 +43,9 @@ export function WalkIn({
   t: T;
 }) {
   const { colors, radius } = useTheme();
+  // Spec 091 (R1.4): the business's format, the app's words.
+  const locale = useLocale();
+  const style = timeStyle(config, locale);
   const cap = config.capacity;
   const [party, setParty] = useState(2);
   const [name, setName] = useState("");
@@ -54,7 +58,7 @@ export function WalkIn({
     !cap || slot === null
       ? { text: t("reservas.walkin.closed"), tone: "mutedForeground" as const, icon: icons.clock }
       : fits
-        ? { text: t("reservas.walkin.fits", { left: cap.capacity - inside - party, until: hhmm(slot + cap.stayMin) }), tone: "positiveText" as const, icon: icons.check }
+        ? { text: oneFullStop(t("reservas.walkin.fits", { left: cap.capacity - inside - party, until: timeOf(slot + cap.stayMin, style) })), tone: "positiveText" as const, icon: icons.check }
         : { text: t("reservas.walkin.full"), tone: "warningText" as const, icon: icons.warning };
 
   // Whether they fit is said aloud when it changes: Android reads the live region below,

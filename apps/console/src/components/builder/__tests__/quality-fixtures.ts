@@ -32,6 +32,7 @@ export function session(over: Partial<PlaygroundSession> = {}): PlaygroundSessio
     version_number: 3,
     is_draft: true,
     timezone: "Europe/Madrid",
+    clock: "24h",
     now: "2026-10-27T11:20:00+01:00",
     agenda: [{ id: "b1", service: "Corte", when: "28/10/2026 a las 10:00", status: "confirmed" }],
     services: [{ name: "Corte", bookable: true, duration_min: 30, price: "15 €" }],

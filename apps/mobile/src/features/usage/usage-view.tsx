@@ -4,6 +4,7 @@ import Animated from "react-native-reanimated";
 import type { Me, Spend, UsageSummary } from "@/api/endpoints";
 import type { Locale, T } from "@/i18n/t";
 import { formatMoney, formatNumber, shortDay } from "@/lib/format";
+import { bizClockOf } from "@/lib/biz-clock";
 import { creditRunway, localToday, untilDay, untilDayShort } from "@/lib/panel-model";
 import { runsOutOn } from "@/lib/reservas-model";
 import { haptics } from "@/motion/haptics";
@@ -58,6 +59,7 @@ export function UsageView({
   onRetry,
   onWeb,
   contact = null,
+  business = null,
 }: {
   summary: UsageSummary | null;
   /** The series for `days`. */
@@ -77,6 +79,8 @@ export function UsageView({
   onWeb: () => void;
   /** Who manages the balance (`/me.balance_contact`): whom to talk to for more (R13.1). */
   contact?: Me["balance_contact"] | null;
+  /** `/me.business` (spec 091, R6.1): the zone its month and its today are cut in. */
+  business?: Me["business"] | null;
 }) {
   const n = (v: number) => formatNumber(v, locale);
   if (summary === null) return <ErrorState body={t("common.error.backend")} onRetry={onRetry} />;
@@ -87,11 +91,13 @@ export function UsageView({
   const money = (c: number) => formatMoney(c, locale, spend?.currency ?? summary.month?.currency ?? balance?.currency ?? "USD");
   const month = summary.month ?? null;
   const out = balance?.assigned === true && (balance.remaining_cents ?? 0) <= 0;
-  const runway = balance?.assigned ? creditRunway(balance.remaining_cents ?? null, balance.days_left ?? null, now) : null;
+  // Spec 091 (R6.1): the month and today are the business's; the phone's zone only without `business`.
+  const zone = bizClockOf(business).timeZone;
+  const runway = balance?.assigned ? creditRunway(balance.remaining_cents ?? null, balance.days_left ?? null, now, zone) : null;
   const byAgent = summary.by_agent && summary.by_agent.length > 1 ? summary.by_agent : null;
   const agentName = agent ? agents.find((a) => a.id === agent)?.name ?? null : null;
   const periodCents = spend ? spend.series_cents.reduce((a, b) => a + b, 0) : null;
-  const today = localToday(now);
+  const today = localToday(now, zone);
   const apiDate = balance?.runs_out_on ?? null;
   const lastsUntil = balance?.assigned && !out ? (apiDate ?? (balance.days_left != null ? runsOutOn(balance.days_left, today) : null)) : null;
   // Spec 047 (50.6, `events.md` §1.4): «Queda poco», «No llega a fin de mes» or «Agotada», and whom to ask — no button.

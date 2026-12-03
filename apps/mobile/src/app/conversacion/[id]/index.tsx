@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { endpoints, type ThreadItem } from "@/api/endpoints";
-import { useConversation, useReplies, useThread } from "@/api/hooks";
+import { useConversation, useMe, useReplies, useThread } from "@/api/hooks";
 import { invalidateInbox } from "@/api/query";
 import { useAvatarSource } from "@/api/v13-bandeja-hooks";
 import { attachChoices, channelOf, checkAttachment, composerMode, dayLabel, initialsOf, modeLine, withDaySeparators, type AttachSource, type ThreadRow } from "@/features/inbox/model";
@@ -23,6 +23,7 @@ import { openMedia } from "@/features/inbox/thread/media";
 import { ConversationHeaderRight, ConversationTitle, ConversationToolbar, conversationMenu, type ConversationMenu } from "@/features/inbox/thread/toolbar";
 import { useConversationActions } from "@/features/inbox/thread/use-conversation";
 import { useLocale, useT } from "@/i18n/t";
+import { useBizClockOf } from "@/lib/biz-clock";
 import { clock } from "@/lib/format";
 import { durations } from "@/motion/durations";
 import { useMotion } from "@/motion/use-motion";
@@ -75,6 +76,8 @@ export default function ConversationScreen() {
 
   const detail = useConversation(id);
   const thread = useThread(id);
+  // Spec 091 (R6.2): the business's days and hours; the phone's zone only while `/me` loads.
+  const biz = useBizClockOf(useMe().data?.business);
   const act = useConversationActions(id, t);
   const d = detail.data;
   const mode = d ? composerMode(d) : null;
@@ -139,9 +142,9 @@ export default function ConversationScreen() {
   }, [focused, thread.data, lastInbound, id, qc]);
 
   const rows: Row[] = useMemo(() => {
-    const asc: Row[] = [...withDaySeparators(items), ...act.pending.map((p) => ({ kind: "pending" as const, key: p.key, p }))];
+    const asc: Row[] = [...withDaySeparators(items, biz.timeZone), ...act.pending.map((p) => ({ kind: "pending" as const, key: p.key, p }))];
     return asc.reverse();
-  }, [items, act.pending]);
+  }, [items, act.pending, biz.timeZone]);
 
   const openContact = () => router.push(`/conversacion/${id}/contacto`);
   // Spec 047 (T176, 52.1): «Corregir esta respuesta» on an answer of the agent, as a sheet over the thread.
@@ -308,7 +311,7 @@ export default function ConversationScreen() {
         }
         renderItem={({ item: row }) =>
           row.kind === "day" ? (
-            <DayLine label={dayLabel(row.at, now, locale, t)} />
+            <DayLine label={dayLabel(row.at, now, biz.timeZone, locale, t)} />
           ) : row.kind === "pending" ? (
             <PendingBubble p={row.p} t={t} onRetry={act.retry} onDismiss={act.dismiss} />
           ) : row.item.type === "event" ? (
@@ -317,10 +320,10 @@ export default function ConversationScreen() {
             // Spec 069 (R11.6): a comment under the post it was left on.
             <View>
               <CommentPost conversationId={id} messageId={row.item.id} t={t} />
-              <MessageBubble item={row.item as ThreadItem} t={t} locale={locale} onOpen={open} onCorrect={correct} />
+              <MessageBubble item={row.item as ThreadItem} biz={biz} t={t} locale={locale} onOpen={open} onCorrect={correct} />
             </View>
           ) : (
-            <MessageBubble item={row.item as ThreadItem} t={t} locale={locale} onOpen={open} onCorrect={correct} />
+            <MessageBubble item={row.item as ThreadItem} biz={biz} t={t} locale={locale} onOpen={open} onCorrect={correct} />
           )
         }
         onEndReachedThreshold={0.3}
@@ -345,6 +348,7 @@ export default function ConversationScreen() {
         {mode ? (
           <ThreadFoot
             mode={mode}
+            biz={biz}
             busy={act.busy}
             online={online}
             t={t}

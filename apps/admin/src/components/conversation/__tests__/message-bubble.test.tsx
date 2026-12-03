@@ -2,8 +2,12 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { MessageOut } from "@/lib/backend";
+import type { BusinessZone } from "@/lib/format";
 
 import { MessageBubble } from "../message-bubble";
+
+/** Spec 091: the business's zone the component now needs; not what these tests read. */
+const ZONE: BusinessZone = { timeZone: "UTC", clock: "24h" };
 
 const _BASE_INBOUND: MessageOut = {
   id: "msg_1",
@@ -57,23 +61,23 @@ function outbound(overrides: Partial<MessageOut> = {}): MessageOut {
 
 describe("MessageBubble — direction + header", () => {
   it("renders inbound message with cliente label", () => {
-    render(<MessageBubble message={_BASE_INBOUND} />);
+    render(<MessageBubble zone={ZONE} message={_BASE_INBOUND} />);
     expect(screen.getByText(/← Cliente/)).toBeInTheDocument();
     expect(screen.getByText("Hola")).toBeInTheDocument();
   });
 
   it("renders outbound message with intent and model in header", () => {
-    render(<MessageBubble message={outbound()} />);
+    render(<MessageBubble zone={ZONE} message={outbound()} />);
     expect(screen.getByText(/→ Agente/)).toBeInTheDocument();
     expect(screen.getByText(/book/)).toBeInTheDocument();
     expect(screen.getByText(/anthropic\/claude-sonnet-4-6/)).toBeInTheDocument();
   });
 
   it("shows status badge for outbound but not inbound", () => {
-    const { rerender } = render(<MessageBubble message={_BASE_INBOUND} />);
+    const { rerender } = render(<MessageBubble zone={ZONE} message={_BASE_INBOUND} />);
     // Inbound: status is "delivered" but the badge should not render.
     expect(screen.queryByText("Entregado")).not.toBeInTheDocument();
-    rerender(<MessageBubble message={outbound({ status: "delivered" })} />);
+    rerender(<MessageBubble zone={ZONE} message={outbound({ status: "delivered" })} />);
     expect(screen.getByText("Entregado")).toBeInTheDocument();
   });
 });
@@ -90,7 +94,7 @@ describe("MessageBubble — interactive payload (B1)", () => {
         ],
       },
     });
-    render(<MessageBubble message={message} />);
+    render(<MessageBubble zone={ZONE} message={message} />);
     expect(screen.getByTestId("interactive-preview")).toBeInTheDocument();
     const chips = screen.getAllByTestId("interactive-button");
     expect(chips.map((c) => c.textContent)).toEqual(["Sí", "No"]);
@@ -112,7 +116,7 @@ describe("MessageBubble — interactive payload (B1)", () => {
         },
       },
     });
-    render(<MessageBubble message={message} />);
+    render(<MessageBubble zone={ZONE} message={message} />);
     const items = screen.getAllByTestId("interactive-list-item");
     expect(items).toHaveLength(6);
     expect(screen.getByText(/\+2 más/)).toBeInTheDocument();
@@ -128,7 +132,7 @@ describe("MessageBubble — interactive payload (B1)", () => {
         cta_url: { text: "Pagar pedido", url: "https://shop.example/c/abc" },
       },
     });
-    render(<MessageBubble message={message} />);
+    render(<MessageBubble zone={ZONE} message={message} />);
     expect(screen.getByTestId("interactive-cta-url")).toHaveTextContent(
       "Pagar pedido",
     );
@@ -145,7 +149,7 @@ describe("MessageBubble — interactive payload (B1)", () => {
         buttons: [{ id: "a", title: "OK" }],
       },
     });
-    render(<MessageBubble message={message} />);
+    render(<MessageBubble zone={ZONE} message={message} />);
     expect(screen.getByText("Reserva")).toBeInTheDocument();
     expect(screen.getByText("Expira en 5 min")).toBeInTheDocument();
   });
@@ -154,7 +158,7 @@ describe("MessageBubble — interactive payload (B1)", () => {
 describe("MessageBubble — outcome grader badge (B3)", () => {
   it("renders pass badge", () => {
     render(
-      <MessageBubble
+      <MessageBubble zone={ZONE}
         message={outbound({ outcome_overall: "pass", outcome_retries: 0 })}
       />,
     );
@@ -163,7 +167,7 @@ describe("MessageBubble — outcome grader badge (B3)", () => {
 
   it("renders fail badge with retry count", () => {
     render(
-      <MessageBubble
+      <MessageBubble zone={ZONE}
         message={outbound({
           outcome_overall: "fail",
           outcome_retries: 2,
@@ -177,7 +181,7 @@ describe("MessageBubble — outcome grader badge (B3)", () => {
   });
 
   it("skips badge when outcome_overall is null", () => {
-    render(<MessageBubble message={outbound({ outcome_overall: null })} />);
+    render(<MessageBubble zone={ZONE} message={outbound({ outcome_overall: null })} />);
     expect(screen.queryByTestId(/outcome-badge-/)).not.toBeInTheDocument();
   });
 });
@@ -199,7 +203,7 @@ describe("MessageBubble — tool calls panel (B2)", () => {
         },
       ],
     });
-    render(<MessageBubble message={message} />);
+    render(<MessageBubble zone={ZONE} message={message} />);
     const entries = screen.getAllByTestId("tool-call-entry");
     expect(entries).toHaveLength(2);
     expect(entries[0]).toHaveTextContent("woocommerce.list_products");
@@ -207,7 +211,7 @@ describe("MessageBubble — tool calls panel (B2)", () => {
   });
 
   it("does not render panel when there are no tool calls", () => {
-    render(<MessageBubble message={outbound()} />);
+    render(<MessageBubble zone={ZONE} message={outbound()} />);
     expect(screen.queryByTestId("tool-calls-panel")).not.toBeInTheDocument();
   });
 });
@@ -221,7 +225,7 @@ describe("MessageBubble — media preview (B1)", () => {
       media_size_bytes: 524288,
       content: "[image]",
     });
-    render(<MessageBubble message={message} />);
+    render(<MessageBubble zone={ZONE} message={message} />);
     expect(screen.getByTestId("media-preview-image")).toBeInTheDocument();
     expect(screen.getByText("catalogo.jpg")).toBeInTheDocument();
     expect(screen.getByText(/image\/jpeg/)).toBeInTheDocument();
@@ -236,7 +240,7 @@ describe("MessageBubble — media preview (B1)", () => {
       media_size_bytes: 18000,
       media_transcript: "Hola, quería preguntar por las máquinas",
     });
-    render(<MessageBubble message={message} />);
+    render(<MessageBubble zone={ZONE} message={message} />);
     expect(screen.getByText("Transcripción")).toBeInTheDocument();
   });
 });
@@ -244,7 +248,7 @@ describe("MessageBubble — media preview (B1)", () => {
 describe("MessageBubble — footer telemetry (B5)", () => {
   it("renders latency and cost when present", () => {
     render(
-      <MessageBubble
+      <MessageBubble zone={ZONE}
         message={outbound({ latency_ms: 423, cost_usd: 0.0042 })}
       />,
     );
@@ -254,7 +258,7 @@ describe("MessageBubble — footer telemetry (B5)", () => {
 
   it("renders failure_code when message failed", () => {
     render(
-      <MessageBubble
+      <MessageBubble zone={ZONE}
         message={outbound({
           status: "failed",
           failure_code: "131047",
@@ -266,7 +270,7 @@ describe("MessageBubble — footer telemetry (B5)", () => {
   });
 
   it("does not render footer when there is no telemetry", () => {
-    const { container } = render(<MessageBubble message={_BASE_INBOUND} />);
+    const { container } = render(<MessageBubble zone={ZONE} message={_BASE_INBOUND} />);
     // The footer has a border-t class; assert no such div exists.
     expect(container.querySelector(".border-t")).toBeNull();
   });
@@ -275,7 +279,7 @@ describe("MessageBubble — footer telemetry (B5)", () => {
 describe("MessageBubble — reactions and quoted replies", () => {
   it("renders reaction line", () => {
     render(
-      <MessageBubble
+      <MessageBubble zone={ZONE}
         message={outbound({
           reaction_emoji: "👍",
           reaction_target_wamid: "wamid.HBgL_target_xyz_long",
@@ -290,7 +294,7 @@ describe("MessageBubble — reactions and quoted replies", () => {
 
   it("renders quoted reply chip", () => {
     render(
-      <MessageBubble
+      <MessageBubble zone={ZONE}
         message={outbound({
           context_message_id: "wamid.HBgL_original_message_xyz_quoted",
         })}

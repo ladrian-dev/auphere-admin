@@ -23,7 +23,8 @@ La ficha son **tablas por cliente** (research D3), todas con `tenant_id`, RLS
 | `business_suggestions` | Lo que no se aplicó solo: lo leído que choca con lo escrito por una persona, lo sugerido por el constructor y lo importado |
 
 El nombre del cliente vive en `tenants` (y en `partner_tenants.client_name`); la
-zona horaria, en los dos sitios a la vez. La moneda de la bolsa es la del
+zona horaria, en los dos sitios a la vez (una sola escritura, `set_business_zone`; ver
+«Formato de hora y una sola zona»). La moneda de la bolsa es la del
 partner (US$) hasta la ola 7.
 
 Las nueve secciones son `basics`, `locations`, `hours`, `special_dates`,
@@ -403,7 +404,7 @@ negocio.
 - **Editar** (`PATCH /console/clients/{ref}`, el modal del alta): con la consola
   nueva exige `If-Match` con la revisión de `basics` (`428` sin ella, `412` si
   cambió) y escribe por `profile_edits.update_basics`. La zona horaria se valida
-  como IANA en el servidor. Si cambian el nombre o la zona, después de confirmar
+  como IANA en el servidor (`422 invalid_timezone` si es nula o desconocida). Si cambian el nombre o la zona, después de confirmar
   se avisa al runtime (`nexus:agent_config:promote`). La moneda de la bolsa no se
   cambia aquí (`409 bag_currency_locked`): con saldo dentro hay que convertirla,
   y eso es de Consumo (ola 7).
@@ -438,6 +439,22 @@ negocio.
   tarjeta de lectura. Las cifras salen de las mismas cuentas que la consola lite
   (`lite_home.balance_of`, `spend_block`, `split_cents`): cuadran al céntimo.
   Hasta la ola 7 la bolsa se lee de `partner_allocations`.
+
+## Formato de hora y una sola zona (spec 091)
+
+**Formato.** `services/business/clock.py` decide si el negocio dice «3:00 p. m.» o «15:00»: 12 h en
+los países que CLDR 47 da en 12 h para su idioma principal (copiados una vez en `COUNTRIES`, campo
+`clock` de `profile.py`, no preguntados a ICU) y 24 h en el resto. Un negocio sin ficha no tiene país:
+24 h. En datos básicos, el selector «Según el país / 12 h / 24 h» (`time_format`, `NULL` = según el
+país) lo cambia por `set_business_clock`, que **recompila** los agentes vivos y avisa al worker. La
+hora se guarda y viaja siempre como `HH:MM`; solo cambia el texto que leen personas y modelo. Gemelo
+en TS: `packages/ui/src/lib/clock.ts`, que `pnpm gen` copia a la app como
+`apps/mobile/src/lib/clock.gen.ts`; los dos se comprueban contra los mismos vectores.
+
+**Una sola zona.** `set_business_zone` (`profile_edits.py`) es la única escritura que la cambia:
+`tenants.timezone` y la ficha, las rutinas a la zona nueva, recompila, avisa al worker y deja el log
+`business.zone.changed`. Lo fija `tests/unit/test_091_zone_single_writer.py`, que barre el código en
+busca de otras escrituras. El PUT del panel responde `422 invalid_timezone`.
 
 ## Horarios y servicios
 

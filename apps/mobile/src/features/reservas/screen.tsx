@@ -148,6 +148,7 @@ export default function ReservasScreen() {
           demo={demo !== null}
           offlineSince={offlineSince}
           partial={occupancy.isError && !occupancy.data}
+          zoneUnknown={config.data?.zoneUnknown === true}
           skeleton="day"
           onRetry={() => {
             void config.refetch();

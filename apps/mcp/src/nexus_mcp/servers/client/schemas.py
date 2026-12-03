@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date as Date  # noqa: N812 - un campo se llama «date»
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from nexus_mcp.base import InputModel, OutputModel
+from nexus_mcp.servers.reservas.schemas import _drop_none
 
 # El cliente NO viaja como argumento en ninguna entrada de este servidor: lo
 # resuelve el servidor desde el contexto del turno (`nexus_mcp/_customer.py`).
@@ -51,7 +52,11 @@ class GetHistoryInput(InputModel):
 class HistoryAppointment(OutputModel):
     #: The booking's id — a Reservas booking, or an appointment from before.
     appointment_id: uuid.UUID
-    starts_at: datetime
+    #: Spec 091 (3.3): the business's day and hour (``HH:MM``), never a UTC instant;
+    #: ``start_said`` says it in the business's format, left out in 24 h.
+    date: Date
+    start: str
+    start_said: str | None = None
     service_name: str
     barber_id: uuid.UUID | None
     status: str
@@ -62,6 +67,10 @@ class HistoryAppointment(OutputModel):
     source: Literal["reservas", "appointments"] = "appointments"
     #: Who does it, by name (Reservas only).
     staff_name: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return _drop_none(handler(self), ("start_said",))
 
 
 class GetHistoryOutput(OutputModel):

@@ -442,6 +442,8 @@ Servicios o Aforo; lo elige el admin y el teléfono no lo cambia). Contrato:
   en `If-Match`; un 412 `stale` se dice en una frase y se relee.
 - **La hora es la del negocio** (D3): fechas y horas de pared de su zona
   (`settings.timezone`); «ahora» es el reloj del teléfono en esa zona.
+  Las horas se dicen en el formato del negocio (`clock.gen.ts`, copia de `packages/ui`, spec 091). Si
+  Reservas aún no conoce la zona, usa la del teléfono y lo dice.
 - **Pantallas**: `src/app/(app)/reservas/` (Día, Semana y Mes; Lista de espera
   y Ajustes de reservas apiladas) y cuatro hojas en la pila raíz,
   `src/app/reserva/{[id],nueva,llegada,bloquear}` (`useSheetOptions().reserva` y
@@ -460,7 +462,7 @@ Servicios o Aforo; lo elige el admin y el teléfono no lo cambia). Contrato:
 - **Lo que añade la 069** (Requisitos 13 a 17):
   - mover una reserva (solo huecos libres) y pedir confirmación;
   - teléfono obligatorio al reservar y al apuntar en la lista (salvo la llegada en persona, 064 R3);
-  - la antelación mínima del agente, que también filtra las horas de la app, y los recordatorios en los ajustes;
+  - la antelación mínima del agente, que también filtra las horas de la app, y los recordatorios en los ajustes (con la 091, los dos avisos y la franja sin avisos del cliente, como en la consola);
   - ofertas de la lista en curso con «Parar»;
   - los estados reales del calendario de Google de cada profesional;
   - precios en la moneda del negocio, con sus decimales;

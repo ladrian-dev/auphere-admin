@@ -135,7 +135,7 @@ export function ConversationsSection({
 
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-2 print:grid-cols-2 print:gap-4">
         <Block title={t("metrics.chart.hour")}>
-          <Chart title={t("metrics.chart.hour")} column={t("metrics.chart.col.hour")} columns={hourColumns(conv)} />
+          <Chart title={t("metrics.chart.hour")} column={t("metrics.chart.col.hour")} columns={hourColumns(conv, { clock: current.clock === "12h" ? "12h" : "24h", language: locale })} />
         </Block>
         <Block title={t("metrics.chart.weekday")}>
           <Chart title={t("metrics.chart.weekday")} column={t("metrics.chart.col.day")} columns={weekdayColumns(conv, locale)} />
@@ -211,7 +211,7 @@ function PrintHeader({ clientName, report }: { clientName: string; report: Repor
       <p className="text-sm text-pretty">
         {t("metrics.print.range", { from: dayText(report.from, locale), to: dayText(report.to, locale) })} · {t("metrics.print.zone", { zone: report.timezone })}
       </p>
-      <p className="text-xs text-muted-foreground">{t("metrics.print.generated", { date: momentText(report.generated_at, report.timezone, locale) })}</p>
+      <p className="text-xs text-muted-foreground">{t("metrics.print.generated", { date: momentText(report.generated_at, report.timezone, locale, report.clock) })}</p>
     </header>
   );
 }

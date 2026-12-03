@@ -1,5 +1,6 @@
 import { router, Stack } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
+import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet } from "react-native";
 
 import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
@@ -8,6 +9,7 @@ import { CONSOLE_URL } from "@/config";
 import { usePatchReservasConfig, useReservasConfig, useUnblock } from "@/api/reservas-hooks";
 import { useLocale, useT } from "@/i18n/t";
 import { clock } from "@/lib/format";
+import { timeStyle } from "@/lib/reservas-model";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { haptics } from "@/motion/haptics";
 import { useTheme } from "@/theme/theme";
@@ -17,7 +19,7 @@ import { useToast } from "@/ui/toast";
 
 import { ReservasBody } from "./body";
 import { errorText } from "./screen";
-import { ReservasSettings } from "./settings";
+import { noticeErrorOf, ReservasSettings, type FieldErrorAt } from "./settings";
 
 /** «Ajustes de reservas», stacked inside the Reservas tab (spec 044, Requisito 8, D5; spec 069, Requisito 17). */
 export default function SettingsScreen() {
@@ -33,6 +35,9 @@ export default function SettingsScreen() {
   const unblock = useUnblock();
   const state = config.isError && !config.data ? "error" : config.data ? "ready" : "loading";
   const pull = usePullRefresh(() => config.refetch());
+  // Spec 091: a refused change of the notices is said under its control, not in a toast;
+  // the next answer replaces it.
+  const [fieldError, setFieldError] = useState<FieldErrorAt | null>(null);
 
   return (
     <>
@@ -49,6 +54,7 @@ export default function SettingsScreen() {
           demo={demo !== null}
           offlineSince={!online && config.data ? clock(new Date(config.dataUpdatedAt), locale) : null}
           partial={false}
+          zoneUnknown={config.data?.zoneUnknown === true}
           onRetry={() => void config.refetch()}
           t={t}
         >
@@ -59,12 +65,22 @@ export default function SettingsScreen() {
               saving={patch.isPending}
               t={t}
               locale={locale}
-              onPatch={(p) =>
-                patch.mutate({ patch: p, version: config.data!.version }, {
-                  onSuccess: () => haptics.select(),
-                  onError: (e) => toast.show({ text: errorText(e, t) }),
-                })
-              }
+              fieldError={fieldError}
+              onPatch={(p) => {
+                const at = config.data!;
+                patch.mutate({ patch: p, version: at.version }, {
+                  onSuccess: () => {
+                    setFieldError(null);
+                    haptics.select();
+                  },
+                  onError: (e) => {
+                    const refused = noticeErrorOf(e, p, at, t, timeStyle(at, locale));
+                    setFieldError(refused);
+                    if (refused) haptics.warning();
+                    else toast.show({ text: errorText(e, t) });
+                  },
+                });
+              }}
               onUnblock={(b) =>
                 unblock.mutate(b.id, {
                   onSuccess: () => toast.show({ text: t("reservas.settings.blocks.removed") }),

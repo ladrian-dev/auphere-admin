@@ -105,6 +105,14 @@ describe("reservas actions", () => {
     await expect(actions.patchSettingsAction({ version: 4, patch: { capacity: { stay_minutes: 100 } } })).rejects.toThrow();
   });
 
+  it("spec 091 (5.1): the two notices and the quiet window reach the API as they are", async () => {
+    h.setClient(["reservas"]);
+    const notices = { first: { enabled: true, hours: 48 }, second: { enabled: false, hours: 6 }, quiet: { from: 22, until: 7 } };
+    await actions.patchSettingsAction({ version: 4, patch: { notices } });
+    expect(h.backend.reservasPatchSettings).toHaveBeenCalledWith({ notices }, 4);
+    await expect(actions.patchSettingsAction({ version: 4, patch: { notices: { third: { enabled: true } } } })).rejects.toThrow();
+  });
+
   it("hours (spec 056): only the touched days, with the revision read", async () => {
     h.setClient(["reservas"]);
     const days = { tue: [{ open: "10:00", close: "18:00" }], sun: [] };

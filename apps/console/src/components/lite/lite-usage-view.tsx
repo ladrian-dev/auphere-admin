@@ -36,6 +36,7 @@ export function LiteUsageView({
   t,
   locale,
   now = new Date(),
+  timeZone = null,
 }: {
   clientName: string;
   summary: LiteUsageSummary | null;
@@ -51,6 +52,8 @@ export function LiteUsageView({
   t: T;
   locale: Locale;
   now?: Date;
+  /** Spec 091: the business's zone (`liteMe().business.timezone`); `null` if it could not be read. */
+  timeZone?: string | null;
 }) {
   const n = (v: number) => formatNumber(v, locale);
   const balance = summary?.balance ?? null;
@@ -77,7 +80,7 @@ export function LiteUsageView({
       {/* The balance first and big (spec 045): it answers «until when» before
           anything else. Spend and conversations stack beside it. */}
       <section className="grid gap-4 md:grid-cols-2" aria-label={t("lite.usage.cards")}>
-        <LiteBalanceCard balance={balance} t={t} locale={locale} now={now} className="md:row-span-2" />
+        <LiteBalanceCard balance={balance} t={t} locale={locale} now={now} timeZone={timeZone} className="md:row-span-2" />
         <Metric
           icon={<CircleDollarSign />}
           label={t("lite.spend.title")}

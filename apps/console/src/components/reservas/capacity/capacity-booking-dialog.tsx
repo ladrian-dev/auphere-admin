@@ -120,7 +120,7 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
         onClose();
         return;
       }
-      setError(writeFailure(t, res));
+      setError(writeFailure(t, res, words));
       // Spec 086 (contract §3): the contact picked is gone; what is written stays, to book without it.
       if (res.code === "contact_not_found") choice.drop();
       if (res.status === 409 && res.code === "slot_taken") {
@@ -232,7 +232,7 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
                           type="button"
                           aria-pressed={s.time === time}
                           disabled={!s.fits}
-                          aria-label={t("reservas.slot.aria", { time: s.time, state: slotState(s) })}
+                          aria-label={t("reservas.slot.aria", { time: words.time(s.time), state: slotState(s) })}
                           onClick={() => setTime(s.time)}
                           className={cn(
                             "flex h-12 min-w-20 flex-col items-center justify-center rounded-md border px-2 text-sm tabular-nums",
@@ -241,7 +241,7 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
                             s.time === time ? "border-transparent bg-accent font-medium text-accent-foreground" : "border-border bg-background hover:bg-muted",
                           )}
                         >
-                          <span>{s.time}</span>
+                          <span className="whitespace-nowrap">{words.time(s.time)}</span>
                           <span className="text-xs text-muted-foreground">{slotState(s)}</span>
                         </button>
                       ))}

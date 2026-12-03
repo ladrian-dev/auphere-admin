@@ -191,7 +191,8 @@ export const appRoutes: Route[] = [
       agents: [{ id: AGENT.id, name: AGENT.name }],
       channels: CHANNELS.map((kind) => ({ kind, connected: true })),
       balance_contact: { kind: "auphere", name: "Auphere" },
-      business: { timezone: TIMEZONE, hours: HOURS, hours_label: HOURS_LABEL },
+      // Spec 091: Madrid says its hours in 24 h.
+      business: { timezone: TIMEZONE, clock: "24h", hours: HOURS, hours_label: HOURS_LABEL },
       reservas: { mode: "services", capacity_kind: null },
     }),
   ),

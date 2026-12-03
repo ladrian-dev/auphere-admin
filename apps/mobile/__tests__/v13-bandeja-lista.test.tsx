@@ -7,6 +7,10 @@ import { keys } from "@/api/query";
 import { patchLists } from "@/features/inbox/list/row-actions";
 import { dayGroupOf, inboxEntries, rowTime } from "@/features/inbox/model";
 import { t as translate, type MessageKey } from "@/i18n/t";
+import { bizClockOf } from "@/lib/biz-clock";
+
+/** Spec 091: the phone's zone in 24 h, as these screens said before the business's clock reached them. */
+const BIZ = bizClockOf(null);
 
 /**
  * Spec 069, Requisitos 9 y 10 (T031, T032), Historias 3 y 4: the Bandeja by
@@ -153,16 +157,16 @@ describe("by day, who waits first (R9.1, R9.3)", () => {
 
   it("the day groups and the row's time, as pure decisions", () => {
     const now = new Date(2026, 10, 18, 10, 54);
-    expect(dayGroupOf(new Date(2026, 10, 18, 8, 0).toISOString(), now)).toBe("today");
-    expect(dayGroupOf(new Date(2026, 10, 17, 23, 0).toISOString(), now)).toBe("yesterday");
+    expect(dayGroupOf(new Date(2026, 10, 18, 8, 0).toISOString(), now, BIZ.timeZone)).toBe("today");
+    expect(dayGroupOf(new Date(2026, 10, 17, 23, 0).toISOString(), now, BIZ.timeZone)).toBe("yesterday");
     // «Esta semana» is the calendar week (Monday on), as the design reads it: Wednesday 18 → Monday 16 is this week, Thursday 12 is not.
-    expect(dayGroupOf(new Date(2026, 10, 16, 9, 0).toISOString(), now)).toBe("week");
-    expect(dayGroupOf(new Date(2026, 10, 12, 9, 0).toISOString(), now)).toBe("older");
-    expect(rowTime(new Date(2026, 10, 17, 9, 0).toISOString(), now, "es", t)).toBe("Ayer");
-    expect(rowTime(new Date(2026, 10, 16, 9, 0).toISOString(), now, "es", t)).toBe("lun");
-    expect(rowTime(new Date(2026, 10, 12, 9, 0).toISOString(), now, "es", t)).toBe("12 nov");
-    const entries = inboxEntries([conv("a"), conv("b", { state: "waiting" })], now, { pinWaiting: true });
-    expect(entries.map((e) => e.key)).toEqual(["h-waiting", "b", "h-older", "a"].map((k) => (k === "h-older" ? `h-${dayGroupOf(NOW.toISOString(), now)}` : k)));
+    expect(dayGroupOf(new Date(2026, 10, 16, 9, 0).toISOString(), now, BIZ.timeZone)).toBe("week");
+    expect(dayGroupOf(new Date(2026, 10, 12, 9, 0).toISOString(), now, BIZ.timeZone)).toBe("older");
+    expect(rowTime(new Date(2026, 10, 17, 9, 0).toISOString(), now, BIZ, "es", t)).toBe("Ayer");
+    expect(rowTime(new Date(2026, 10, 16, 9, 0).toISOString(), now, BIZ, "es", t)).toBe("lun");
+    expect(rowTime(new Date(2026, 10, 12, 9, 0).toISOString(), now, BIZ, "es", t)).toBe("12 nov");
+    const entries = inboxEntries([conv("a"), conv("b", { state: "waiting" })], now, BIZ.timeZone, { pinWaiting: true });
+    expect(entries.map((e) => e.key)).toEqual(["h-waiting", "b", "h-older", "a"].map((k) => (k === "h-older" ? `h-${dayGroupOf(NOW.toISOString(), now, BIZ.timeZone)}` : k)));
   });
 });
 

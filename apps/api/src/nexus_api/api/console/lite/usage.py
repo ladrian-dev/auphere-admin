@@ -9,6 +9,10 @@ gastado fuera de clientes, su tope de mensajes, sus alertas, y el Playground
 Estas rutas no usan ``lite_scope``: las lecturas del Consumo abren su propia
 transacción de informes (``reporting_transaction``), y una transacción abierta
 por el ámbito lo impediría. El cliente sale igual de la membresía verificada.
+
+Spec 091 (research D8): las conversaciones del mes son las del mes del negocio,
+en su zona, también en su desglose por agente. El dinero sigue en días y meses
+UTC: lo cortan ``wallet.bags`` y ``api/console/usage.py``, y el partner lo ve igual.
 """
 
 from __future__ import annotations
@@ -41,7 +45,11 @@ from nexus_api.db.models import (
 )
 from nexus_api.metering.wallet import AgentFilter, allocations_for, credit_burn, read_wallet
 from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
-from nexus_api.services.console_home import REVIEW_WINDOW, tenant_snapshots
+from nexus_api.services.console_home import (
+    REVIEW_WINDOW,
+    business_month_start,
+    tenant_snapshots,
+)
 from nexus_api.services.console_home_blocks import ClientRow, SpendBlock, days_until, spend_block
 from nexus_api.services.console_reporting import month_bounds, partner_mappings
 from nexus_api.services.lite_home import agent_spend, bag_balance, balance_of
@@ -105,6 +113,11 @@ class LiteUsageDetailOut(BaseModel):
     total_records: int
 
 
+def _now() -> datetime:
+    """La hora de las rutas: una sola costura para fijarla en las pruebas."""
+    return datetime.now(UTC)
+
+
 async def _mapping(session: AsyncSession, principal: ClientPrincipal) -> PartnerTenant:
     mappings = await partner_mappings(session, principal.partner.id)
     for m in mappings:
@@ -154,10 +167,12 @@ async def usage_summary(
     principal: ClientPrincipal = Depends(require_client_principal("usage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> LiteUsageSummaryOut:
-    now = datetime.now(UTC)
+    now = _now()
     since, until, _e, _d = month_bounds(now)
     errors: list[str] = []
     tid = principal.tenant_id
+    #: Spec 091 (D8): desde dónde cuentan las conversaciones del mes (el del negocio).
+    conversations_since = since
     balance: LiteBalanceOut | None = None
     bag_state: str | None = None
     days_left: int | None = None
@@ -197,9 +212,11 @@ async def usage_summary(
                 principal.partner.id, [mapping], {tid: mapping}, 7, whole_portfolio=False
             )
             spent, projected, currency = spend.month_cents, spend.projected_cents, spend.currency
-        snap = await tenant_snapshots([tid], month_start=since, now=now)
+        snap = await tenant_snapshots([tid], month_start=None, now=now)
         snapshot = snap.snapshots.get(tid)
         conversations = snapshot.conversations_month if snapshot is not None else None
+        if snapshot is not None:
+            conversations_since = business_month_start(now, snapshot.zone)
         nothing = spent == 0 and projected == 0
         month = LiteUsageMonthOut(
             spent_cents=spent,
@@ -217,7 +234,11 @@ async def usage_summary(
     if month is not None:
         try:
             by_agent = await _usage_by_agent(
-                principal, since=since, total_cents=month.spent_cents, burn=agent_burn
+                principal,
+                since=since,
+                conversations_since=conversations_since,
+                total_cents=month.spent_cents,
+                burn=agent_burn,
             )
         except Exception as exc:
             log.warning("lite_usage.by_agent_failed", error=str(exc))
@@ -248,9 +269,12 @@ async def _usage_by_agent(
     since: datetime,
     total_cents: int,
     burn: Mapping[AgentKey, int] | None = None,
+    conversations_since: datetime | None = None,
 ) -> list[AgentUsageOut] | None:
     """Spend split to the cent (``agent_spend``) plus the month's conversations
     on each agent's numbers — a number without an agent is the principal's.
+    ``conversations_since``: the business's month (spec 091), so they add up to
+    the summary's; the money keeps ``since``.
 
     The route's session is not RLS-scoped (the reports open their own
     transactions), so these reads open one of the client's: RLS plus the
@@ -275,7 +299,7 @@ async def _usage_by_agent(
                 .join(Channel, Channel.id == Conversation.channel_id)
                 .where(
                     Conversation.tenant_id == principal.tenant_id,
-                    Conversation.created_at >= since,
+                    Conversation.created_at >= (conversations_since or since),
                     Channel.provider.not_in(INTERNAL_PROVIDERS),
                 )
                 .group_by(who)
@@ -328,7 +352,7 @@ async def usage_spend(
 ) -> LiteSpendOut:
     mapping = await _mapping(session, principal)
     chosen = await _agent_filter(principal, agent) if agent is not None else None
-    now = datetime.now(UTC)
+    now = _now()
     day_list = [now.date() - timedelta(days=days - 1 - i) for i in range(days)]
     month_start, until, _elapsed, _days = month_bounds(now)
     # Spec 047 (46.7): con bolsas, los cobros de la bolsa por día, en su moneda.
@@ -374,7 +398,7 @@ async def usage_detail(
     session: AsyncSession = Depends(get_db_session),
     days: int = Query(default=30, ge=1, le=366),
 ) -> LiteUsageDetailOut:
-    until = datetime.now(UTC)
+    until = _now()
     since = until - timedelta(days=days)
     mapping = await _mapping(session, principal)
     buckets, totals, records, _unpriced = await bucket_report(

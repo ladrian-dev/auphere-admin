@@ -3,11 +3,12 @@ from __future__ import annotations
 import uuid
 from datetime import date as Date  # noqa: N812
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from nexus_mcp.base import InputModel, OutputModel
+from nexus_mcp.servers.reservas.schemas import _drop_none
 
 # ── check_availability ───────────────────────────────────────────────────────
 
@@ -34,9 +35,16 @@ class CheckAvailabilityInput(InputModel):
 
 
 class AvailableSlot(OutputModel):
+    #: Spec 091 (3.3): in the business's time zone, with its offset; never UTC.
     starts_at: datetime
     ends_at: datetime
+    #: How the hour of ``starts_at`` is said in the business's format; left out in 24 h.
+    start_said: str | None = None
     barber_id: uuid.UUID | None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return _drop_none(handler(self), ("start_said",))
 
 
 class CheckAvailabilityOutput(OutputModel):
@@ -73,13 +81,20 @@ class CreateAppointmentInput(InputModel):
 
 class AppointmentBrief(OutputModel):
     appointment_id: uuid.UUID
+    #: Spec 091 (3.3): in the business's time zone, with its offset; never UTC.
     starts_at: datetime
     ends_at: datetime
+    #: How the hour of ``starts_at`` is said in the business's format; left out in 24 h.
+    start_said: str | None = None
     service_name: str
     barber_id: uuid.UUID | None
     status: str
     price_cents: int
     currency: str
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return _drop_none(handler(self), ("start_said",))
 
 
 class CreateAppointmentOutput(OutputModel):

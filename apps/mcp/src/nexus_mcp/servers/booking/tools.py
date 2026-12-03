@@ -23,6 +23,7 @@ from nexus_api.db.models import (
     Conversation,
 )
 from nexus_api.services.business import services_catalog
+from nexus_api.services.business.clock import BusinessClock, load_clock
 from nexus_api.services.reception import agent_for_conversation
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
@@ -46,15 +47,19 @@ from nexus_mcp.servers.booking.schemas import (
     ModifyAppointmentInput,
     ModifyAppointmentOutput,
 )
+from nexus_mcp.servers.reservas.said import day_bounds, in_zone, said_at
 
 log = structlog.get_logger(__name__)
 
 
-def _to_brief(a: Appointment) -> AppointmentBrief:
+def _to_brief(a: Appointment, clock: BusinessClock) -> AppointmentBrief:
+    """Spec 091 (3.3): the instants in the business's zone, with their offset, and
+    how the start is said; never UTC."""
     return AppointmentBrief(
         appointment_id=a.id,
-        starts_at=a.starts_at,
-        ends_at=a.ends_at,
+        starts_at=clock.local(a.starts_at),
+        ends_at=clock.local(a.ends_at),
+        start_said=said_at(clock, a.starts_at),
         service_name=a.service_name,
         barber_id=a.barber_id,
         status=a.status.value,
@@ -136,7 +141,9 @@ def _agent_key(customer_id: uuid.UUID, key: str) -> str:
     return f"agent:{digest}"
 
 
-def _replay(existing: Appointment, customer_id: uuid.UUID) -> CreateAppointmentOutput:
+def _replay(
+    existing: Appointment, customer_id: uuid.UUID, clock: BusinessClock
+) -> CreateAppointmentOutput:
     """La cita que ya creó esta clave, si es de esta persona.
 
     Con `_agent_key` dos personas no comparten clave; esto es la defensa por si
@@ -144,7 +151,7 @@ def _replay(existing: Appointment, customer_id: uuid.UUID) -> CreateAppointmentO
     """
     if existing.customer_id != customer_id:
         raise ToolError("idempotency_conflict")
-    return CreateAppointmentOutput(appointment=_to_brief(existing), idempotent_replay=True)
+    return CreateAppointmentOutput(appointment=_to_brief(existing, clock), idempotent_replay=True)
 
 
 # ── check_availability ───────────────────────────────────────────────────────
@@ -168,6 +175,7 @@ class CheckAvailability(ToolBase):
         async with tool_session() as session:
             if await _sibling_service(session, payload.service_name):
                 raise ToolError(NOT_OFFERED)
+            clock = await load_clock(session)
             slots = await find_free_slots(
                 session,
                 tenant_id=tenant_id,
@@ -175,10 +183,19 @@ class CheckAvailability(ToolBase):
                 duration_min=payload.duration_min,
                 barber_id=payload.barber_id,
             )
+        # Spec 091 (3.3): the slots in the business's zone, never UTC.
         return CheckAvailabilityOutput(
             on_date=payload.on_date,
             service_name=payload.service_name,
-            slots=[AvailableSlot(starts_at=s, ends_at=e, barber_id=b) for (s, e, b) in slots],
+            slots=[
+                AvailableSlot(
+                    starts_at=clock.local(s),
+                    ends_at=clock.local(e),
+                    start_said=said_at(clock, s),
+                    barber_id=b,
+                )
+                for (s, e, b) in slots
+            ],
         )
 
 
@@ -203,15 +220,18 @@ class CreateAppointment(ToolBase):
         assert isinstance(payload, CreateAppointmentInput)
         tenant_id = require_current_tenant()
         customer_id = current_customer_or_refuse("reservar una cita")
-        ends_at = payload.starts_at + timedelta(minutes=payload.duration_min)
         key = _agent_key(customer_id, payload.idempotency_key)
 
         async with tool_session() as session:
+            # Spec 091 (3.4): a starts_at without offset is the business's hour.
+            clock = await load_clock(session)
+            starts_at = in_zone(payload.starts_at, clock)
+            ends_at = starts_at + timedelta(minutes=payload.duration_min)
             # Idempotent path: replay if (tenant_id, key) is taken.
             stmt = select(Appointment).where(Appointment.idempotency_key == key)
             existing = (await session.execute(stmt)).scalar_one_or_none()
             if existing is not None:
-                return _replay(existing, customer_id)
+                return _replay(existing, customer_id, clock)
             if await _sibling_service(session, payload.service_name):
                 raise ToolError(NOT_OFFERED)
 
@@ -221,7 +241,7 @@ class CreateAppointment(ToolBase):
                 barber_id=payload.barber_id,
                 service_name=payload.service_name,
                 service_duration_min=payload.duration_min,
-                starts_at=payload.starts_at,
+                starts_at=starts_at,
                 ends_at=ends_at,
                 price_cents=payload.price_cents,
                 currency=payload.currency,
@@ -248,9 +268,11 @@ class CreateAppointment(ToolBase):
                             "idempotency_key collision with no replay row — "
                             "transactional anomaly, refusing to retry"
                         ) from None
-                    return _replay(again, customer_id)
+                    return _replay(again, customer_id, clock)
             await session.refresh(row)
-            return CreateAppointmentOutput(appointment=_to_brief(row), idempotent_replay=False)
+            return CreateAppointmentOutput(
+                appointment=_to_brief(row, clock), idempotent_replay=False
+            )
 
 
 # ── modify_appointment ───────────────────────────────────────────────────────
@@ -276,13 +298,15 @@ class ModifyAppointment(ToolBase):
             appt = await _own_appointment(session, payload.appointment_id, customer_id)
             if appt.status in (AppointmentStatus.CANCELLED, AppointmentStatus.COMPLETED):
                 raise ToolError(f"appointment is {appt.status.value}; cannot be modified")
+            clock = await load_clock(session)
 
             # No external delegate — local only. Agent should escalate
             # modify intents to the owner via operator.consult_owner per
             # ADR-018 when the booking originated outside our DB.
             changed = False
             if payload.new_starts_at is not None:
-                appt.starts_at = payload.new_starts_at
+                # Spec 091 (3.4): without offset, the business's hour.
+                appt.starts_at = in_zone(payload.new_starts_at, clock)
                 changed = True
             if payload.new_duration_min is not None:
                 appt.service_duration_min = payload.new_duration_min
@@ -302,7 +326,7 @@ class ModifyAppointment(ToolBase):
                 await session.refresh(appt)
 
         return ModifyAppointmentOutput(
-            appointment=_to_brief(appt),
+            appointment=_to_brief(appt, clock),
             status="modified" if changed else "no_changes",
         )
 
@@ -378,23 +402,21 @@ class GetAppointments(ToolBase):
             # ``billing.get_my_debt``.
             return GetAppointmentsOutput(appointments=[])
         async with tool_session() as session:
+            clock = await load_clock(session)
             stmt = select(Appointment).where(Appointment.customer_id == customer_id)
             if payload.only_upcoming:
                 stmt = stmt.where(Appointment.starts_at >= datetime.now(UTC))
             else:
+                # Spec 091 (3.5): the days are the business's, not UTC's.
                 if payload.from_date is not None:
-                    stmt = stmt.where(
-                        Appointment.starts_at
-                        >= datetime.combine(payload.from_date, datetime.min.time(), tzinfo=UTC)
-                    )
+                    lo, _ = day_bounds(clock, payload.from_date, payload.from_date)
+                    stmt = stmt.where(Appointment.starts_at >= lo)
                 if payload.to_date is not None:
-                    stmt = stmt.where(
-                        Appointment.starts_at
-                        <= datetime.combine(payload.to_date, datetime.max.time(), tzinfo=UTC)
-                    )
+                    _, hi = day_bounds(clock, payload.to_date, payload.to_date)
+                    stmt = stmt.where(Appointment.starts_at < hi)
             stmt = stmt.order_by(desc(Appointment.starts_at)).limit(payload.limit)
             rows = (await session.execute(stmt)).scalars().all()
-            briefs = [_to_brief(r) for r in rows]
+            briefs = [_to_brief(r, clock) for r in rows]
         return GetAppointmentsOutput(appointments=briefs)
 
 

@@ -18,6 +18,15 @@ valida, escribe sus filas y anota la escritura con ``writes.write_section``
 - :func:`put_links`: la web y las redes (requisito 12.4), con la normalización
   del alta (``links.link_from_choice``). Lo que ya estaba conserva su id y su
   procedencia; la web del negocio sigue a la primera web de la lista.
+- :func:`set_business_clock` (spec 091, research D9): el formato de hora elegido
+  en la ficha, ``business_profiles.time_format``. Es su única escritura. Como un
+  cambio de país, cambia cómo dice las horas el agente: recompila los agentes
+  vivos sin versión nueva ni pasada de pruebas y, al confirmar, avisa al worker
+  para que suelte el reloj que guarda en su ``AgentBundle``
+  (:func:`_recompile_and_announce`, requisito 1.7).
+- :func:`set_business_zone` (spec 091, research D9): la única escritura que cambia
+  la zona de un negocio, en ``tenants`` y en ``business_profiles`` a la vez, con el
+  mismo final (requisitos 7.1 y 7.3). La llaman :func:`update_basics` y el panel.
 
 Y los adaptadores de las tres para deshacer y para aplicar propuestas
 (``writes.register_section_adapter``).
@@ -32,17 +41,20 @@ distinto, el constructor del cliente (60.1). Todo se encola al confirmar.
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import Any, Final, Literal, cast
 
 import sqlalchemy as sa
+import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nexus_api.core.errors import IsolationViolation
 from nexus_api.core.tenant_context import require_current_tenant
 from nexus_api.db.models import AuditLog, PartnerTenant, Tenant
 from nexus_api.db.models.business import BusinessLink, BusinessProfile
-from nexus_api.services.business import client_spec
+from nexus_api.services.business import client_spec, compilation
 from nexus_api.services.business import sector as sector_service
 from nexus_api.services.business.links import MAX_LINKS, link_from_choice
 from nexus_api.services.business.profile import (
@@ -54,17 +66,20 @@ from nexus_api.services.business.profile import (
     clean_name,
     is_valid_timezone,
 )
-from nexus_api.services.business.sections import Actor, touch_section
+from nexus_api.services.business.sections import Actor, bump_content_rev, touch_section
 from nexus_api.services.business.writes import (
     NothingWritten,
     Op,
     SectionWritten,
     WriteContext,
+    after_commit,
     audit_actor_of,
     mark_tests_stale,
     register_section_adapter,
     write_section,
 )
+
+log = structlog.get_logger(__name__)
 
 POLICY_KEYS: Final[tuple[str, ...]] = ("cancellation", "payments", "deposit", "no_show")
 POLICY_MAX: Final = 1000
@@ -80,7 +95,12 @@ BASICS_FIELDS: Final[tuple[str, ...]] = (
     "wallet_currency",
     "eu_only",
     "sector",
+    "time_format",
 )
+#: Spec 091 (1.5): lo que se elige en la ficha. «country» es «Según el país» y se
+#: guarda como ``NULL`` (data-model §4).
+TimeFormatChoice = Literal["country", "12h", "24h"]
+TIME_FORMAT_CHOICES: Final[tuple[str, ...]] = ("country", "12h", "24h")
 #: Quien escribe es una persona: lo que escribe dispara lecturas, el sector y el
 #: constructor. El lector (``system``) y el constructor (``builder``), no.
 PERSON_KINDS: Final[frozenset[str]] = frozenset({"partner_member", "client_user", "operator"})
@@ -184,7 +204,28 @@ def _clean_basics(changes: Mapping[str, Any]) -> dict[str, Any]:
                 out[key] = sector_service.written(value)
             except sector_service.SectorInvalid as exc:
                 raise InvalidField("sector", exc.code) from exc
+        elif key == "time_format":
+            # En la API, ``null`` es «no viene» (contrato §La ficha): no cambia nada.
+            if value is None:
+                continue
+            if value not in TIME_FORMAT_CHOICES:
+                raise InvalidField("time_format", "invalid_time_format")
+            out[key] = value
     return out
+
+
+def stored_format(profile: BusinessProfile) -> TimeFormatChoice:
+    """El formato elegido, como lo dice la API: ``NULL`` es «country»."""
+    return cast(TimeFormatChoice, profile.time_format or "country")
+
+
+async def _basics_view(session: AsyncSession, profile: BusinessProfile) -> dict[str, Any]:
+    """La vista de los datos básicos del ``ClientSpec`` más el formato elegido,
+    que no va en el ``ClientSpec`` pero sí en el historial, la auditoría y el
+    deshacer, como cualquier otro campo de la sección (contrato §La ficha)."""
+    view = dict((await client_spec.section_view(session, "basics"))["business"] or {})
+    view["time_format"] = stored_format(profile)
+    return view
 
 
 async def update_basics(
@@ -214,12 +255,11 @@ async def update_basics(
     profile = await _profile(session)
     tenant = await session.get(Tenant, tenant_id)
     assert tenant is not None  # el contexto viene de un cliente que existe
-    before = (await client_spec.section_view(session, "basics"))["business"]
+    before = await _basics_view(session, profile)
     from nexus_api.services.business import services_catalog
 
     currency_before = await services_catalog.known_currency(session)
 
-    timezone_moved = False
     for key, value in clean.items():
         if key == "name":
             tenant.name = value
@@ -228,23 +268,25 @@ async def update_basics(
             )
             if mapping is not None:
                 mapping.client_name = value
-        elif key == "timezone":
-            tenant.timezone = value
-            profile.timezone = value
-            # Spec 082 (3.7): la hora de una rutina es local, así que mudarse de
-            # huso mueve el instante. Sin esto seguiría disparándose a la hora
-            # de la zona vieja hasta que alguien la editara.
-            timezone_moved = True
         elif key == "sector":
             profile.sector = value
+        elif key in ("timezone", "time_format"):
+            # Sus únicas escrituras son ``set_business_zone`` y
+            # ``set_business_clock``, después del bucle (spec 091, 7.3).
+            continue
         else:
             setattr(profile, key, value)
     await session.flush()
-    if timezone_moved:
-        from nexus_api.services.schedules.service import recompute_for_tenant
-
-        await recompute_for_tenant(session, tenant_id)
-    after = (await client_spec.section_view(session, "basics"))["business"]
+    # Spec 091 (1.7, 7.1): la zona, el formato elegido o un país que trae otro
+    # cambian cómo dice las horas el agente. Con el resto ya escrito, para que la
+    # recompilación lo vea todo.
+    announced = False
+    if "timezone" in clean:
+        announced = await set_business_zone(session, tenant_id, str(clean["timezone"]), actor=actor)
+    if "time_format" in clean:
+        chosen = cast(TimeFormatChoice, clean["time_format"])
+        announced = await set_business_clock(session, tenant_id, chosen, actor=actor) or announced
+    after = await _basics_view(session, profile)
     changed = [k for k in BASICS_FIELDS if before.get(k) != after.get(k)]
     if not changed:
         return Edited(written=None, changed=[], before=before, after=after)
@@ -286,9 +328,137 @@ async def update_basics(
             )
         )
         await session.flush()
+    if "country" in changed and not announced:
+        # Spec 091 (1.7): con «Según el país», otro país puede traer otro formato.
+        # Después de ``write_section``: un 412 no recompila nada.
+        await _recompile_and_announce(session)
     if actor.kind in PERSON_KINDS:
         await _after_person_basics(session, changed, after, actor=actor)
     return Edited(written=written, changed=changed, before=before, after=after)
+
+
+# ── el formato de hora (spec 091, research D9) ─────────────────────────────────
+
+
+async def _announce(tenant_id: uuid.UUID) -> None:
+    """``<tenant_id>`` en el canal del worker (``PROMOTE_CHANNEL``, el mismo que
+    ``compilation.INVALIDATE_CHANNEL``): suelta el ``AgentBundle`` de todos los
+    agentes del negocio, con su zona y su reloj. Lo que avisa la recompilación
+    (``<tenant>:<agent>``, solo si el prompt cambió) no basta: un negocio sin
+    horario en la ficha tiene el mismo prompt en 12 h y en 24 h, pero la hora de
+    su turno cambia."""
+    from nexus_api.core import redis_client
+
+    try:
+        await redis_client.get_redis().publish(compilation.INVALIDATE_CHANNEL, str(tenant_id))
+    except Exception as exc:  # riesgo de caché vieja, nunca de lo escrito
+        log.warning(
+            "business.clock.announce_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+        )
+
+
+async def _recompile_and_announce(session: AsyncSession) -> None:
+    """El final común de un cambio que mueve cómo dice las horas el negocio del
+    contexto (research D9, pasos 2 y 3): la recompilación de cada ficha
+    (``bump_content_rev`` + ``recompile_active_versions``, como
+    ``writes.write_section``), que reescribe la versión activa en su sitio, sin
+    versión nueva ni pasada de pruebas; y el aviso al worker **después de
+    confirmar** (``writes.after_commit``: nunca si hace rollback, ni si se deshace
+    el *savepoint* donde se pidió).
+
+    Un negocio sin ficha (de antes de la 047, o dado de alta en el panel) no tiene
+    nada que compilar: su prompt no lleva datos de la ficha. Solo se avisa, para
+    que el worker suelte la zona que guarda en su ``AgentBundle``."""
+    tenant_id = require_current_tenant()
+    await session.flush()
+    if await session.get(BusinessProfile, tenant_id) is not None:
+        content_rev = await bump_content_rev(session)
+        await compilation.recompile_active_versions(session, content_rev=content_rev)
+
+    async def announce() -> None:
+        await _announce(tenant_id)
+
+    after_commit(session, announce)
+
+
+async def set_business_clock(
+    session: AsyncSession, tenant_id: uuid.UUID, chosen: TimeFormatChoice, *, actor: Actor
+) -> bool:
+    """La única escritura de ``business_profiles.time_format`` (data-model §4):
+    «country» guarda ``NULL``. ``tenant_id`` es el del contexto, y se comprueba:
+    nunca escribe otro negocio. Si cambió, recompila y avisa al worker
+    (:func:`_recompile_and_announce`). Devuelve si cambió.
+
+    No deja historial: quien lo llama desde la ficha (:func:`update_basics`) lo
+    anota con ``write_section`` como cualquier otro campo de los datos básicos."""
+    if tenant_id != require_current_tenant():
+        raise IsolationViolation("set_business_clock: tenant_id is not the one in context")
+    if chosen not in TIME_FORMAT_CHOICES:
+        raise InvalidField("time_format", "invalid_time_format")
+    stored = None if chosen == "country" else chosen
+    profile = await _profile(session)
+    if profile.time_format == stored:
+        return False
+    profile.time_format = stored
+    await session.flush()
+    log.info(
+        "business.clock.chosen",
+        tenant_id=str(tenant_id),
+        time_format=chosen,
+        actor_kind=actor.kind,
+        origin=actor.origin,
+    )
+    await _recompile_and_announce(session)
+    return True
+
+
+async def set_business_zone(
+    session: AsyncSession, tenant_id: uuid.UUID, zone: str, *, actor: Actor
+) -> bool:
+    """La única escritura que **cambia** la zona de un negocio (research D9,
+    requisitos 7.1 y 7.3; las altas nacen con la suya). En una sola operación:
+
+    1. ``tenants.timezone`` y, si ya tiene ficha, ``business_profiles.timezone``.
+       Sin ficha no se crea una: ``ensure_profile`` copiaría el mercado al país y
+       le cambiaría el formato; cuando nazca, nacerá con esta zona;
+    2. las rutinas del negocio, a la zona nueva (spec 082, 3.7: su hora es local);
+    3. :func:`_recompile_and_announce`: recompila los agentes vivos y, al
+       confirmar, avisa al worker para que suelte su zona y su reloj.
+
+    ``tenant_id`` es el del contexto, y se comprueba: nunca escribe otro negocio.
+    La zona es IANA exacta (``is_valid_timezone``), o ``InvalidField``. Solo
+    vuelve sin hacer nada si el negocio y la ficha ya la tienen: una ficha que
+    se quedó con otra (el panel escribía solo el negocio) se iguala al volver a
+    guardar. Devuelve si escribió.
+
+    No deja historial: quien lo llama desde la ficha (:func:`update_basics`) lo
+    anota con ``write_section``; el panel, con su ``tenant.update``."""
+    if tenant_id != require_current_tenant():
+        raise IsolationViolation("set_business_zone: tenant_id is not the one in context")
+    if not is_valid_timezone(zone):
+        raise InvalidField("timezone", "invalid_timezone")
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None:
+        raise LookupError("unknown business")
+    profile = await session.get(BusinessProfile, tenant_id)
+    if tenant.timezone == zone and (profile is None or profile.timezone == zone):
+        return False
+    tenant.timezone = zone
+    if profile is not None:
+        profile.timezone = zone
+    await session.flush()
+    from nexus_api.services.schedules import service as schedules
+
+    await schedules.recompute_for_tenant(session, tenant_id)
+    log.info(
+        "business.zone.changed",
+        tenant_id=str(tenant_id),
+        timezone=zone,
+        actor_kind=actor.kind,
+        origin=actor.origin,
+    )
+    await _recompile_and_announce(session)
+    return True
 
 
 async def _after_person_basics(
@@ -602,12 +772,17 @@ __all__ = [
     "BASICS_FIELDS",
     "PERSON_KINDS",
     "POLICY_KEYS",
+    "TIME_FORMAT_CHOICES",
     "BagCurrencyLocked",
     "Edited",
     "InvalidField",
     "NoBusinessProfile",
     "NothingWritten",
+    "TimeFormatChoice",
     "put_links",
+    "set_business_clock",
+    "set_business_zone",
+    "stored_format",
     "update_basics",
     "update_policies",
 ]

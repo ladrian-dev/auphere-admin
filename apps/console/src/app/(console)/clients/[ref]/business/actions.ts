@@ -106,6 +106,9 @@ const basicsSchema = z.object({
       // Requisito 57.5: una clave de la lista o «otro» con su etiqueta (1–40). La API valida la clave.
       sector: z.object({ key: z.string().min(1).max(40).regex(/^[a-z_]+$/), label: z.string().trim().min(1).max(40) }),
       confirm_price_change: z.boolean(),
+      // Spec 091 (1.5): «Según el país», «12 h» o «24 h». Sin esta clave, zod la
+      // descartaba y guardar «12 h» mandaba un cuerpo vacío.
+      time_format: z.enum(["country", "12h", "24h"]),
     })
     .partial(),
 });

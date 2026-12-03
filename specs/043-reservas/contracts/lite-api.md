@@ -141,6 +141,13 @@ cliente final ni la nota (sí la hora y, en Aforo, cuántos).
 - `capacity` es `null` en Servicios. `slot_step_minutes` y `reminder_enabled`
   solo significan algo en Servicios; `release_unconfirmed` y `confirmation.when`
   distinto de `24h`, solo en Aforo.
+
+> **Enmendado por la spec 091** (2026-12-03): dos avisos configurables y una franja sin avisos
+> que elige cada cliente. En Servicios, `GET` y `PATCH` llevan `notices`: `first` y `second`
+> (`enabled` y `hours`, con sus márgenes `min` y `max`) y `quiet` (`from` y `until`, sin
+> `enabled`: la franja no se apaga). En Aforo, `notices` no aparece y un `PATCH` con él da 422.
+> `GET` lleva además `clock`, el formato de hora del negocio. Contrato:
+> [`specs/091-horas-y-recordatorios/contracts/reservas-settings.md`](../../091-horas-y-recordatorios/contracts/reservas-settings.md).
 - `schedule` también puede ser `{"model": "slots", "step_minutes": 60, "from": "12:00", "to": "23:00"}`.
   `to` es la **última llegada** (inclusiva).
 

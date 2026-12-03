@@ -128,7 +128,7 @@ export function ServicesBookingDialog({
         onClose();
         return;
       }
-      setError(writeFailure(t, res));
+      setError(writeFailure(t, res, words));
       // Spec 086 (contract §3): the contact picked is gone; what is written stays, to book without it.
       if (res.code === "contact_not_found") choice.drop();
       if (res.status === 409 && res.code === "slot_taken") {
@@ -258,7 +258,7 @@ export function ServicesBookingDialog({
                 <ChipGroup label={t("reservas.form.time")}>
                   {times.map((s) => (
                     <Chip key={s.time} pressed={s.time === time} onClick={() => setTime(s.time)} className="tabular-nums">
-                      {s.time}
+                      {words.time(s.time)}
                     </Chip>
                   ))}
                 </ChipGroup>
@@ -287,7 +287,7 @@ export function ServicesBookingDialog({
             <DialogFooter className="items-center sm:justify-between">
               <p className="min-w-0 text-sm text-muted-foreground" aria-live="polite">
                 {chosen
-                  ? t("reservas.form.summary.services", { day: words.dayTitle(date), from: time, to: end, name: staffName })
+                  ? t("reservas.form.summary.services", { day: words.dayTitle(date), from: words.time(time), to: words.time(end), name: staffName })
                   : t("reservas.form.summary.pick")}
               </p>
               <Button type="submit" loading={busy} disabled={!ready}>

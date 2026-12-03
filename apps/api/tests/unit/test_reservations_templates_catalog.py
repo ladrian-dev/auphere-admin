@@ -6,6 +6,10 @@ envío. Hasta esta enmienda, ``reserva_hueco_libre`` no decía ``{{nombre}}`` y
 el outbox lo mandaba igual.
 
 Y el texto libre (dentro de la ventana de 24 h) dice lo mismo que la plantilla.
+
+Spec 091 (4.3, 4.4): ``{{cuando}}`` ya no es siempre «el jueves 23 a las 20:30»;
+dice «hoy…», «mañana…» o «el viernes 4…», en 12 o en 24 h, y la muestra que va a
+Meta lleva el formato del negocio que pide la plantilla.
 """
 
 from __future__ import annotations
@@ -14,12 +18,13 @@ import re
 
 import pytest
 
+from nexus_api.services.business.profile import ClockFormat
 from nexus_api.services.reservations import automation, templates
 
 VARS = {
     "nombre": "Ana",
     "negocio": "La Fonda",
-    "cuando": "el jueves 23 a las 20:30",
+    "cuando": "mañana a la 1:15 p. m.",
     "detalle": "4 comensales",
     "minutos": "15",
 }
@@ -36,10 +41,11 @@ def test_the_catalog_is_the_six_the_outbox_uses() -> None:
     assert names == templates.NAMES
 
 
+@pytest.mark.parametrize("clock", ["12h", "24h"])
 @pytest.mark.parametrize("name", sorted(SPECS))
-def test_language_category_and_named_variables(name: str) -> None:
+def test_language_category_and_named_variables(name: str, clock: ClockFormat) -> None:
     spec = SPECS[name]
-    payload = spec.create_payload()
+    payload = spec.create_payload(clock)
     assert payload["name"] == name
     assert payload["language"] == "es"
     assert payload["category"] == "UTILITY"
@@ -50,6 +56,10 @@ def test_language_category_and_named_variables(name: str) -> None:
     # Una muestra por variable, en el orden en que aparecen, ninguna vacía.
     assert [e["param_name"] for e in examples] == list(spec.variables)
     assert all(e["example"].strip() for e in examples)
+    # La muestra de ``{{cuando}}`` lleva el formato del negocio (4.4).
+    for e in examples:
+        if e["param_name"] == "cuando":
+            assert e["example"] == templates.examples(clock)["cuando"]
 
 
 @pytest.mark.parametrize("name", sorted(SPECS))

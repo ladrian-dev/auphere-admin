@@ -43,6 +43,8 @@ from nexus_api.services.business import (
 from nexus_api.services.business import (
     sector as sector_service,
 )
+from nexus_api.services.business.clock import BusinessClock, load_clock
+from nexus_api.services.business.profile import business_clock
 from nexus_api.services.business.sections import INITIAL_STATES, Actor
 from nexus_api.services.business.writes import SectionRevisionConflict
 
@@ -223,6 +225,8 @@ async def _basics_out(scope: ClientScope) -> BasicsOut:
     assert tenant is not None
     revision, state = await _section(scope, "basics")
     sector = await sector_service.sector_out_for(scope.session, profile.sector)
+    # Spec 091 (1.5, 1.6): el formato que manda, el del país y un ejemplo.
+    clock = BusinessClock.of(profile.timezone, country=profile.country, chosen=profile.time_format)
     return BasicsOut(
         revision=revision,
         state=state,
@@ -236,6 +240,10 @@ async def _basics_out(scope: ClientScope) -> BasicsOut:
         price_currency=profile.price_currency,
         eu_only=profile.eu_only,
         sector=SectorOut.model_validate(sector) if sector is not None else None,
+        time_format=profile_edits.stored_format(profile),
+        country_clock=business_clock(profile.country),
+        clock=clock.clock,
+        clock_example=clock.time_said(15, 0),
     )
 
 
@@ -318,8 +326,10 @@ async def hours_view(
     *,
     allowed: list[Any],
 ) -> HoursOut:
-    """El horario del negocio o de una sede, con su frase (también la lite)."""
+    """El horario del negocio o de una sede, con su frase (también la lite), en
+    el formato de hora del negocio (spec 091, 1.4)."""
     locale = await hours.business_locale(session, tenant_id)
+    clock = await load_clock(session)
     own = (
         await hours.load_week(session, location_id=location_id) if location_id is not None else None
     )
@@ -336,7 +346,7 @@ async def hours_view(
         inherits=location_id is not None and own is None,
         layout=week.layout if week is not None else None,  # type: ignore[arg-type]
         days=_shifts(hours.week_to_days(week) if week is not None else EMPTY_DAYS),  # type: ignore[arg-type]
-        label=hours.phrase(week, locale=locale),
+        label=hours.phrase(week, locale=locale, clock=clock),
     )
 
 
@@ -452,8 +462,10 @@ async def locations_view(
     archived: bool = False,
     created: uuid.UUID | None = None,
 ) -> LocationsOut:
-    """Las sedes con la frase de su horario (también la lite)."""
+    """Las sedes con la frase de su horario (también la lite), en el formato de
+    hora del negocio (spec 091, 1.4)."""
     locale = await hours.business_locale(session, tenant_id)
+    clock = await load_clock(session)
     business = await hours.load_hours(session)
     own = await locations.with_own_hours(session)
     items: list[LocationOut] = []
@@ -468,7 +480,7 @@ async def locations_view(
                 address=loc.address,
                 phone_e164=loc.phone_e164,
                 own_hours=loc.id in own,
-                label=hours.phrase(week, locale=locale),
+                label=hours.phrase(week, locale=locale, clock=clock),
                 archived=loc.archived_at is not None,
             )
         )

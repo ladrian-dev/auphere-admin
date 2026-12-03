@@ -13,7 +13,7 @@ import type { MessageKey } from "@/i18n/messages";
 import type { ActionResult } from "@/lib/actions";
 import type { Booking } from "@/lib/backend/reservas";
 
-import { useReservas, type T } from "./context";
+import { useReservas, useWords, type T } from "./context";
 import { failureMessage, initialsOf, statusKey, statusTone, type Failure } from "./model/vocab";
 import { signInHref } from "./session";
 
@@ -190,6 +190,7 @@ export type Outcome<T> = { ok: true; data: T } | { ok: false; status: number; co
  */
 export function useWrite() {
   const { t, refresh } = useReservas();
+  const words = useWords();
   const router = useRouter();
   return React.useCallback(
     async <D,>(
@@ -210,7 +211,7 @@ export function useWrite() {
         return res;
       }
       if (!opts.quiet) {
-        const f = failureMessage(res);
+        const f = failureMessage(res, words);
         const text = t(f.key as MessageKey, f.vars);
         // Spec 086 (UI-3): the session expired. What is open stays; the toast offers to sign in and come back.
         if (f.signIn) toast.error(text, { action: { label: t("reservas.session.signIn"), onClick: () => router.push(signInHref()) } });
@@ -219,7 +220,7 @@ export function useWrite() {
       if (res.status === 412 || (res.status === 409 && res.code === "invalid_transition")) refresh();
       return res;
     },
-    [t, refresh, router],
+    [t, refresh, router, words],
   );
 }
 
@@ -230,8 +231,8 @@ export function useWrite() {
  */
 export type WriteFailure = { text: string; signIn: string | null };
 
-export function writeFailure(t: T, res: Failure): WriteFailure {
-  const f = failureMessage(res);
+export function writeFailure(t: T, res: Failure, say?: { theTime: (hhmm: string) => string }): WriteFailure {
+  const f = failureMessage(res, say);
   return { text: t(f.key, f.vars), signIn: f.signIn ? signInHref() : null };
 }
 

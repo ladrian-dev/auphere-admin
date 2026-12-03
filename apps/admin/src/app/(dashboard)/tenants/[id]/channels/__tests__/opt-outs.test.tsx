@@ -3,8 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OptOut } from "@/lib/backend";
+import type { BusinessZone } from "@/lib/format";
 
 import { OptOuts } from "../opt-outs";
+
+/** Spec 091: the business's zone the component now needs; not what these tests read. */
+const ZONE: BusinessZone = { timeZone: "UTC", clock: "24h" };
 
 const lift = vi.fn();
 vi.mock("../actions", () => ({
@@ -37,7 +41,7 @@ describe("las bajas de WhatsApp en el panel (spec 050, 5.5)", () => {
   });
 
   it("dice cuántas personas no reciben marketing y que el agente les sigue respondiendo", () => {
-    render(<OptOuts tenantId="t1" rows={[row({}), row({ id: "o2", source: "meta", liftable: false, customer_name: "Luis" })]} />);
+    render(<OptOuts zone={ZONE} tenantId="t1" rows={[row({}), row({ id: "o2", source: "meta", liftable: false, customer_name: "Luis" })]} />);
     expect(screen.getByText(/2 personas no reciben difusiones ni plantillas de marketing/)).toBeInTheDocument();
     expect(screen.getByText("Solo la persona")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Levantar" })).toHaveLength(1);
@@ -46,7 +50,7 @@ describe("las bajas de WhatsApp en el panel (spec 050, 5.5)", () => {
   it("levantar pide un motivo y lo manda", async () => {
     lift.mockResolvedValue({ ok: true, data: null });
     const user = userEvent.setup();
-    render(<OptOuts tenantId="t1" rows={[row({})]} />);
+    render(<OptOuts zone={ZONE} tenantId="t1" rows={[row({})]} />);
     await user.click(screen.getByRole("button", { name: "Levantar" }));
     const confirm = screen.getByRole("button", { name: "Levantar la baja" });
     expect(confirm).toBeDisabled();
@@ -58,7 +62,7 @@ describe("las bajas de WhatsApp en el panel (spec 050, 5.5)", () => {
   it("una baja de Meta rechazada lo explica", async () => {
     lift.mockResolvedValue({ ok: false, error: "lifted_by_person_only" });
     const user = userEvent.setup();
-    render(<OptOuts tenantId="t1" rows={[row({})]} />);
+    render(<OptOuts zone={ZONE} tenantId="t1" rows={[row({})]} />);
     await user.click(screen.getByRole("button", { name: "Levantar" }));
     await user.type(screen.getByLabelText("Motivo"), "Motivo largo");
     await user.click(screen.getByRole("button", { name: "Levantar la baja" }));

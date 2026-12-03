@@ -11,7 +11,7 @@ import type { CapacitySchedule, CapacitySettings, ConfirmationWhen } from "@/lib
 
 import { useReservas, useWords } from "../context";
 import { formatMinutes } from "../model/dates";
-import { scheduleValid, timeOptions } from "../model/hours";
+import { scheduleValid, timeChoices } from "../model/hours";
 import { seatsStep } from "../model/occupancy";
 import { kindOf, stayOptions, stayTitleKey } from "../model/vocab";
 import { Segmented, Stepper, useWrite } from "../shared";
@@ -20,7 +20,6 @@ import { AgentNoticeSettings, BusinessHoursSection, SwitchRow, WaitlistSettings,
 
 const STEPS = [15, 30, 60, 90, 120] as const;
 const WHEN: readonly ConfirmationWhen[] = ["24h", "same_day_12", "3h"];
-const TIMES = timeOptions(15, 0, 23 * 60 + 45);
 
 /**
  * Ajustes of Aforo (spec 043, T025): the mode note (Auphere sets it), the
@@ -176,8 +175,8 @@ function ScheduleSection() {
                 <Field label={t("reservas.cset.shift.name")} className="min-w-32 flex-1">
                   {(a11y) => <Input {...a11y} value={s.name} onChange={(e) => update({ name: e.target.value })} maxLength={40} />}
                 </Field>
-                <TimeField label={t("reservas.cset.shift.from")} value={s.from} onChange={(v) => update({ from: v })} />
-                <TimeField label={t("reservas.cset.shift.to")} value={s.to} onChange={(v) => update({ to: v })} />
+                <TimeSelect label={t("reservas.cset.shift.from")} value={s.from} onChange={(v) => update({ from: v })} />
+                <TimeSelect label={t("reservas.cset.shift.to")} value={s.to} onChange={(v) => update({ to: v })} />
                 {draft.shifts.length > 1 ? (
                   <Button
                     size="icon"
@@ -211,8 +210,8 @@ function ScheduleSection() {
         </ul>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <TimeField label={t("reservas.cset.shift.from")} value={draft.from} onChange={(v) => setDraft({ ...draft, from: v })} />
-          <TimeField label={t("reservas.cset.shift.to")} value={draft.to} onChange={(v) => setDraft({ ...draft, to: v })} />
+          <TimeSelect label={t("reservas.cset.shift.from")} value={draft.from} onChange={(v) => setDraft({ ...draft, from: v })} />
+          <TimeSelect label={t("reservas.cset.shift.to")} value={draft.to} onChange={(v) => setDraft({ ...draft, to: v })} />
         </div>
       )}
 
@@ -236,15 +235,17 @@ function ScheduleSection() {
   );
 }
 
-function TimeField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  const options = TIMES.includes(value) ? TIMES : [...TIMES, value].sort();
+/** A time of Aforo's schedule, every 15 minutes: the value is `HH:MM`, the label the business's format (spec 091). */
+function TimeSelect({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const { settings, locale } = useReservas();
+  const options = timeChoices({ clock: settings.clock, language: locale }, 15, 0, 23 * 60 + 45, value);
   return (
-    <Field label={label} className="w-32">
+    <Field label={label} className={settings.clock === "12h" ? "w-36" : "w-32"}>
       {(a11y) => (
         <NativeSelect {...a11y} value={value} onChange={(e) => onChange(e.target.value)} wrapperClassName="w-full">
           {options.map((o) => (
-            <option key={o} value={o}>
-              {o}
+            <option key={o.value} value={o.value}>
+              {o.label}
             </option>
           ))}
         </NativeSelect>
@@ -321,7 +322,7 @@ function BlocksSection() {
             <li key={b.id} className="flex min-w-0 flex-wrap items-center gap-3 py-2">
               <span className="flex min-w-0 flex-1 basis-40 flex-col">
                 <span className="truncate text-sm" title={b.label}>
-                  {words.dayTitle(b.date)} · {t("reservas.blocks.item", { from: b.from, until: b.until, label: b.label })}
+                  {words.dayTitle(b.date)} · {t("reservas.blocks.item", { from: words.time(b.from), until: words.time(b.until), label: b.label })}
                 </span>
                 {b.created_by_name ? <span className="truncate text-xs text-muted-foreground">{t("reservas.blocks.by", { name: b.created_by_name })}</span> : null}
               </span>

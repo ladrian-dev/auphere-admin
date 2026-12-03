@@ -11,13 +11,15 @@ without guessing.
 
 The module is shared by the API (validate + persist) and the worker
 (``render_operating_policy`` → system-prompt block, ``turn_cap_reached``
-→ forced escalation). It has no FastAPI / SQLAlchemy imports on purpose.
+→ forced escalation). It has no FastAPI / SQLAlchemy imports on purpose:
+the business clock (spec 091) is only a type here, and whoever passes one
+already has it.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
@@ -28,6 +30,9 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+if TYPE_CHECKING:
+    from nexus_api.services.business.clock import BusinessClock
 
 POLICY_KEY = "console"
 SCHEMA_VERSION = 1
@@ -236,6 +241,21 @@ _TRIGGER_LABEL = {
 }
 
 
+#: Spec 091 (3.1): el día de la semana en el idioma del negocio.
+_DAY_WORDS: dict[str, dict[str, str]] = {
+    "es": {
+        "mon": "lunes",
+        "tue": "martes",
+        "wed": "miércoles",
+        "thu": "jueves",
+        "fri": "viernes",
+        "sat": "sábado",
+        "sun": "domingo",
+    },
+    "en": _DAY_LABEL,
+}
+
+
 def _now_in(tz: str, now: datetime | None) -> datetime:
     base = now or datetime.now(UTC)
     try:
@@ -244,23 +264,73 @@ def _now_in(tz: str, now: datetime | None) -> datetime:
         return base.astimezone(UTC)
 
 
-def is_open_now(schedule: SchedulePolicy, *, now: datetime | None = None) -> bool | None:
+def schedule_zone(schedule: SchedulePolicy, business: BusinessClock | None = None) -> str:
+    """La zona en la que se lee el horario (spec 091, requisito 7.2).
+
+    «UTC» es la de por defecto y, como la política se guarda entera
+    (``merge_console_policy``), una guardada siempre la lleva aunque nadie la
+    eligiera: con el reloj del negocio, esa «UTC» es la zona del negocio. Otra
+    zona la eligió alguien y se respeta. Sin reloj, la de la política, como hoy."""
+    if business is not None and schedule.timezone == "UTC":
+        return business.zone_name
+    return schedule.timezone
+
+
+def is_open_now(
+    schedule: SchedulePolicy,
+    *,
+    now: datetime | None = None,
+    business: BusinessClock | None = None,
+) -> bool | None:
     """``True``/``False`` against the weekly schedule; ``None`` when no
-    schedule is configured (always open)."""
+    schedule is configured (always open). ``business``: see :func:`schedule_zone`."""
     if not schedule.weekly:
         return None
-    local = _now_in(schedule.timezone, now)
+    local = _now_in(schedule_zone(schedule, business), now)
     day = WEEKDAYS[local.weekday()]
     hhmm = local.strftime("%H:%M")
     return any(s.day == day and s.open <= hhmm < s.close for s in schedule.weekly)
 
 
-def render_operating_policy(policy: ConsolePolicy, *, now: datetime | None = None) -> str:
+def _hours_line(sched: SchedulePolicy, zone: str, business: BusinessClock | None) -> str:
+    by_day: dict[str, list[str]] = {}
+    for slot in sched.weekly:
+        said = (
+            f"{slot.open}-{slot.close}"
+            if business is None
+            else business.range_said(slot.open, slot.close)
+        )
+        by_day.setdefault(slot.day, []).append(said)
+    days = _DAY_LABEL if business is None else _DAY_WORDS[business.language]
+    parts = "; ".join(f"{days[d]} {', '.join(by_day[d])}" for d in WEEKDAYS if d in by_day)
+    # «… 10:00 p. m.» ya acaba en punto: sin otro detrás.
+    return f"- Business hours ({zone}): {parts}" + ("" if parts.endswith(".") else ".")
+
+
+def _now_said(local: datetime, business: BusinessClock | None) -> str:
+    """«Thursday 21:30» como hoy; con el reloj del negocio, «jueves 9:30 p. m.»."""
+    if business is None:
+        return local.strftime("%A %H:%M")
+    day = _DAY_WORDS[business.language][WEEKDAYS[local.weekday()]]
+    return f"{day} {business.time_said(local.hour, local.minute)}"
+
+
+def render_operating_policy(
+    policy: ConsolePolicy,
+    *,
+    now: datetime | None = None,
+    business: BusinessClock | None = None,
+) -> str:
     """The "Operating policy" system-prompt block the worker injects.
 
     Deterministic, compact, English (the model follows it, the customer
     never sees it). Includes the *current* open/closed state so the
     model does not have to compute timezones itself.
+
+    Spec 091 (3.1, 7.2): with the ``business`` clock, the schedule is read in
+    the business's zone (:func:`schedule_zone`), and its hours and «right now»
+    are said in the business's format, with the day in its language. Without
+    it, the block of today, byte for byte.
     """
     lines: list[str] = ["Operating policy (set by the business — follow it):"]
     if policy.identity.name:
@@ -278,15 +348,15 @@ def render_operating_policy(policy: ConsolePolicy, *, now: datetime | None = Non
 
     sched = policy.schedule
     if sched.weekly:
-        by_day: dict[str, list[str]] = {}
-        for slot in sched.weekly:
-            by_day.setdefault(slot.day, []).append(f"{slot.open}-{slot.close}")
-        parts = [f"{_DAY_LABEL[d]} {', '.join(by_day[d])}" for d in WEEKDAYS if d in by_day]
-        lines.append(f"- Business hours ({sched.timezone}): " + "; ".join(parts) + ".")
-        local = _now_in(sched.timezone, now)
-        state = "OPEN" if is_open_now(sched, now=now) else "CLOSED"
+        zone = schedule_zone(sched, business)
+        # The zone is the business's in any format; the wording changes only in 12 h,
+        # so a business in 24 h keeps the block's words of before (spec 091, 7.2).
+        words = business if business is not None and business.clock == "12h" else None
+        lines.append(_hours_line(sched, zone, words))
+        local = _now_in(zone, now)
+        state = "OPEN" if is_open_now(sched, now=now, business=business) else "CLOSED"
         lines.append(
-            f"  Right now it is {local.strftime('%A %H:%M')} local time — the business is {state}."
+            f"  Right now it is {_now_said(local, words)} local time — the business is {state}."
         )
         if sched.closed_message:
             lines.append(f'  When closed, say: "{sched.closed_message}"')
@@ -384,6 +454,7 @@ __all__ = [
     "read_console_policy",
     "render_language_rule",
     "render_operating_policy",
+    "schedule_zone",
     "turn_cap_reached",
     "with_disclosure_default",
 ]

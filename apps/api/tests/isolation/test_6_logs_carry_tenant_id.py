@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import uuid
+from datetime import timedelta
 
 import pytest
 import structlog
@@ -124,3 +125,68 @@ def test_distinct_tenants_log_distinct_ids():
     finally:
         structlog.contextvars.clear_contextvars()
         _restore_default_logging()
+
+
+# ── spec 091 (T010): el aviso que se salta se registra con su negocio ───────
+
+
+@pytest.fixture
+async def _salon(db_session, console_world):
+    from tests.conftest import make_reservas
+
+    w = console_world["a"]
+    return await make_reservas(db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"])
+
+
+@pytest.mark.integration
+async def test_a_skipped_notice_logs_its_tenant_and_nothing_personal(_salon):
+    """``request_confirmations`` que salta un aviso emite ``reservas.notice.skipped``
+    con ``tenant_id`` (garantía 6) y sin teléfono, nombre ni texto del cliente.
+
+    El archivo no barre todos los eventos de un módulo: es un caso nuevo, no un
+    barrido que incluya ``reservations/automation.py``."""
+    import sqlalchemy as sa
+    from structlog.testing import capture_logs
+
+    from nexus_api.db.models import Reservation
+    from nexus_api.services.reservations import automation, core
+    from tests.conftest import future_day
+    from tests.integration.reservas._worker import PHONE, book, local, scoped
+
+    tid = _salon["tenant_id"]
+    day = future_day(3)
+    rid = await book(
+        tid,
+        day=day,
+        at="16:00",
+        name="Ximena Quispe",
+        staff=_salon["marcos"],
+        service=_salon["corte"],
+    )
+    start = local(day, "16:00")
+    # Hecha 10 h antes de la cita: el primer aviso (24 h antes) ya no cabe.
+    async with scoped(tid) as s:
+        await s.execute(
+            sa.update(Reservation)
+            .where(Reservation.id == rid)
+            .values(created_at=start - timedelta(hours=10))
+        )
+    now = start - timedelta(hours=9)
+
+    structlog.contextvars.clear_contextvars()
+    with capture_logs() as logs:
+        async with scoped(tid) as s:
+            ctx = await core.load_ctx(s, tid)
+            assert ctx is not None
+            await automation.request_confirmations(s, ctx, now)
+
+    skipped = [e for e in logs if e["event"] == "reservas.notice.skipped"]
+    assert skipped, logs
+    for entry in skipped:
+        assert entry["tenant_id"] == str(tid)
+        assert entry["reservation_id"] == str(rid)
+        assert entry["why"] == "booked_after"
+        flat = repr(entry)
+        assert PHONE not in flat and PHONE.lstrip("+") not in flat
+        assert "Ximena" not in flat and "Quispe" not in flat
+        assert "Te esperamos" not in flat

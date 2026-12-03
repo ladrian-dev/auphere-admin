@@ -169,7 +169,13 @@ export default async function ClientLayout({ params, children }: { params: Promi
       />
       {/* Spec 030: en las pestañas de UN agente, de cuál —y «Nuevo agente»—. */}
       {readsAgents ? (
-        <AgentSwitcher refId={client.external_client_ref} agents={agents ?? []} canWrite={can(principal.role, "agents:write")} />
+        <AgentSwitcher
+          refId={client.external_client_ref}
+          agents={agents ?? []}
+          canWrite={can(principal.role, "agents:write")}
+          // Spec 091: su formato, de la API; una API de antes, 24 h.
+          clock={client.clock ?? "24h"}
+        />
       ) : null}
       {/* Spec 017 R3: el borrador se ve y se publica desde cualquier
           pestaña. Sin versión no hay nada que publicar. */}

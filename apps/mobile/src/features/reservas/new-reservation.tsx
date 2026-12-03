@@ -3,7 +3,8 @@ import { ScrollView, StyleSheet, View } from "react-native";
 
 import type { FreeSlot, NewReservation, ResConfig } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
-import { earliestFrom, hhmm, nextOpenDays, type LocalDate, type Minutes, type WallTime } from "@/lib/reservas-model";
+import { oneFullStop } from "@/lib/biz-clock";
+import { earliestFrom, nextOpenDays, timeOf, timeStyle, type LocalDate, type Minutes, type WallTime } from "@/lib/reservas-model";
 import { haptics } from "@/motion/haptics";
 import { Button, IconButton } from "@/ui/button";
 import { Chip } from "@/ui/chip";
@@ -78,6 +79,8 @@ export function NewReservationForm({
   onDirty?: (dirty: boolean) => void;
   onClose?: () => void;
 }) {
+  // Spec 091 (R1.4): the business's format, the app's words.
+  const style = timeStyle(config, locale);
   const services = config.mode === "services" ? config.services : null;
   const cap = config.mode === "capacity" ? config.capacity : null;
   const firstService = services?.catalog.find((s) => s.id === initial?.serviceId)?.id ?? services?.catalog[0]?.id ?? "";
@@ -124,16 +127,16 @@ export function NewReservationForm({
   const pickedPro = picked?.pro?.name ?? team.find((p) => p.id === proId)?.name ?? "";
   const summary = picked
     ? services && service
-      ? t("reservas.new.summary.services", { day, time: hhmm(picked.time), service: service.name, pro: firstName(pickedPro) })
-      : t("reservas.new.summary.capacity", { day, time: hhmm(picked.time), party: party(size, cap?.unit ?? "", t) })
+      ? t("reservas.new.summary.services", { day, time: timeOf(picked.time, style), service: service.name, pro: firstName(pickedPro) })
+      : t("reservas.new.summary.capacity", { day, time: timeOf(picked.time, style), party: party(size, cap?.unit ?? "", t) })
     : t("reservas.new.pick");
   const notice = earliest && (config.agent?.minNoticeMin ?? 60) > 0 ? earliest : null;
   // The notice cuts into this day, or covers it whole (24 h reaches into tomorrow): said, never an unexplained «no slots».
   const noticeText = notice
     ? date === notice.date
-      ? t("reservas.form.notice", { time: hhmm(notice.minutes) })
+      ? t("reservas.form.notice", { time: timeOf(notice.minutes, style) })
       : date < notice.date
-        ? t("reservas.form.notice.day", { when: t("reservas.dayAt", { day: relativeDay(notice.date, today, locale, t).toLocaleLowerCase(locale), time: hhmm(notice.minutes) }) })
+        ? oneFullStop(t("reservas.form.notice.day", { when: t("reservas.dayAt", { day: relativeDay(notice.date, today, locale, t).toLocaleLowerCase(locale), time: timeOf(notice.minutes, style) }) }))
         : null
     : null;
 
@@ -239,11 +242,12 @@ export function NewReservationForm({
           onRetry={onRetrySlots}
           empty={services ? t("reservas.new.noSlots") : t("reservas.new.noSlots.capacity")}
           anyPro={services !== null && proId === null}
+          style={style}
           t={t}
         />
         {gone && time !== null ? (
           <Text variant="footnote" tone="warningText" accessibilityLiveRegion="polite">
-            {t("reservas.form.prefill.gone", { time: hhmm(time) })}
+            {t("reservas.form.prefill.gone", { time: timeOf(time, style) })}
           </Text>
         ) : tried && errors.time ? (
           <Text variant="footnote" tone="dangerText" accessibilityRole="alert">

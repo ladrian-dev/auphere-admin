@@ -58,6 +58,7 @@ from nexus_api.db.models import (
 )
 from nexus_api.services import inbox_view, push_texts
 from nexus_api.services.business import hours as business_hours
+from nexus_api.services.business.clock import load_clock
 from nexus_api.services.business_hours import load_business_hours
 from nexus_api.services.push_payloads import (
     Notice,
@@ -402,6 +403,10 @@ async def _reservas_notice(
         if event.kind == "reservas.agent_change"
         else False,
         locale=locale,
+        # Spec 091: la hora en el formato del negocio. El repartidor compone
+        # dentro de la sesión del cliente (``tenant_scoped_session``), así que el
+        # negocio es el del contexto, nunca uno que llegue de fuera.
+        clock=(await load_clock(session)).clock,
     )
     return Notice(
         kind=event.kind,

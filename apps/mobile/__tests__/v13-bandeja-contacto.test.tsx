@@ -10,6 +10,8 @@ jest.mock("@/api/endpoints", () => ({ endpoints: { setTags: jest.fn(), setNote: 
 jest.mock("@/api/hooks", () => ({
   useConversation: () => mockDetail.current,
   useSuggestedTags: () => ({ data: { tags: [] } }),
+  // Spec 091: the sheet reads the business's zone from `/me`; without it, the phone's.
+  useMe: () => ({ data: undefined }),
 }));
 jest.mock("@/ui/online", () => ({ useOnline: () => true }));
 const mockBack = jest.fn();

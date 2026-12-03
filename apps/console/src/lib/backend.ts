@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { ClockFormat } from "@nexus/ui/lib/clock";
+
 import { clientIpHeader } from "./client-ip";
 import { env } from "./env";
 import { mintPrincipalToken, mintServiceToken } from "./jwt";
@@ -302,6 +304,8 @@ export type ClientSummary = {
   name: string;
   status: "provisioning" | "active" | "paused" | "archived";
   timezone: string;
+  /** Spec 091 (contracts/api-fields.md): the business's effective format — the one chosen in its ficha, else its country's. Only the API decides it. */
+  clock?: ClockFormat;
   created_at: string;
   updated_at: string;
   /** Spec 016 (R2.1): the channel gate is closed for this client — same

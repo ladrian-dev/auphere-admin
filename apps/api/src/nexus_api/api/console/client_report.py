@@ -23,6 +23,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from nexus_api.services import client_report as svc
+from nexus_api.services.business.clock import load_clock
+from nexus_api.services.business.profile import ClockFormat
 
 from .deps import ClientScope, client_scope
 
@@ -179,6 +181,8 @@ class ClientReportOut(_Out):
     day_from: date = Field(serialization_alias="from")
     day_to: date = Field(serialization_alias="to")
     timezone: str
+    #: Spec 091 (1.4, D7): el formato de hora efectivo del negocio.
+    clock: ClockFormat
     since: datetime
     until: datetime
     generated_at: datetime
@@ -218,7 +222,16 @@ async def get_client_report(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail={"code": exc.code}
         ) from None
-    return ClientReportOut.model_validate(report)
+    # ``clock`` no viene del informe (que es de los datos) sino de la ficha: el
+    # resto se valida campo a campo, como antes.
+    fields = {
+        name: getattr(report, name)
+        for name in ClientReportOut.model_fields
+        if name != "clock" and hasattr(report, name)
+    }
+    return ClientReportOut.model_validate(
+        {**fields, "clock": (await load_clock(scope.session)).clock}
+    )
 
 
 __all__ = ["router"]

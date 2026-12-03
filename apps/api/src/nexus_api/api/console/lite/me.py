@@ -17,6 +17,8 @@ from pydantic import BaseModel
 from nexus_api.config import get_settings
 from nexus_api.db.models import Channel, ChannelStatus, ClientPhone, ReservationSettings
 from nexus_api.services import inbox_view
+from nexus_api.services.business.clock import load_clock
+from nexus_api.services.business.profile import ClockFormat
 from nexus_api.services.business_hours import (
     load_business_hours,
     week_canonical,
@@ -58,6 +60,10 @@ class LiteBusinessOut(BaseModel):
     lee para «silenciar fuera de horario»; se edita en la web (Reservas)."""
 
     timezone: str
+    #: Spec 091 (1.4, D7): el formato de hora efectivo del negocio (el elegido en
+    #: la ficha o el de su país), también sin el módulo Reservas. ``timezone`` no
+    #: cambia: la app 1.3.1 ya publicada la lee.
+    clock: ClockFormat
     hours: dict[str, list[dict[str, str]]] | None
     hours_label: str | None
 
@@ -99,10 +105,12 @@ async def business_of(scope: LiteScope, request: Request) -> LiteBusinessOut:
     """El horario de la ficha (spec 047): uno solo para el agente, Reservas y la app."""
     tenant = scope.tenant
     hours = await load_business_hours(scope.session, tenant.id)
+    clock = await load_clock(scope.session)
     return LiteBusinessOut(
         timezone=hours.timezone or tenant.timezone or "UTC",
+        clock=clock.clock,
         hours=week_canonical(hours.week),
-        hours_label=week_label(hours.week, await _locale(scope, request)),
+        hours_label=week_label(hours.week, await _locale(scope, request), clock=clock),
     )
 
 

@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View, type AccessibilityActionEvent, type Access
 
 import type { Conversation } from "@/api/endpoints";
 import type { Locale, T } from "@/i18n/t";
+import type { BizClock } from "@/lib/biz-clock";
 import { useTheme } from "@/theme/theme";
 import type { Palette } from "@/theme/tokens.gen";
 import { Avatar } from "@/ui/bits";
@@ -30,6 +31,7 @@ const PRESS_DELAY_MS = 90;
 export const ConversationRow = memo(function ConversationRow({
   c,
   now,
+  biz,
   t,
   locale,
   agentName,
@@ -41,6 +43,8 @@ export const ConversationRow = memo(function ConversationRow({
 }: {
   c: Conversation;
   now: Date;
+  /** Spec 091 (R6.2): the business's zone and format, for the row's day and time. */
+  biz: Pick<BizClock, "timeZone" | "clock">;
   t: T;
   locale: Locale;
   /** The agent's name, only when the client has more than one; `handled_by_agent` (spec 047) says it when the API has it. */
@@ -56,7 +60,7 @@ export const ConversationRow = memo(function ConversationRow({
 }) {
   const { colors } = useTheme();
   const from = useRef<{ x: number; y: number } | null>(null);
-  const time = c.last_message ? rowTime(c.last_message.at, now, locale, t) : "";
+  const time = c.last_message ? rowTime(c.last_message.at, now, biz, locale, t) : "";
   // Spec 056 (7.1): the agent's reason in words — a code never reaches the screen.
   const preview = pinned && c.waiting?.reason ? reasonText(c.waiting.reason, t) : previewOf(c, t);
   const waiting = isWaitingRow(c);

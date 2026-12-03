@@ -4,7 +4,8 @@ import Animated from "react-native-reanimated";
 
 import type { Reservation, ResConfig } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
-import { earliestFrom, freeBands, isClosed, openSpans, sideBySide, type LocalDate, type Minutes, type WallTime } from "@/lib/reservas-model";
+import { oneFullStop } from "@/lib/biz-clock";
+import { earliestFrom, freeBands, hhmm, isClosed, openSpans, sideBySide, timeOf, timeStyle, type LocalDate, type Minutes, type TimeStyle, type WallTime } from "@/lib/reservas-model";
 import { haptics } from "@/motion/haptics";
 import { useArrival } from "@/motion/micro";
 import { RADII, slopFor, useTheme } from "@/theme/theme";
@@ -15,7 +16,7 @@ import { EmptyState } from "@/ui/states";
 import { Text } from "@/ui/text";
 
 import { TeamChips } from "./day-services";
-import { firstName, hhmm, nameOf, spoken } from "./format";
+import { firstName, nameOf, spoken } from "./format";
 
 /** Past this text size the grid says the list reads better (research D8). */
 const LARGE = 1.5;
@@ -51,6 +52,7 @@ export function DayGrid({
   onFree,
   arrivedId = null,
   t,
+  locale,
 }: {
   config: ResConfig;
   items: Reservation[];
@@ -65,11 +67,14 @@ export function DayGrid({
   onFree?: (date: LocalDate, time: Minutes, proId: string | null) => void;
   arrivedId?: string | null;
   t: T;
-  /** Kept for the callers of spec 044. */
-  locale?: Locale;
+  /** The app's language: the words of a 12 h time (spec 091). */
+  locale: Locale;
 }) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
+  // Spec 091 (R1.4): the business's format; the gutter keeps its width — in 12 h the hour sits over its «a. m.».
+  const style = timeStyle(config, locale);
+  const twoLines = style.clock === "12h";
   const team = config.services?.team ?? [];
   const spans = openSpans(config, date);
   const chips = team.length > 1 ? <TeamChips team={team} pro={pro} onPro={onPro ?? (() => undefined)} t={t} /> : null;
@@ -115,7 +120,7 @@ export function DayGrid({
               <View style={[styles.break, { backgroundColor: colors.muted }]} accessibilityRole="text">
                 <Icon name={icons.clock} size={15} tone="mutedForeground" />
                 <Text variant="footnote" tone="mutedForeground" style={styles.flex}>
-                  {t("reservas.grid.break", { from: hhmm(prev.close), to: hhmm(span.open) })}
+                  {t("reservas.grid.break", { from: timeOf(prev.close, style), to: timeOf(span.open, style) })}
                 </Text>
               </View>
             ) : null}
@@ -130,8 +135,9 @@ export function DayGrid({
                     maxFontSizeMultiplier={1.4}
                     importantForAccessibility="no"
                     accessibilityElementsHidden
+                    numberOfLines={twoLines ? 2 : 1}
                   >
-                    {hhmm(m)}
+                    {twoLines ? timeOf(m, style).replace(" ", "\n") : timeOf(m, style)}
                   </Text>
                 </Fragment>
               ))}
@@ -141,7 +147,7 @@ export function DayGrid({
               {bands
                 .filter((b) => b.from >= open && b.to <= span.close)
                 .map((b) => (
-                  <FreeBand key={b.from} from={b.from} to={b.to} top={y(b.from) + 2} height={Math.max(32, y(b.to) - y(b.from) - 4)} onPress={() => onFree?.(date, b.from, pro)} t={t} />
+                  <FreeBand key={b.from} from={b.from} to={b.to} top={y(b.from) + 2} height={Math.max(32, y(b.to) - y(b.from) - 4)} onPress={() => onFree?.(date, b.from, pro)} style={style} t={t} />
                 ))}
               {sideBySide(inside).map(({ r, column, columns }) => (
                 <Block
@@ -152,6 +158,7 @@ export function DayGrid({
                   column={column}
                   columns={columns}
                   arrives={r.id === arrivedId}
+                  style={style}
                   t={t}
                   onOpen={onOpen}
                 />
@@ -160,7 +167,7 @@ export function DayGrid({
                 <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden style={[styles.now, { top: y(now.minutes) - 1 }]}>
                   <View style={[styles.nowPill, { backgroundColor: colors.highlight }]}>
                     <Text variant="caption" tone="onHighlight" style={styles.num} maxFontSizeMultiplier={1.2}>
-                      {hhmm(now.minutes)}
+                      {timeOf(now.minutes, style)}
                     </Text>
                   </View>
                   <View style={[styles.nowRule, { backgroundColor: colors.highlight }]} />
@@ -174,12 +181,12 @@ export function DayGrid({
   );
 }
 
-function FreeBand({ from, to, top, height, onPress, t }: { from: Minutes; to: Minutes; top: number; height: number; onPress: () => void; t: T }) {
+function FreeBand({ from, to, top, height, onPress, style, t }: { from: Minutes; to: Minutes; top: number; height: number; onPress: () => void; style: TimeStyle; t: T }) {
   const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("reservas.grid.free.a11y", { from: hhmm(from), to: hhmm(to) })}
+      accessibilityLabel={oneFullStop(t("reservas.grid.free.a11y", { from: timeOf(from, style), to: timeOf(to, style) }))}
       onPress={() => {
         haptics.light();
         onPress();
@@ -191,7 +198,7 @@ function FreeBand({ from, to, top, height, onPress, t }: { from: Minutes; to: Mi
     >
       <Icon name={icons.plus} size={16} tone="highlightInk" />
       <Text variant="footnote" tone="primaryText" style={[styles.num, styles.flex]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-        {t("reservas.grid.free", { from: hhmm(from), to: hhmm(to) })}
+        {t("reservas.grid.free", { from: timeOf(from, style), to: timeOf(to, style) })}
       </Text>
     </Pressable>
   );
@@ -204,6 +211,7 @@ function Block({
   column,
   columns,
   arrives,
+  style,
   t,
   onOpen,
 }: {
@@ -213,6 +221,7 @@ function Block({
   column: number;
   columns: number;
   arrives: boolean;
+  style: TimeStyle;
   t: T;
   onOpen: (r: Reservation) => void;
 }) {
@@ -232,7 +241,7 @@ function Block({
     <Animated.View entering={arrives ? arrival.entering : undefined} style={[styles.blockSlot, { top, height, left, width }]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={spoken(r, look.label, t, "")}
+        accessibilityLabel={spoken(r, look.label, t, "", style)}
         onPress={() => onOpen(r)}
         hitSlop={slopFor(height)}
         testID={`block-${r.id}`}
@@ -252,7 +261,7 @@ function Block({
           <View style={styles.line}>
             {pending ? <Icon name={icons.clock} size={12} tone="warningText" /> : null}
             <Text variant="caption" tone={time} numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.flex}>
-              {`${hhmm(r.start)} · ${firstName(nameOf(r, t))}`}
+              {`${timeOf(r.start, style)} · ${firstName(nameOf(r, t))}`}
             </Text>
           </View>
         ) : (
@@ -260,7 +269,7 @@ function Block({
             <View style={styles.line}>
               {pending ? <Icon name={icons.clock} size={12} tone="warningText" /> : null}
               <Text variant="caption" tone={time} style={styles.num} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                {`${hhmm(r.start)}–${hhmm(r.end)}`}
+                {`${timeOf(r.start, style)}–${timeOf(r.end, style)}`}
               </Text>
             </View>
             <Text variant="footnote" tone={muted ? "mutedForeground" : "foreground"} numberOfLines={1} maxFontSizeMultiplier={1.3} style={styles.name}>

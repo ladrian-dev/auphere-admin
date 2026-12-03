@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, Eyebrow, StatusDot } from "@nexus/ui";
 import { MessageBubble } from "@/components/conversation/message-bubble";
 import { backend } from "@/lib/backend";
-import { relativeTime, statusLabel } from "@/lib/format";
+import { relativeTime, statusLabel, tenantZone } from "@/lib/format";
 
 import { TakeoverPanel } from "./takeover-panel";
 import { requirePageOperator } from "@/lib/session";
@@ -39,6 +39,8 @@ export default async function ConversationDetailPage({
     backend.listConversationMessages(id, conv_id),
   ]);
   if (!tenant || !conversation) notFound();
+  // Spec 091 (6.2): each message at the business's hour, in its format.
+  const zone = tenantZone(tenant);
 
   return (
     <div className="grid gap-6">
@@ -97,7 +99,7 @@ export default async function ConversationDetailPage({
               Sin mensajes todavía.
             </p>
           ) : (
-            messages.map((m) => <MessageBubble key={m.id} message={m} />)
+            messages.map((m) => <MessageBubble key={m.id} message={m} zone={zone} />)
           )}
         </CardContent>
       </Card>

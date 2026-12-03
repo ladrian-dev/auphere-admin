@@ -75,6 +75,7 @@ function DayHeading({ date }: { date: string }) {
 /** The bars of the day's hours: how full each one is, «ahora» on the current one, a click narrows the list. */
 function Strip({ date, only, onOnly }: { date: string; only: string | null; onOnly: (time: string | null) => void }) {
   const { t, data, today, nowMinutes, settings } = useReservas();
+  const words = useWords();
   const day = data.occupancy?.days.find((d) => d.date === date);
   if (!day || day.closed || day.slots.length === 0) return null;
   const seats = data.occupancy?.seats ?? 1;
@@ -86,7 +87,7 @@ function Strip({ date, only, onOnly }: { date: string; only: string | null; onOn
         <h3 className="text-sm font-medium">{t("reservas.alist.strip")}</h3>
         {only ? (
           <span className="inline-flex items-center gap-2 text-sm">
-            <span className="rounded-full bg-accent px-2 text-accent-foreground">{t("reservas.alist.only", { time: only })}</span>
+            <span className="rounded-full bg-accent px-2 text-accent-foreground">{t("reservas.alist.only", { theTime: words.theTime(only) })}</span>
             <Button variant="link" size="sm" className="px-0" onClick={() => onOnly(null)}>
               {t("reservas.alist.all")}
             </Button>
@@ -102,10 +103,11 @@ function Strip({ date, only, onOnly }: { date: string; only: string | null; onOn
                 key={s.time}
                 type="button"
                 aria-pressed={only === s.time}
-                aria-label={t("reservas.alist.strip.aria", { time: s.time, present: s.present, seats })}
+                aria-label={t("reservas.alist.strip.aria", { time: words.time(s.time), present: s.present, seats })}
                 onClick={() => onOnly(only === s.time ? null : s.time)}
                 className={cn(
-                  "flex w-12 flex-col items-center gap-1 rounded-sm p-1 text-xs tabular-nums",
+                  // `min-w-12`, not `w-12`: «12:30 p. m.» (spec 091) is wider than «12:30».
+                  "flex min-w-12 flex-col items-center gap-1 rounded-sm p-1 text-xs whitespace-nowrap tabular-nums",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring hover:bg-muted",
                   only === s.time && "bg-accent text-accent-foreground",
                   s.past && "opacity-60",
@@ -114,7 +116,7 @@ function Strip({ date, only, onOnly }: { date: string; only: string | null; onOn
                 <span aria-hidden="true" className="flex h-12 w-4 items-end overflow-hidden rounded-sm bg-muted">
                   <span className={cn("block w-full rounded-sm", s.blocked ? "bg-muted-foreground/40" : pct >= 85 ? "bg-primary-deep" : "bg-primary")} style={{ height: `${pct}%` }} />
                 </span>
-                <span>{s.time}</span>
+                <span>{words.time(s.time)}</span>
                 {now === s.time ? <span className="font-medium text-primary-text">{t("reservas.alist.now")}</span> : null}
               </button>
             );
@@ -143,9 +145,9 @@ function DayGroups({ date, only, closed }: { date: string; only: string | null; 
         const slot = slotAt(day, g.time);
         const pct = slot && seats ? Math.min(100, Math.round((slot.present / seats) * 100)) : 0;
         return (
-          <section key={g.time} aria-label={g.time} className="flex min-w-0 flex-col gap-2">
+          <section key={g.time} aria-label={words.time(g.time)} className="flex min-w-0 flex-col gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-base font-semibold tabular-nums">{g.time}</span>
+              <span className="text-base font-semibold whitespace-nowrap tabular-nums">{words.time(g.time)}</span>
               {now === g.time ? <span className="rounded-full bg-primary px-2 text-xs font-medium text-primary-foreground">{t("reservas.alist.now")}</span> : null}
               <span className="min-w-0 text-sm text-muted-foreground">
                 {t("reservas.alist.group", { bookings: words.bookings(g.bookings.length), people: words.people(g.people) })}
@@ -175,11 +177,12 @@ function DayGroups({ date, only, closed }: { date: string; only: string | null; 
 /** One booking of an hour: people, name, channel and note (or when they arrived), status, inline actions. */
 export function ArrivalRow({ booking: b, compact = false }: { booking: Booking; compact?: boolean }) {
   const { t, mode, settings, open } = useReservas();
+  const words = useWords();
   const transition = useTransitionAction();
   const name = b.contact.name ?? t("reservas.detail.walkinName");
   const arrived = b.arrived_at ? instantLocal(b.arrived_at, settings.timezone).time : null;
   const meta = arrived
-    ? `${t("reservas.alist.arrivedAt", { time: arrived })} · ${t(channelKey(b.channel))}`
+    ? `${t("reservas.alist.arrivedAt", { theTime: words.theTime(arrived) })} · ${t(channelKey(b.channel))}`
     : [t(channelKey(b.channel)), b.note].filter(Boolean).join(" · ");
   const inline = compact ? [] : actionButtons(b.allowed, mode, INLINE);
   return (
@@ -237,7 +240,8 @@ function PeriodWaitlist({ from, to }: { from: string; to: string }) {
               <span className="flex min-w-0 items-center justify-between gap-2">
                 <span className="truncate font-medium">{w.contact.name}</span>
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {words.dayTitle(w.desired.date!)} · {w.desired.time}
+                  {words.dayTitle(w.desired.date!)}
+                  {w.desired.time ? ` · ${words.time(w.desired.time)}` : ""}
                 </span>
               </span>
               <span className="flex min-w-0 flex-wrap items-center gap-2">
@@ -272,7 +276,7 @@ function DayBlocks() {
               <span className="min-w-0 flex-1">
                 <span className="block truncate" title={b.label}>
                   {url.period === "day" ? "" : `${words.dayTitle(b.date)} · `}
-                  {t("reservas.blocks.item", { from: b.from, until: b.until, label: b.label })}
+                  {t("reservas.blocks.item", { from: words.time(b.from), until: words.time(b.until), label: b.label })}
                 </span>
               </span>
               <Button

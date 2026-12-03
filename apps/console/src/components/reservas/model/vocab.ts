@@ -109,8 +109,15 @@ export const SESSION_EXPIRED = "session_expired";
  * What to tell the person when a Reservas write is refused. Never the API's raw
  * text. `signIn`: the session expired (spec 086, UI-3) — by its code, not the
  * status alone —, and where the refusal is told there is a link to sign in again.
+ *
+ * `say` reads an hour of the business with its article («las 4:30 p. m.»,
+ * `words.theTime`, spec 091): without it, a `slot_taken` does not name the
+ * first hour that fits rather than say it in 24 h.
  */
-export function failureMessage(res: Failure): { key: MessageKey; vars?: Record<string, string | number>; signIn?: true } {
+export function failureMessage(
+  res: Failure,
+  say?: { theTime: (hhmm: string) => string },
+): { key: MessageKey; vars?: Record<string, string | number>; signIn?: true } {
   if (res.code === SESSION_EXPIRED) return { key: "reservas.error.sessionExpired", signIn: true };
   if (res.status === 401 || res.status === 403) return { key: "common.forbidden" };
   if (res.status === 412) return { key: "reservas.error.stale" };
@@ -119,7 +126,7 @@ export function failureMessage(res: Failure): { key: MessageKey; vars?: Record<s
       case "slot_taken": {
         const fit = res.info?.first_fit as { time?: string } | string | null | undefined;
         const time = typeof fit === "string" ? fit : fit?.time;
-        return time ? { key: "reservas.error.slotTaken.fit", vars: { time } } : { key: "reservas.error.slotTaken" };
+        return time && say ? { key: "reservas.error.slotTaken.fit", vars: { theTime: say.theTime(time) } } : { key: "reservas.error.slotTaken" };
       }
       case "invalid_transition":
         return { key: "reservas.error.invalidTransition" };

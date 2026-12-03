@@ -11,6 +11,7 @@ import { CommentPost, type LoadCommentPost } from "./comment-post";
 import { ContactAvatar } from "./contact-avatar";
 
 import { clock } from "./inbox-model";
+import { useInboxZone } from "./inbox-zone";
 
 /**
  * One message of the thread (spec 030, R8). The contact on the left; the
@@ -35,7 +36,7 @@ export function MessageBubble({
 }) {
   const t = useT();
   const locale = useLocale();
-  const time = clock(item.at, locale);
+  const time = clock(item.at, locale, useInboxZone());
   const inbound = item.direction === "inbound";
   const author = item.author;
 

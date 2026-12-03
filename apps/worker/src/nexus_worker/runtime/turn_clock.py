@@ -16,6 +16,12 @@ recordatorio permanentemente en el pasado.
 **La zona importa y no es UTC.** Es la única forma de que «hoy», «mañana» o «el
 viernes» signifiquen lo que quiso decir quien los escribió. Para un negocio en
 ``America/Caracas``, la fecha UTC ya es mañana a partir de las 20:00 locales.
+
+**El formato de la hora es el del negocio** (spec 091, research D4). En 12 h la
+hora se dice «3:00 p. m.» y la nota lleva la frase de formato **dentro de sí
+misma**: se escribe en cada turno, así que llega a todos los agentes a la vez,
+también a los de modo «instrucciones», sin recompilar nada. En 24 h la nota es
+byte a byte la de antes (``tests/fixtures/091_now_note_24h.json``).
 """
 
 from __future__ import annotations
@@ -27,6 +33,8 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
+from nexus_api.services.business.clock import time_said
+from nexus_api.services.business.profile import ClockFormat
 
 log = structlog.get_logger(__name__)
 
@@ -71,17 +79,33 @@ def simulated_clock(at: datetime) -> Iterator[None]:
 OWNER_PERSON = "de la persona con la que hablas"
 
 
+#: Spec 091 (research D4): cómo pedirle al modelo que diga las horas en 12 h, y
+#: cómo leer las que le escriban. Va dentro de la nota de la hora, no en el prompt
+#: compilado. «{example}» es «3:00 p. m.», dicho con el mismo formateador.
+_FORMAT_12H = (
+    "Di las horas en formato de 12 horas, como «{example}». Entiende cualquier forma "
+    "(«3pm», «3 de la tarde», «15:00»); si no dice mañana o tarde, quédate con la que cae "
+    "en el horario, y si caben las dos, pregunta."
+)
+
+
 def now_note(
     timezone_name: str,
     *,
+    clock: ClockFormat = "24h",
     now: datetime | None = None,
     owner: str = OWNER_BUSINESS,
 ) -> str:
     """Una instrucción de sistema que dice qué día y qué hora es.
 
-    Pura: misma zona y mismo ``now`` producen siempre el mismo texto. Eso
-    importa más de lo que parece — dos representaciones distintas del mismo
-    instante serían dos entradas de caché distintas para nada.
+    Pura: misma zona, mismo formato y mismo ``now`` producen siempre el mismo
+    texto. Eso importa más de lo que parece — dos representaciones distintas del
+    mismo instante serían dos entradas de caché distintas para nada.
+
+    ``clock`` es el formato **efectivo** del negocio (``AgentBundle.clock``). En
+    «24h», la nota de siempre, byte a byte. En «12h», la hora dicha en 12 h y la
+    frase de formato al final de la misma nota. La nota está en español para
+    todos los negocios, así que las marcas son las españolas («p. m.»).
     """
     # Una cadena vacía **no lanza**: `ZoneInfo("" or "UTC")` resuelve a UTC sin
     # error, y el nombre se quedaba vacío — la nota decía «en la zona horaria
@@ -98,15 +122,23 @@ def now_note(
         timezone_name = "UTC"
     local = (now or current_now()).astimezone(tz)
     weekday = _WEEKDAYS_ES[local.weekday()]
+    if clock == "12h":
+        # «3:00 p. m.» ya acaba en punto: sin otro detrás.
+        hour = time_said(local.hour, local.minute, clock="12h", language="es")
+        format_rule = "\n" + _FORMAT_12H.format(
+            example=time_said(15, 0, clock="12h", language="es")
+        )
+    else:
+        hour, format_rule = f"{local.strftime('%H:%M')}.", ""
     return (
         "Fecha y hora actuales en la zona horaria "
         f"{owner} ({timezone_name}): {weekday} {local.strftime('%d/%m/%Y')}, "
-        f"{local.strftime('%H:%M')}. En formato ISO, hoy es "
+        f"{hour} En formato ISO, hoy es "
         f"{local.date().isoformat()}.\n"
         "Usa SIEMPRE esta fecha para resolver referencias relativas ('hoy', "
         "'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si "
         "algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio "
-        "conocimiento: la de arriba es la única correcta."
+        "conocimiento: la de arriba es la única correcta." + format_rule
     )
 
 

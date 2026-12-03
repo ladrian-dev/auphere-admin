@@ -37,6 +37,8 @@ from redis.asyncio import Redis
 
 from nexus_api.api.deps import get_redis
 from nexus_api.db.models import AgentConfig, AgentConfigStatus, ModelProfile
+from nexus_api.services.business.clock import load_clock
+from nexus_api.services.business.profile import ClockFormat
 
 from .agent_draft_routes import agent_in_path
 from .deps import ClientScope, require_build_room
@@ -103,6 +105,9 @@ class SessionOut(BaseModel):
     version_number: int
     is_draft: bool
     timezone: str
+    #: Spec 091 (1.4, D7): el formato de hora efectivo del negocio. Se lee en cada
+    #: petición, no se guarda con la sesión: si cambia en la ficha, se ve ya.
+    clock: ClockFormat
     now: datetime
     agenda: list[dict[str, Any]]
     services: list[dict[str, Any]]
@@ -145,7 +150,9 @@ def _allowed(scope: ClientScope) -> list[Literal["send", "set_time", "close"]]:
     return []
 
 
-def _out(scope: ClientScope, sid: uuid.UUID, data: dict[str, Any]) -> SessionOut:
+def _out(
+    scope: ClientScope, sid: uuid.UUID, data: dict[str, Any], *, clock: ClockFormat
+) -> SessionOut:
     from nexus_worker.simulation.world import World
 
     world = World.from_dict(data["world"])
@@ -154,6 +161,7 @@ def _out(scope: ClientScope, sid: uuid.UUID, data: dict[str, Any]) -> SessionOut
         version_number=int(data["version_number"]),
         is_draft=bool(data["is_draft"]),
         timezone=world.timezone,
+        clock=clock,
         now=world.local_now(),
         agenda=world.agenda(),
         services=[
@@ -220,7 +228,7 @@ async def open_session(
         "created_at": datetime.now(UTC).isoformat(),
     }
     await _save(redis, scope, sid, data)
-    return _out(scope, sid, data)
+    return _out(scope, sid, data, clock=(await load_clock(scope.session)).clock)
 
 
 @router.get("/sessions", response_model=list[SessionOut])
@@ -229,13 +237,14 @@ async def list_sessions(
     redis: Redis = Depends(get_redis),
 ) -> list[SessionOut]:
     assert scope.agent_id is not None
+    clock = (await load_clock(scope.session)).clock
     out: list[SessionOut] = []
     async for key in redis.scan_iter(match=_key(scope.tenant.id, scope.agent_id, "*")):
         raw = await redis.get(key)
         if raw is None:
             continue
         sid = uuid.UUID(str(key).rsplit(":", 1)[1])
-        out.append(_out(scope, sid, json.loads(raw)))
+        out.append(_out(scope, sid, json.loads(raw), clock=clock))
     return sorted(out, key=lambda s: s.now, reverse=True)
 
 
@@ -245,7 +254,8 @@ async def get_session(
     scope: ClientScope = Depends(agent_in_path("agents:read")),
     redis: Redis = Depends(get_redis),
 ) -> SessionOut:
-    return _out(scope, session_id, await _load(redis, scope, session_id))
+    data = await _load(redis, scope, session_id)
+    return _out(scope, session_id, data, clock=(await load_clock(scope.session)).clock)
 
 
 @router.patch("/sessions/{session_id}", response_model=SessionOut)
@@ -262,7 +272,7 @@ async def set_time(
     world.set_now(body.now)
     data["world"] = world.to_dict()
     await _save(redis, scope, session_id, data)
-    return _out(scope, session_id, data)
+    return _out(scope, session_id, data, clock=(await load_clock(scope.session)).clock)
 
 
 @router.post("/sessions/{session_id}/messages", response_model=MessageOut)

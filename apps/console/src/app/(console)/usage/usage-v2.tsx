@@ -13,7 +13,7 @@ import { UsageClientsTable } from "@/components/money/usage-clients-table";
 import { UsageDetailPanel } from "@/components/money/usage-detail";
 import { UsageFigure } from "@/components/money/usage-figure";
 import { SeedRequested } from "@/components/money/request-balance";
-import { periodLabel } from "@/components/clients/v2/client-v2-model";
+import { partnerMonthLabel } from "@/components/clients/v2/client-v2-model";
 import { ConversationsChooseClient, ConversationsSection } from "@/components/metrics/conversations-section";
 import { conversationsAccess, metricsPeriods, todayIn } from "@/components/metrics/metrics-model";
 import { getT } from "@/i18n/server";
@@ -93,13 +93,8 @@ export async function PartnerUsageV2({ principal, searchParams }: { principal: P
   const meta = summary?.lines.find((l) => l.line === "meta") ?? null;
   const companion = summary?.lines.find((l) => l.line === "companion") ?? null;
   const withBag = clients.filter((c) => c.bag).length;
-  const now = new Date();
-  const month = periodLabel(
-    `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`,
-    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10),
-    now,
-    principal.locale,
-  );
+  // Spec 091 (6.1): the partner's month is the API's, in UTC — said so.
+  const month = partnerMonthLabel(new Date(), principal.locale);
 
   return (
     <>

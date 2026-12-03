@@ -21,7 +21,7 @@ import { CapacityBookingDialog } from "./capacity/capacity-booking-dialog";
 import { HourPanel } from "./capacity/hour-panel";
 import { WalkinDialog } from "./capacity/walkin";
 import { ReservasProvider, useReservas, useWords, type NewPrefill, type Overlay, type ReservasCtx, type ReservasData } from "./context";
-import { formatMinutes, localClock } from "./model/dates";
+import { formatMinutes, localClock, onePeriod } from "./model/dates";
 import { reservasHref, type NewArrival, type ReservasUrl } from "./model/url-state";
 import { SESSION_EXPIRED, kindOf, stayKey } from "./model/vocab";
 import { isListed } from "./model/waitlist";
@@ -259,7 +259,9 @@ function Loaded({
   /** When the last re-read was refused because the session expired (`null`: it was not). */
   expired: number | null;
 }) {
-  const t = useT();
+  const raw = useT();
+  // Spec 091: «… a la 1:30 p. m.» ends the sentence with the hour's own period.
+  const t = React.useCallback<typeof raw>((key, vars) => onePeriod(raw(key, vars)), [raw]);
   const locale = useLocale();
   const router = useRouter();
   const qc = useQueryClient();

@@ -171,7 +171,7 @@ async def home(
         # Spec 026: every client, not only the active ones — the portfolio
         # and «alta sin terminar» need them; the month figures below still
         # count active clients only.
-        snap = await tenant_snapshots(tenant_ids, month_start=since, now=now)
+        snap = await tenant_snapshots(tenant_ids, month_start=None, now=now)
         if snap.failed:
             errors.append("agents_with_incidents")
         conversations = HomeConversationsOut(

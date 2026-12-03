@@ -168,8 +168,9 @@ async def test_client_get_history_returns_appointments_in_recent_first_order(
         )
     rows = env["result"]["appointments"]
     assert len(rows) == 3
-    # Sorted descending by starts_at
-    starts = [r["starts_at"] for r in rows]
+    # Sorted descending by the start. Spec 091: the tool no longer returns the UTC
+    # instant, only the business's local date and hour (this tenant is in UTC).
+    starts = [(r["date"], r["start"]) for r in rows]
     assert starts == sorted(starts, reverse=True)
 
 

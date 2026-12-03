@@ -12,12 +12,13 @@ Se declaran en `SCHEDULER_TASK_NAMES` y en `scheduler_tasks()` de
 
 | Nombre | Tick | Qué hace |
 |---|---|---|
-| `reservations-cron` | 60 s | (1) encola confirmación/recordatorio a su hora; (2) Aforo: libera las no confirmadas 1 h antes; (3) pasa a `done` lo terminado; (4) caduca entradas de la lista; (5) abre ofertas de Aforo cuando hay sitio y gente que cabe |
-| `reservation-outbox-cron` | 10 s | Envía `reservation_outbox`: texto dentro de la ventana de 24 h, plantilla aprobada fuera; sin plantilla o sin teléfono, `skipped` y evento `notify_failed` |
+| `reservations-cron` | 60 s | (1) encola confirmación/recordatorio a su hora (spec 091: dos avisos en Servicios, con franja sin avisos; ver más abajo); (2) Aforo: libera las no confirmadas 1 h antes; (3) pasa a `done` lo terminado; (4) caduca entradas de la lista; (5) abre ofertas de Aforo cuando hay sitio y gente que cabe |
+| `reservation-outbox-cron` | 10 s | Envía `reservation_outbox`: texto dentro de la ventana de 24 h, plantilla aprobada fuera; sin plantilla o sin teléfono, `skipped` y evento `notify_failed`; un aviso automático fuera de sus 15 minutos o de la franja, `skipped` / `late` y `notice_skipped` (spec 091) |
 | `reservation-offers-cron` | 15 s | Avanza candidatos al vencer su plazo; cierra ofertas vacías |
 | `reservation-calendar-cron` (P3) | 120 s | Hasta 300 s por cliente. Por cada profesional y con su conexión: termina la autorización, lee el ocupado, escribe los «Ocupado» y los corrige si alguien los tocó en Google, y termina de desconectar a quien lo pidió Lee también el Google del negocio para quien aún no sincroniza (R12.13). |
 
-Idempotencia: cada envío tiene `dedupe_key` único (`reminder:{reservation_id}`,
+Idempotencia: cada envío tiene `dedupe_key` único (`notice1:{id}:{epoch}` y `notice2:{id}:{epoch}`
+en Servicios, uno por aviso y por hora de la reserva, spec 091; `ask:{id}:auto` en Aforo;
 `ask:{reservation_id}:{n}`, `moved:{reservation_id}:{version}`…); cada
 transición automática comprueba el estado dentro del candado.
 
@@ -26,8 +27,8 @@ transición automática comprueba el estado dentro del candado.
 | `kind` | Cuándo | Plantilla fuera de 24 h |
 |---|---|---|
 | `confirmation` | El negocio crea una reserva con teléfono y «avisar» | `reserva_confirmada` |
-| `ask_confirmation` | Servicios: 24 h antes si `confirm_enabled` · Aforo: según `confirm_when`. También «Pedir confirmación» a mano | `reserva_pide_confirmacion` |
-| `reminder` | Servicios: 24 h antes si `reminder_enabled` y no se pidió confirmación (si se pidió, ese mensaje ya recuerda) | `reserva_recordatorio` |
+| `ask_confirmation` | Servicios: en el primer y el segundo aviso (spec 091) si `confirm_enabled` y está `pending` · Aforo: según `confirm_when`. También «Pedir confirmación» a mano | `reserva_pide_confirmacion` |
+| `reminder` | Servicios: en el primer y el segundo aviso (spec 091) si `reminder_enabled` y no se pidió confirmación (si se pidió, ese mensaje ya recuerda) | `reserva_recordatorio` |
 | `moved` | El negocio la mueve con «avisar» | `reserva_cambiada` |
 | `cancelled` | El negocio o el sistema la cancela con «avisar» (incluido el cambio de modo y «liberar») | `reserva_cancelada` |
 | `offer` | Oferta de la lista de espera | `reserva_hueco_libre` |
@@ -35,6 +36,17 @@ transición automática comprueba el estado dentro del candado.
 
 Lo que el agente reserva en la conversación lo confirma el propio agente en su
 respuesta: no se encola `confirmation`.
+
+> **Enmendado por la spec 091** (2026-12-03). Servicios: dos avisos (primero 12 a 72 h antes, 24 por
+> defecto; segundo 2 a 12 h antes, 6 por defecto) en horas reales, cada uno con su interruptor, y
+> una franja sin avisos por cliente (por defecto 21 a 8 h). Un aviso que cae en la franja sale a su
+> final si aún falta 1 h para la cita; si no, no sale. No sale si la reserva se hizo o se movió
+> después de su hora (`booked_after`), si el equipo pidió confirmación a mano desde 2 h antes de su
+> hora (`asked_by_hand`), si su hora ya pasó más de 15 minutos o es ya la franja (`late`), o si el
+> primero movido al final de la franja queda a menos de 2 h del segundo (`next_to_second`). Cada
+> uno queda como fila `skipped` con su `skip_reason`, evento `notice_skipped` y log
+> `reservas.notice.skipped`. Aforo: un aviso, `ask:{id}:auto`, sin franja y sin `booked_after`;
+> solo la petición a mano y `late` lo frenan. Detalle en [`docs/reservas.md`](../../../docs/reservas.md).
 
 ## Plantillas
 

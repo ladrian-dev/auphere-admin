@@ -4,6 +4,12 @@ Dentro de la ventana de 24 h sale texto; fuera, la plantilla aprobada del
 número; sin plantilla, sin teléfono, sin número o con la baja pedida, no sale
 nada y el historial lo dice (``notify_failed``). Los errores se reintentan con
 espera y, al tercero, la fila queda ``failed``: nunca se reintenta para siempre.
+
+Spec 091 (T037): el texto dice «hoy» o «mañana» desde el momento de enviar (4.2);
+un aviso de la hora vieja de una reserva movida sale ``stale`` (5.9); y antes de
+cada intento el remitente mira la hora del aviso: pasados 15 min o ya dentro de
+la franja sin avisos, ``late`` (5.6, 5.14). En Aforo, como antes salvo lo tarde
+(5.13): una petición por reserva y, si se movió, sale con la hora nueva.
 """
 
 from __future__ import annotations
@@ -11,6 +17,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 import sqlalchemy as sa
@@ -19,6 +26,7 @@ from nexus_worker.streams.reservation_outbox_cron import process_tenant as send_
 from nexus_worker.streams.reservations_cron import process_tenant as reservations_tick
 
 from nexus_api.db.models import (
+    BusinessProfile,
     Channel,
     ChannelStatus,
     ChannelType,
@@ -30,9 +38,11 @@ from nexus_api.db.models import (
     MessageStatus,
     Reservation,
     ReservationOutbox,
+    ReservationSettings,
+    Tenant,
     WhatsAppOptOut,
 )
-from nexus_api.services.reservations import core, waitlist
+from nexus_api.services.reservations import automation, core, waitlist
 from nexus_api.services.whatsapp_templates import TemplateOut
 from tests.conftest import future_day, make_reservas
 from tests.integration.reservas._worker import (
@@ -92,6 +102,16 @@ async def salon(db_session, console_world) -> dict[str, Any]:
     return out
 
 
+@pytest.fixture
+async def resto(db_session, console_world) -> dict[str, Any]:
+    w = console_world["a"]
+    out = await make_reservas(
+        db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"], mode="capacity"
+    )
+    out["channel_id"] = await add_line(db_session, w["tenant_id"])
+    return out
+
+
 async def _send(tenant_id, now) -> int:
     async with scoped(tenant_id) as s:
         return await send_outbox(s, tenant_id, now)
@@ -120,7 +140,8 @@ async def _row(tenant_id, dedupe_key: str) -> ReservationOutbox:
 
 
 async def _ask(salon, *, status: str = "pending", phone: str | None = PHONE):
-    """Una cita de Corte con Marcos y su petición de confirmación encolada."""
+    """Una cita de Corte con Marcos y su primer aviso encolado a su hora (24 h
+    antes): la petición de confirmación o, si ya confirmó, el recordatorio."""
     tid = salon["tenant_id"]
     day = future_day(3)
     rid = await book(
@@ -132,9 +153,16 @@ async def _ask(salon, *, status: str = "pending", phone: str | None = PHONE):
         staff=salon["marcos"],
         service=salon["corte"],
     )
-    now = local(day, "12:00") - timedelta(hours=23)
+    # En horas reales, como el código (con la zona de Santiago, restar sería de reloj
+    # de pared y el fin de semana del cambio de hora caería 1 h corrido).
+    now = local(day, "12:00").astimezone(UTC) - timedelta(hours=24)
     await _tick(tid, now)
     return rid, now, local(day, "12:00")
+
+
+def _first(rid, start) -> str:
+    """La clave del primer aviso de esa reserva a esa hora (spec 091, 5.3)."""
+    return automation.notice_key(1, rid, start)
 
 
 async def test_inside_the_window_it_goes_as_text(salon, templates) -> None:
@@ -155,15 +183,19 @@ async def test_inside_the_window_it_goes_as_text(salon, templates) -> None:
     assert msg.status == MessageStatus.PENDING
     assert msg.actor_kind == "system"
     assert msg.content == (
-        f"Hola, Ana. Te esperamos {when(start)} en {BUSINESS} (Corte con Marcos). "
+        f"Hola, Ana. Te esperamos {when(start, now=now)} en {BUSINESS} (Corte con Marcos). "
         "¿Nos confirmas que vienes? Responde SÍ o NO."
     )
-    row = await _row(tid, f"ask:{rid}:auto")
+    row = await _row(tid, _first(rid, start))
     assert row.status == "sent"
     assert row.message_id == msg.id
-    assert ("notified", "system", {"kind": "ask_confirmation", "via": "text"}) in await events(
-        tid, rid
-    )
+    history = await events(tid, rid)
+    assert ("confirmation_requested", "system", {"notice": 1}) in history
+    assert (
+        "notified",
+        "system",
+        {"kind": "ask_confirmation", "via": "text", "notice": 1},
+    ) in history
     assert templates["calls"] == 0  # dentro de la ventana no hace falta preguntar a Meta
 
 
@@ -182,16 +214,16 @@ async def test_outside_the_window_it_goes_as_the_approved_template(salon, templa
             "body": {
                 "nombre": "Ana",
                 "negocio": BUSINESS,
-                "cuando": when(start),
+                "cuando": when(start, now=now),
                 "detalle": "Corte con Marcos",
             }
         },
     }
     assert msg.content.startswith("[template:reserva_recordatorio] Hola, Ana.")
-    row = await _row(tid, f"reminder:{rid}")
+    row = await _row(tid, _first(rid, start))
     assert (row.status, row.message_id) == ("sent", msg.id)
     kinds = [(k, d) for k, _, d in await events(tid, rid)]
-    assert ("reminder_sent", {"kind": "reminder", "via": "template"}) in kinds
+    assert ("reminder_sent", {"kind": "reminder", "via": "template", "notice": 1}) in kinds
     assert not [k for k, _ in kinds if k == "notified"]
 
 
@@ -217,12 +249,12 @@ async def test_without_an_approved_template_nothing_goes_out_and_history_says_so
         TemplateOut(name="reserva_pide_confirmacion", language="es", status="PENDING"),
         *_approved("reserva_recordatorio"),
     ]
-    rid, now, _start = await _ask(salon)
+    rid, now, start = await _ask(salon)
 
     await _send(tid, now)
 
     assert await messages(tid) == []
-    row = await _row(tid, f"ask:{rid}:auto")
+    row = await _row(tid, _first(rid, start))
     assert (row.status, row.skip_reason) == ("skipped", "no_template")
     assert (
         "notify_failed",
@@ -258,7 +290,7 @@ async def test_a_customers_stop_does_not_stop_the_appointment_reminder(salon, te
     """Owner's decision (QA 2026-10-30, INC-18): the store decides who stops
     getting reminders, not the customer. A «BAJA» only stops marketing."""
     tid = salon["tenant_id"]
-    rid, now, _start = await _ask(salon)
+    rid, now, start = await _ask(salon)
     async with scoped(tid) as s:
         s.add(
             WhatsAppOptOut(
@@ -274,13 +306,13 @@ async def test_a_customers_stop_does_not_stop_the_appointment_reminder(salon, te
     await _send(tid, now)
 
     assert len(await messages(tid)) == 1
-    row = await _row(tid, f"ask:{rid}:auto")
+    row = await _row(tid, _first(rid, start))
     assert row.skip_reason is None
 
 
 async def test_who_the_business_opted_out_is_not_written_to(salon, templates) -> None:
     tid = salon["tenant_id"]
-    rid, now, _start = await _ask(salon)
+    rid, now, start = await _ask(salon)
     async with scoped(tid) as s:
         s.add(
             WhatsAppOptOut(
@@ -296,7 +328,7 @@ async def test_who_the_business_opted_out_is_not_written_to(salon, templates) ->
     await _send(tid, now)
 
     assert await messages(tid) == []
-    row = await _row(tid, f"ask:{rid}:auto")
+    row = await _row(tid, _first(rid, start))
     assert (row.status, row.skip_reason) == ("skipped", "opted_out")
     assert any(
         k == "notify_failed" and d["why"] == "opted_out" for k, _, d in await events(tid, rid)
@@ -307,11 +339,11 @@ async def test_without_a_whatsapp_line_it_is_skipped(db_session, console_world, 
     w = console_world["a"]
     salon = await make_reservas(db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"])
     tid = salon["tenant_id"]
-    rid, now, _start = await _ask(salon)
+    rid, now, start = await _ask(salon)
 
     await _send(tid, now)
 
-    row = await _row(tid, f"ask:{rid}:auto")
+    row = await _row(tid, _first(rid, start))
     assert (row.status, row.skip_reason) == ("skipped", "no_channel")
     assert any(
         k == "notify_failed" and d["why"] == "no_channel" for k, _, d in await events(tid, rid)
@@ -322,7 +354,7 @@ async def test_a_question_that_no_longer_applies_is_not_sent(salon, templates) -
     """Confirmó (o se canceló) antes de que saliera: preguntar ya no tiene
     sentido. No es un fallo de aviso: no se apunta ``notify_failed``."""
     tid = salon["tenant_id"]
-    rid, now, _start = await _ask(salon)
+    rid, now, start = await _ask(salon)
     async with scoped(tid) as s:
         await s.execute(
             sa.update(Reservation).where(Reservation.id == rid).values(status="confirmed")
@@ -331,7 +363,7 @@ async def test_a_question_that_no_longer_applies_is_not_sent(salon, templates) -
     await _send(tid, now)
 
     assert await messages(tid) == []
-    row = await _row(tid, f"ask:{rid}:auto")
+    row = await _row(tid, _first(rid, start))
     assert (row.status, row.skip_reason) == ("skipped", "stale")
     assert not [k for k, _, _ in await events(tid, rid) if k == "notify_failed"]
 
@@ -339,8 +371,8 @@ async def test_a_question_that_no_longer_applies_is_not_sent(salon, templates) -
 async def test_errors_back_off_and_stop_after_three_attempts(salon, templates) -> None:
     tid = salon["tenant_id"]
     templates["error"] = RuntimeError("graph down")
-    rid, t0, _start = await _ask(salon)
-    key = f"ask:{rid}:auto"
+    rid, t0, start = await _ask(salon)
+    key = _first(rid, start)
 
     await _send(tid, t0)
     row = await _row(tid, key)
@@ -373,7 +405,7 @@ async def test_errors_back_off_and_stop_after_three_attempts(salon, templates) -
 async def test_one_bad_row_does_not_stop_the_others(salon, templates) -> None:
     """Un error en un aviso se queda en esa fila: los demás del lote salen."""
     tid = salon["tenant_id"]
-    rid, now, _start = await _ask(salon)
+    rid, now, start = await _ask(salon)
     day = future_day(3)
     other = await book(
         tid,
@@ -398,8 +430,8 @@ async def test_one_bad_row_does_not_stop_the_others(salon, templates) -> None:
 
     await _send(tid, now)
 
-    assert (await _row(tid, f"ask:{rid}:auto")).status == "pending"
-    assert (await _row(tid, f"ask:{other}:auto")).status == "sent"
+    assert (await _row(tid, _first(rid, start))).status == "pending"
+    assert (await _row(tid, _first(other, start))).status == "sent"
     assert len(await messages(tid)) == 1
 
 
@@ -449,14 +481,14 @@ async def test_a_waitlist_offer_says_the_slot_and_the_minutes(salon, templates) 
     assert msg.template_payload["params"]["body"] == {
         "nombre": "Ana",
         "negocio": BUSINESS,
-        "cuando": when(local(day, "12:00")),
+        "cuando": when(local(day, "12:00"), now=now),
         "detalle": "Corte con Marcos",
         "minutos": "5",
     }
     assert msg.content == (
         f"[template:reserva_hueco_libre] Hola, Ana. Mensaje automático de {BUSINESS}: "
         "se liberó un hueco "
-        f"{when(local(day, '12:00'))} (Corte con Marcos). ¿Lo quieres? Responde SÍ en los "
+        f"{when(local(day, '12:00'), now=now)} (Corte con Marcos). ¿Lo quieres? Responde SÍ en los "
         "próximos 5 minutos y te lo reservamos."
     )
     [row] = [r for r in await outbox(tid) if r.kind == "offer"]
@@ -496,6 +528,290 @@ async def test_what_goes_out_is_metered_like_any_message(salon, templates, monke
     assert measure["tenant_id"] == tid
     assert measure["conversation_id"] == conv.id
     assert measure["provider_message_id"] == msg.provider_message_id
+
+
+# ── spec 091 (T037): cuándo sale lo que ya está en la cola ──────────────────
+
+
+async def _notice_row(
+    tenant_id, rid, *, notice: int, start, send_at, kind: str = "reminder"
+) -> str:
+    """Una fila de aviso en la cola, como la deja ``reservations-cron``."""
+    key = automation.notice_key(notice, rid, start)
+    async with scoped(tenant_id) as s:
+        assert await automation.enqueue_once(
+            s,
+            tenant_id=tenant_id,
+            kind=kind,
+            dedupe_key=key,
+            reservation_id=rid,
+            notice=notice,
+            for_starts_at=start,
+            send_at=send_at,
+        )
+    return key
+
+
+async def _quiet_from(tenant_id, hour: int) -> None:
+    async with scoped(tenant_id) as s:
+        await s.execute(
+            sa.update(ReservationSettings)
+            .where(ReservationSettings.tenant_id == tenant_id)
+            .values(quiet_from_hour=hour)
+        )
+
+
+async def test_today_and_tomorrow_are_counted_from_the_sending(salon, templates) -> None:
+    """4.2: una petición preparada a las 23:59 y enviada a las 00:01 dice «hoy a
+    las…», no «mañana». (Un aviso automático de Servicios nunca sale a esas horas,
+    que son de la franja: la prueba usa la petición a mano, que no tiene franja.)"""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    rid = await book(
+        tid, day=day, at="10:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    prepared = local(day, "00:00") - timedelta(minutes=1)
+    async with scoped(tid) as s:
+        ctx = await core.load_ctx(s, tid)
+        assert ctx is not None
+        res = await core.get_booking(s, rid)
+        await core.transition(
+            s, ctx, res, "request_confirmation", actor=core.Actor("person", "V"), now=prepared
+        )
+
+    sent = local(day, "00:01")
+    await _send(tid, sent)
+
+    [msg] = await messages(tid)
+    assert msg.template_payload["params"]["body"]["cuando"] == "hoy a las 10:00"
+    assert when(local(day, "10:00"), now=prepared) == "mañana a las 10:00"
+
+
+async def test_a_notice_for_the_old_time_of_a_moved_booking_is_stale(salon, templates) -> None:
+    """5.9: la fila se decidió para las 12:00 y la reserva ya es a las 13:00. No sale
+    (no diría la hora nueva con el aviso de la vieja) y no es un fallo: sin evento."""
+    tid = salon["tenant_id"]
+    rid, now, start = await _ask(salon)
+    async with scoped(tid) as s:
+        ctx = await core.load_ctx(s, tid)
+        assert ctx is not None
+        res = await core.get_booking(s, rid)
+        await core.move_booking(
+            s,
+            ctx,
+            res,
+            day=start.date(),
+            at=time(13, 0),
+            staff_id=None,
+            party_size=None,
+            notify=False,
+            actor=core.Actor("person", "V"),
+            now=datetime.now(UTC),
+        )
+
+    await _send(tid, now + timedelta(minutes=1))
+
+    assert await messages(tid) == []
+    row = await _row(tid, _first(rid, start))
+    assert (row.status, row.skip_reason) == ("skipped", "stale")
+    assert not [k for k, _, _ in await events(tid, rid) if k in ("notify_failed", "notice_skipped")]
+
+
+async def test_a_notice_that_reaches_the_quiet_window_does_not_go(salon, templates) -> None:
+    """5.6 y 5.14: una fila de las 20:58 que el remitente toma a las 21:01 ya está
+    en la franja sin avisos: ``late``, con su evento, y sin mensaje. Con la franja
+    del negocio desde las 22:00, la misma fila sale."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    start = local(day, "12:00") + timedelta(days=1)
+    rid = await book(
+        tid, day=start.date(), at="12:00", staff=salon["marcos"], service=salon["corte"]
+    )
+    key = await _notice_row(tid, rid, notice=1, start=start, send_at=local(day, "20:58"))
+
+    await _send(tid, local(day, "21:01"))
+
+    assert await messages(tid) == []
+    row = await _row(tid, key)
+    assert (row.status, row.skip_reason, row.attempts) == ("skipped", "late", 0)
+    assert ("notice_skipped", "system", {"notice": 1, "why": "late"}) in await events(tid, rid)
+    assert not [k for k, _, _ in await events(tid, rid) if k == "notify_failed"]
+
+    other = await book(
+        tid, day=start.date(), at="12:00", staff=salon["lucia"], service=salon["corte"]
+    )
+    other_key = await _notice_row(tid, other, notice=1, start=start, send_at=local(day, "20:58"))
+    await _quiet_from(tid, 22)
+    await _send(tid, local(day, "21:01"))
+    assert (await _row(tid, other_key)).status == "sent"
+    assert len(await messages(tid)) == 1
+
+
+async def test_a_retry_past_fifteen_minutes_is_late_not_failed(salon, templates) -> None:
+    """5.14: un error se reintenta a 1 y a 5 min. Si el reintento cae pasados 15 min
+    de la hora del aviso, ya no sale: ``late``, no ``failed``, y el error se queda
+    en la fila."""
+    tid = salon["tenant_id"]
+    templates["error"] = RuntimeError("graph down")
+    rid, send_at, start = await _ask(salon, status="confirmed")
+    key = _first(rid, start)
+
+    await _send(tid, send_at + timedelta(minutes=10))
+    await _send(tid, send_at + timedelta(minutes=11))
+    row = await _row(tid, key)
+    assert (row.status, row.attempts, row.next_attempt_at) == (
+        "pending",
+        2,
+        send_at + timedelta(minutes=16),
+    )
+
+    await _send(tid, send_at + timedelta(minutes=16))
+
+    row = await _row(tid, key)
+    assert (row.status, row.skip_reason, row.attempts) == ("skipped", "late", 2)
+    assert "graph down" in (row.last_error or "")
+    history = await events(tid, rid)
+    assert ("notice_skipped", "system", {"notice": 1, "why": "late"}) in history
+    assert not [d for k, _, d in history if k == "notify_failed"]
+    assert await messages(tid) == []
+
+
+async def test_a_row_from_before_the_deploy_skips_the_time_rule(salon, templates) -> None:
+    """Una fila ``pending`` sin ``notice`` (encolada antes del despliegue, o un
+    aviso que no es de los automáticos) sale como hoy, sin mirar la franja."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    rid = await book(
+        tid, day=day + timedelta(days=1), at="12:00", staff=salon["marcos"], service=salon["corte"]
+    )
+    async with scoped(tid) as s:
+        await core.enqueue_message(
+            s, tenant_id=tid, kind="reminder", dedupe_key=f"reminder:{rid}", reservation_id=rid
+        )
+
+    await _send(tid, local(day, "21:30"))
+
+    row = await _row(tid, f"reminder:{rid}")
+    assert (row.status, row.notice) == ("sent", None)
+    assert ("reminder_sent", {"kind": "reminder", "via": "template"}) in [
+        (k, d) for k, _, d in await events(tid, rid)
+    ]
+
+
+async def test_the_second_notice_says_today_in_the_business_format(
+    db_session, salon, templates
+) -> None:
+    """4.3 y 5.10: el segundo aviso, fuera de la ventana, sale por la plantilla
+    aprobada; en Venezuela, ``{{cuando}}`` es «hoy a las 4:00 p. m.». El historial
+    dice qué aviso salió."""
+    tid = salon["tenant_id"]
+    caracas = ZoneInfo("America/Caracas")
+    await db_session.execute(
+        sa.update(Tenant).where(Tenant.id == tid).values(timezone="America/Caracas")
+    )
+    await db_session.commit()
+    day = future_day(3)
+    rid = await book(tid, day=day, at="16:00", staff=salon["lucia"], service=salon["corte"])
+    async with scoped(tid) as s:
+        s.add(
+            BusinessProfile(
+                tenant_id=tid, niche="Peluquería", timezone="America/Caracas", country="VE"
+            )
+        )
+    start = datetime.combine(day, time(16, 0), tzinfo=caracas)
+    second = start - timedelta(hours=6)
+
+    await _tick(tid, second)
+    await _send(tid, second)
+
+    [msg] = await messages(tid)
+    assert msg.template_payload["name"] == "reserva_recordatorio"
+    assert msg.template_payload["params"]["body"]["cuando"] == "hoy a las 4:00 p. m."
+    row = await _row(tid, automation.notice_key(2, rid, start))
+    assert (row.status, row.notice, row.send_at) == ("sent", 2, second)
+    assert ("reminder_sent", {"kind": "reminder", "via": "template", "notice": 2}) in [
+        (k, d) for k, _, d in await events(tid, rid)
+    ]
+
+
+async def _ask_capacity(resto) -> tuple[uuid.UUID, datetime, Any]:
+    """Una cena de Aforo a las 19:00 con su petición encolada a su hora (24 h antes,
+    en horas reales)."""
+    tid = resto["tenant_id"]
+    day = future_day(3)
+    rid = await book(tid, day=day, at="19:00", status="pending", party=4)
+    asked = local(day, "19:00").astimezone(UTC) - timedelta(hours=24)
+    await _tick(tid, asked)
+    return rid, asked, day
+
+
+async def test_a_moved_capacity_booking_keeps_its_question_with_the_new_time(
+    resto, templates
+) -> None:
+    """5.13: en Aforo, como antes de la 091. Una sola petición por reserva
+    (``ask:{id}:auto``): movida después de pedirla, la que espera no sale ``stale``
+    aunque se decidió para las 19:00, sino con la hora nueva; a la hora de la cita
+    nueva no se pide otra; y el historial dice lo de siempre, sin número de aviso."""
+    tid = resto["tenant_id"]
+    rid, asked, day = await _ask_capacity(resto)
+    row = await _row(tid, f"ask:{rid}:auto")
+    assert (row.status, row.notice, row.send_at, row.for_starts_at) == (
+        "pending",
+        1,
+        asked,
+        local(day, "19:00"),
+    )
+    async with scoped(tid) as s:
+        ctx = await core.load_ctx(s, tid)
+        assert ctx is not None
+        res = await core.get_booking(s, rid)
+        await core.move_booking(
+            s,
+            ctx,
+            res,
+            day=day,
+            at=time(19, 30),
+            staff_id=None,
+            party_size=None,
+            notify=False,
+            actor=core.Actor("person", "V"),
+            now=asked + timedelta(minutes=1),
+        )
+
+    sent = asked + timedelta(minutes=2)
+    await _send(tid, sent)
+
+    [msg] = await messages(tid)
+    assert msg.template_payload["name"] == "reserva_pide_confirmacion"
+    assert msg.template_payload["params"]["body"]["cuando"] == when(local(day, "19:30"), now=sent)
+    assert (await _row(tid, f"ask:{rid}:auto")).status == "sent"
+
+    new_time = local(day, "19:30").astimezone(UTC) - timedelta(hours=24)
+    await _tick(tid, new_time)
+    await _tick(tid, new_time + timedelta(minutes=1))
+    assert [(r.kind, r.dedupe_key) for r in await outbox(tid)] == [
+        ("ask_confirmation", f"ask:{rid}:auto")
+    ]
+    history = await events(tid, rid)
+    assert [(a, d) for k, a, d in history if k == "confirmation_requested"] == [("system", {})]
+    assert [d for k, _, d in history if k == "notified"] == [
+        {"kind": "ask_confirmation", "via": "template"}
+    ]
+
+
+async def test_a_capacity_question_taken_late_does_not_go(resto, templates) -> None:
+    """5.14 también en Aforo, sin franja: la petición que el remitente toma pasados
+    sus 15 minutos no sale; ``late``, no un fallo."""
+    tid = resto["tenant_id"]
+    rid, asked, _ = await _ask_capacity(resto)
+
+    await _send(tid, asked + timedelta(minutes=16))
+
+    assert await messages(tid) == []
+    row = await _row(tid, f"ask:{rid}:auto")
+    assert (row.status, row.skip_reason) == ("skipped", "late")
+    kinds = [k for k, _, _ in await events(tid, rid)]
+    assert "notice_skipped" in kinds and "notify_failed" not in kinds
 
 
 # ── spec 086 (T028): a quién se le escribe ──────────────────────────────────

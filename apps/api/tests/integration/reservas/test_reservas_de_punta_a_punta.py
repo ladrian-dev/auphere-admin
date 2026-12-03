@@ -233,13 +233,16 @@ async def test_the_agent_books_moves_and_cancels_and_everything_follows(
 
     # 5. Lleva su aviso, una vez, a su hora: el negocio pide confirmación, y esa pregunta ya
     # recuerda la cita (spec 043, §Clarifications). Sin confirmación, ver la prueba siguiente.
+    # El primer aviso sale 24 h antes (spec 091): una pasada a su hora y otra después,
+    # en horas reales (``start_utc``), como cuenta el código.
     start = datetime.combine(day, time(10, 0), tzinfo=TZ)
+    start_utc = start.astimezone(UTC)
     async with scoped(salon["tenant_id"]) as s:
-        await process_tenant(s, salon["tenant_id"], start - timedelta(hours=23))
+        await process_tenant(s, salon["tenant_id"], start_utc - timedelta(hours=24))
     async with scoped(salon["tenant_id"]) as s:
-        await process_tenant(s, salon["tenant_id"], start - timedelta(hours=22))
-    kinds = [row.kind for row in await outbox(salon["tenant_id"])]
-    assert kinds == ["ask_confirmation"]
+        await process_tenant(s, salon["tenant_id"], start_utc - timedelta(hours=23))
+    rows = [(row.kind, row.notice, row.status) for row in await outbox(salon["tenant_id"])]
+    assert rows == [("ask_confirmation", 1, "pending")]
 
     # 6. Llega al calendario de Lucía, sin datos del cliente, y solo al suyo.
     await _sync(salon)
@@ -295,11 +298,13 @@ async def test_without_asking_for_confirmation_the_agents_booking_gets_its_remin
         },
     )
     assert made["booking"]["status"] == "confirmed"
-    start = datetime.combine(day, time(10, 0), tzinfo=TZ)
-    for hours in (23, 22):
+    start_utc = datetime.combine(day, time(10, 0), tzinfo=TZ).astimezone(UTC)
+    # El primer aviso, a su hora (24 h antes, spec 091) y una pasada después.
+    for hours in (24, 23):
         async with scoped(salon["tenant_id"]) as s:
-            await process_tenant(s, salon["tenant_id"], start - timedelta(hours=hours))
-    assert [row.kind for row in await outbox(salon["tenant_id"])] == ["reminder"]
+            await process_tenant(s, salon["tenant_id"], start_utc - timedelta(hours=hours))
+    rows = [(row.kind, row.notice, row.status) for row in await outbox(salon["tenant_id"])]
+    assert rows == [("reminder", 1, "pending")]
 
 
 async def test_each_professionals_google_only_blocks_their_own_hours(
