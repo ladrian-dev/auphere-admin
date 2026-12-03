@@ -63,6 +63,25 @@ los agentes publicados sin volver a publicarlos. La reescritura del evaluador
 textos que el turno envía sin modelo, como el mensaje de espera del número, salen
 tal como los escribió el negocio.
 
+### La hora del turno y de las herramientas (spec 091)
+
+La hora se **guarda y viaja** como `HH:MM` o instante con zona; solo cambia cómo se dice lo que
+leen el modelo y las personas, en la zona y el formato del negocio (12 h o 24 h, ver
+[`ficha-del-negocio.md`](ficha-del-negocio.md#formato-de-hora-y-una-sola-zona-spec-091)).
+
+- **La nota de «ahora»** (`runtime/turn_clock.py`) se escribe en cada turno: en 12 h dice «3:00 p. m.»
+  y lleva la frase de formato dentro de sí, así que llega a todos los agentes, también a los de
+  modo «instrucciones», sin recompilar. En 24 h es la de antes, byte a byte.
+- **Las salidas de las herramientas** (`apps/mcp/servers/reservas/said.py`): la hora va en la zona
+  del negocio y, al lado, el texto con que se dice (`*_said`); en 24 h el campo no aparece, y los
+  negocios en 24 h reciben lo de siempre. Un instante sin desfase que llega como argumento es hora
+  del negocio, nunca UTC, y un día se corta en su zona.
+- **El bloque «¿abierto ahora?»** (`agent_console_policy.py`) lee el horario en la zona del negocio
+  y dice horas y «ahora» en su formato.
+- **La revisión del constructor** (`incoherences()`) marca `contradicts_business` cuando las
+  instrucciones piden un formato («formato de 24 horas», «formato 24h», «usa a. m./p. m.») distinto
+  del del negocio. No marca cada «16:00» suelto.
+
 ## 2. El constructor
 
 Todo lo largo es un **trabajo** (`jobs`, `services/jobs.py`) que corre el worker

@@ -10,6 +10,10 @@ mundo que no es el de verdad:
 - **lo que habría hecho**: cada herramienta con efecto queda apuntada en el
   lenguaje del negocio (20.3), y nada sale del mundo (20.1).
 
+Spec 091 (research D5): guarda sus instantes en UTC por dentro, pero lo que el
+registro simulado devuelve al modelo va en la zona y el formato del negocio
+(``clock`` y ``language``, resueltos al sembrar), como el servidor de verdad.
+
 Es un dato puro y serializable (``to_dict``/``from_dict``): una sesión del
 playground vive entre peticiones y una prueba lo inspecciona al final para
 comprobar el estado (requisito 21.3: «que la cita existe»).
@@ -24,6 +28,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from nexus_api.api.console.capability_names import actions_of
+from nexus_api.services.business.clock import BusinessClock, ClockFormat, ClockLanguage
 from nexus_api.services.business.hours import Hours, Shift, SpecialDay, Week, intervals_on
 
 #: Cada cuánto se ofrecen huecos si el servicio no dice su duración.
@@ -71,12 +76,22 @@ class World:
     actions: list[Action] = field(default_factory=list)
     bubbles: list[str] = field(default_factory=list)
     escalated: bool = False
+    #: Spec 091: cómo dice las horas el negocio, el formato efectivo (país y ficha)
+    #: y su idioma. Un mundo de antes, sin ellos, es de 24 h, como era.
+    clock: ClockFormat = "24h"
+    language: ClockLanguage = "es"
 
     # ── la hora ────────────────────────────────────────────────────────────
 
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
+
+    def business_clock(self) -> BusinessClock:
+        """El reloj del negocio del mundo, el mismo que usa la herramienta de verdad."""
+        return BusinessClock(
+            zone_name=self.timezone, zone=self.tz, clock=self.clock, language=self.language
+        )
 
     @property
     def now_at(self) -> datetime:
@@ -183,8 +198,13 @@ class World:
         return next((b for b in self.bookings if b.id == booking_id), None)
 
     def when(self, booking: SimBooking) -> str:
+        """La fecha y la hora de la cita para «Lo que habría hecho». Spec 091: la hora
+        en el formato del negocio («a la 1:00 p. m.», «a las 3:00 p. m.»); en 24 h,
+        la de siempre («a las 15:00»)."""
         local = datetime.fromisoformat(booking.starts_at).astimezone(self.tz)
-        return f"{local:%d/%m/%Y} a las {local:%H:%M}"
+        clock = self.business_clock()
+        article = "a la" if clock.clock == "12h" and local.hour % 12 == 1 else "a las"
+        return f"{local:%d/%m/%Y} {article} {clock.time_said(local.hour, local.minute)}"
 
     def agenda(self) -> list[dict[str, Any]]:
         return [
@@ -260,6 +280,8 @@ class World:
             actions=[Action(**a) for a in raw.get("actions") or []],
             bubbles=list(raw.get("bubbles") or []),
             escalated=bool(raw.get("escalated")),
+            clock="12h" if raw.get("clock") == "12h" else "24h",
+            language="en" if raw.get("language") == "en" else "es",
         )
 
 
@@ -269,8 +291,11 @@ async def seed_world(session: Any, agent_id: uuid.UUID, *, now: datetime | None 
     (garantía 9)."""
     from nexus_api.services.business import hours as hours_service
     from nexus_api.services.business import services_catalog
+    from nexus_api.services.business.clock import load_clock
 
     business = await hours_service.load_hours(session)
+    # Spec 091: el formato efectivo del negocio del contexto (país y ficha).
+    clock = await load_clock(session)
     week = (
         [[[s.open_min, s.close_min] for s in day] for day in business.week.days]
         if business.week is not None
@@ -308,6 +333,8 @@ async def seed_world(session: Any, agent_id: uuid.UUID, *, now: datetime | None 
         week=week,
         specials=specials,
         services=services,
+        clock=clock.clock,
+        language=clock.language,
     )
     return world
 
