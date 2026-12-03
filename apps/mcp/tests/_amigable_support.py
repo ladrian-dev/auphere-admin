@@ -9,6 +9,11 @@ Amigable lleva datos reales de deudores de Mouna y no se copia aquí.
   sobre la cartera **real** (``truth``), que el listado puede no enseñar entera.
 - ``InMemoryOnce`` hace de ``turn_effects`` dentro de un turno: una clave, un
   resultado.
+
+Enmienda del 2026-12-03 (requisito 2.4): ``phone_filter`` imita un filtro
+``client_phone`` de Amigable que no compara como nosotros (``"exact"``: solo el
+número tal como está escrito), y ``ranking_cap`` un ranking sin filtro que no trae
+a todos los deudores, aunque ``debtors_count`` los cuente.
 """
 
 from __future__ import annotations
@@ -147,6 +152,8 @@ class FakeAmigableClient(AmigableCobroClient):
         truth: list[dict[str, Any]] | None = None,
         resumen_error: Exception | None = None,
         abono: dict[str, Any] | Exception | None = None,
+        phone_filter: str = "tail",
+        ranking_cap: int | None = None,
     ) -> None:
         # Sin el __init__ del padre: un falso no valida credenciales.
         self.pages = pages
@@ -164,6 +171,8 @@ class FakeAmigableClient(AmigableCobroClient):
         self.truth = truth
         self.resumen_error = resumen_error
         self.abono = abono
+        self.phone_filter = phone_filter
+        self.ranking_cap = ranking_cap
 
     async def list_cuentas(  # type: ignore[override]
         self,
@@ -198,9 +207,12 @@ class FakeAmigableClient(AmigableCobroClient):
             want = client_name.lower()
             records = [r for r in records if want in str(r.get("client_name") or "").lower()]
         if client_phone:
-            # Supuesto que T060 comprueba: Amigable compara por los últimos dígitos.
-            tail = _digits(client_phone)[-7:]
-            records = [r for r in records if _digits(r.get("client_phone")).endswith(tail)]
+            if self.phone_filter == "exact":
+                records = [r for r in records if r.get("client_phone") == client_phone]
+            else:
+                # Supuesto que T060 comprueba: Amigable compara por los últimos dígitos.
+                tail = _digits(client_phone)[-7:]
+                records = [r for r in records if _digits(r.get("client_phone")).endswith(tail)]
         if search:
             want = search.lower()
             records = [
@@ -211,7 +223,10 @@ class FakeAmigableClient(AmigableCobroClient):
                     for f in ("client_name", "client_phone", "client_document")
                 )
             ]
-        return resumen_from(records)
+        summary, ranking = resumen_from(records)
+        if self.ranking_cap is not None:
+            ranking = ranking[: self.ranking_cap]
+        return summary, ranking
 
     async def get_kpis(self, period: str) -> dict[str, Any]:  # type: ignore[override]
         self.kpi_calls.append(period)
