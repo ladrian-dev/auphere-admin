@@ -10,23 +10,29 @@
 #     "tenant_credentials_id": "<uuid>",                 # FK to tenant_credentials
 #     "endpoint_meta": {"business_uuid": "<uuid>"}        # + optional "base_url"
 #   }
+# "base_url" is not in the form below: when absent the client uses its current
+# host, and a reconnect keeps whatever was set (spec 089, D8).
 # tenant_credentials.encrypted_payload (Fernet) decrypts to JSON:
 #   {"entity_id": "<uuid>", "token": "<bearer>"}
 # tenant_credentials.integration = "amigable_cobro"
 #
 # Setup flow: the operator pastes entity-id + token + business_uuid in the
-# admin wizard. All tools are read-only, so they're enabled on connect.
+# admin wizard. The connector reads (the official summary, KPIs, a client's
+# balance, the account listing) and writes (payments, charges, accounts, the
+# global payment). The writes are guarded by the admin gate, the agent's
+# connector permission and the prompt's confirmation rule (see 0046, 0247).
 slug: amigable_cobro
 display_name: Amigable Cobro
 vendor: Amacrux Lab
 category: billing
 capabilities:
   - read
+  - write
 auth_kind: api_key
 mcp_server_ref: internal:amigable_cobro
 provider_meta:
-  vendor_url: https://cobro.amigable.app
-  docs_url: https://cobro.amigable.app/docs
+  vendor_url: https://amigablecobro.amacruxlab.com
+  docs_url: https://amigablecobro.amacruxlab.com/docs
   brand_color: "#2563EB"
   # api_key shape advertised to the admin wizard. secret=true masks the
   # input and routes the value to the Fernet-encrypted payload; secret=false
@@ -48,7 +54,8 @@ provider_meta:
       secret: true
       required: true
 auto_enable_on_connect: true
-# Read-only connector — no destructive tools to gate.
+# Unchanged since 0045: the writes (destructive in tool_catalog) stay out of
+# the auto-enable on connect.
 auto_enable_destructive: false
 consent_link_template_name: null
 status: available

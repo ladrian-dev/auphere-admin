@@ -61,7 +61,11 @@ entries:
     family: connector
     status: available
     label: "Amigable Cobro"
-    note: "Cobros y enlaces de pago."
+    note: >-
+      Cuentas por cobrar: el total de la cartera, lo facturado y cobrado y el
+      saldo de cada cliente salen del resumen oficial de Amigable; además
+      cuentas, abonos (también el que se reparte entre varias cuentas) y
+      recordatorios de vencimiento (spec 089).
     eta: null
     replaced_by: []
 
