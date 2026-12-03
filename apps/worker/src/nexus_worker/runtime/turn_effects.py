@@ -14,6 +14,12 @@ turno la hace—, única por cliente:
 - **La respuesta** (``claim_reply``). La fila del saliente y su clave se
   escriben en la misma transacción: o están las dos o ninguna. Un reintento
   que vuelve a escribir la respuesta se queda con la fila de la primera vez.
+- **Una acción por contenido** (``claim_key``, spec 089). ``tool_once`` cuenta
+  las veces (``:n``), así que dos llamadas iguales en el mismo intento son dos
+  efectos. Una herramienta que no debe repetirse con los mismos datos dentro
+  del turno —el abono global de Amigable, que no tiene clave propia— toma
+  además ``{turno}:{su clave}``: la segunda llamada igual recibe lo que contestó
+  la primera.
 - **El cobro del turno** no pasa por aquí: el débito es ``channel:{turno}`` en
   el libro, idempotente, y el turno conserva su ``turn_id`` en cada intento.
 
@@ -47,6 +53,7 @@ _EFFECT_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("woocommerce.build_checkout_link", "send_link"),
     ("payments.", "send_link"),
     ("billing.register_payment", "charge"),
+    ("billing.register_global_payment", "charge"),
     ("billing.add_charge", "charge"),
 )
 
@@ -141,6 +148,47 @@ async def tool_once(*, tool: str, run: Callable[[], Awaitable[dict[str, Any]]]) 
         await _release(ref, key)
     _log(ref, effect=effect, key=key, replayed=False)
     return envelope
+
+
+async def claim_key(
+    key_suffix: str, run: Callable[[], Awaitable[dict[str, Any]]]
+) -> tuple[dict[str, Any] | None, bool]:
+    """Corre ``run`` como mucho una vez por turno para ``{turno}:{key_suffix}``.
+
+    ``key_suffix`` empieza por el nombre de la herramienta (para el efecto del
+    log) y no lleva datos del cliente: el que llama pasa un hash. Devuelve
+    ``(resultado, repetido)``. Si ``run`` contesta ``nothing_done`` (la otra
+    parte dijo que no y no hizo nada) o revienta, la clave se suelta. Si un
+    intento anterior tomó la clave y no anotó nada, devuelve ``(None, True)``:
+    puede haber ocurrido y no se repite. Fuera de un turno, corre sin clave.
+    """
+    ref = current_turn()
+    if ref is None:
+        return await run(), False
+    effect = effect_for_tool(key_suffix)
+    key = f"{ref.turn_id}:{key_suffix}"
+    sm = get_sessionmaker()
+    async with sm() as session, tenant_scoped_session(session, ref.tenant_id):
+        mine, prior = await _claim(session, ref, effect=effect, key=key)
+    if not mine:
+        _log(ref, effect=effect, key=key, replayed=True)
+        if prior is None:
+            log.warning("turn.effect_uncertain", tenant_id=str(ref.tenant_id), idempotency_key=key)
+        return prior, True
+    try:
+        result = await run()
+    except BaseException:
+        await _release(ref, key)
+        raise
+    if result.get("nothing_done"):
+        await _release(ref, key)
+    else:
+        async with sm() as session, tenant_scoped_session(session, ref.tenant_id):
+            await session.execute(
+                _STORE_SQL, {"key": key, "result": json.dumps(result, default=str)}
+            )
+    _log(ref, effect=effect, key=key, replayed=False)
+    return result, False
 
 
 async def _release(ref: TurnRef, key: str) -> None:
