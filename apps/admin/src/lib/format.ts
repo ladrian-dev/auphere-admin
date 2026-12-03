@@ -1,4 +1,6 @@
-import { formatCurrency } from "@nexus/ui";
+import { formatCurrency, timeSaid, wallTime, type ClockFormat } from "@nexus/ui";
+
+import type { Tenant } from "./backend";
 
 /**
  * Date / number / status formatters used across the panel.
@@ -6,6 +8,11 @@ import { formatCurrency } from "@nexus/ui";
  * Rule: every relative time MUST go through ``relativeTime`` so the
  * panel's tone stays consistent ("hace 2 min" vs "2 minutes ago" vs
  * raw ISO strings would be unsightly mixed).
+ *
+ * Spec 091 (6.2): an hour that belongs to one business is painted in its
+ * zone and time format (``fullDateTime(at, zone)``); the lists that mix
+ * businesses, in UTC with the label (``utcDateTime``). What is the account's
+ * or the system's (link expiries, versions) keeps ``fullDateTime(at)``.
  */
 
 const ES_RTF = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
@@ -39,10 +46,63 @@ export function relativeTime(input: string | Date | null | undefined): string {
   return ES_RTF.format(Math.round(delta), unit);
 }
 
-export function fullDateTime(input: string | Date | null | undefined): string {
+/** A business's zone (IANA) and time format, as the API gives them. No `clock` reads as 24 h. */
+export type BusinessZone = { timeZone: string; clock?: ClockFormat | null };
+
+/** The zone of a tenant the page already loaded (`GET /admin/tenants/{id}`). */
+export function tenantZone(tenant: Pick<Tenant, "timezone" | "clock">): BusinessZone {
+  return { timeZone: tenant.timezone, clock: tenant.clock ?? "24h" };
+}
+
+/** The panel's words for the months: ours, not ICU's, so the server and the browser paint the same bytes. */
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"] as const;
+
+/** The wall time of `input` in `timeZone`, or `null` when it is not an instant with its offset. */
+export function wallTimeIn(input: string | Date, timeZone: string): ReturnType<typeof wallTime> | null {
+  try {
+    return wallTime(input, timeZone);
+  } catch {
+    return null;
+  }
+}
+
+/** «5 dic». */
+export function dayMonth({ day, month }: { day: number; month: number }): string {
+  return `${day} ${MONTHS[month - 1] ?? ""}`;
+}
+
+/** «dic 2026». */
+export function monthYearOf({ month, year }: { month: number; year: number }): string {
+  return `${MONTHS[month - 1] ?? ""} ${year}`;
+}
+
+function zonedDateTime(input: string | Date, timeZone: string, clock: ClockFormat): string {
+  const at = wallTimeIn(input, timeZone);
+  if (!at) return "—";
+  return `${dayMonth(at)} ${at.year}, ${timeSaid(at.hour, at.minute, { clock, language: "es" })}`;
+}
+
+/**
+ * «9 may 2026, 12:00». With `zone`, in the business's zone and format
+ * (spec 091, 6.2): «4 dic 2026, 9:30 p. m.» in Caracas at 12 h. A zone the
+ * browser does not know falls back on UTC, as the server does. Without
+ * `zone`, as before: for what is the account's or the system's.
+ */
+export function fullDateTime(input: string | Date | null | undefined, zone?: BusinessZone): string {
   if (!input) return "—";
+  if (zone) return zonedDateTime(input, zone.timeZone, zone.clock ?? "24h");
   const date = typeof input === "string" ? new Date(input) : input;
   return ES_DTF.format(date);
+}
+
+/** What says that an hour is UTC (spec 091, 6.2). */
+export const UTC_LABEL = "UTC";
+
+/** «5 dic 2026, 01:30 UTC»: the lists that mix businesses (spec 091, 6.2), in UTC and 24 h, labelled. */
+export function utcDateTime(input: string | Date | null | undefined): string {
+  if (!input) return "—";
+  const said = zonedDateTime(input, "UTC", "24h");
+  return said === "—" ? said : `${said} ${UTC_LABEL}`;
 }
 
 const ES_LONG_DATE = new Intl.DateTimeFormat("es", { dateStyle: "long", timeZone: "UTC" });

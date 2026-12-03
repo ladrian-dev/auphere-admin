@@ -12,7 +12,7 @@ import {
   TableRow,
 } from "@nexus/ui";
 import { backend } from "@/lib/backend";
-import { fullDateTime, relativeTime } from "@/lib/format";
+import { fullDateTime, relativeTime, tenantZone } from "@/lib/format";
 
 import { AgentToggle } from "./agent-toggle";
 import { LiveIndicator } from "./live-indicator";
@@ -31,6 +31,8 @@ export default async function ConversationsPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const [tenant, page] = await Promise.all([backend.getTenant(id), backend.listConversations(id, undefined, 50)]);
   if (!tenant) return null;
+  // Spec 091 (6.2): the business's hours, in its zone and format.
+  const zone = tenantZone(tenant);
 
   const escalated = page.items.filter((c) => c.status === "escalated").length;
   const open = page.items.filter((c) => c.status === "open").length;
@@ -121,7 +123,7 @@ export default async function ConversationsPage({ params }: { params: Promise<{ 
                   )}
                 </TableCell>
                 <TableCell className="hidden text-sm text-muted-foreground md:table-cell">
-                  {fullDateTime(conv.created_at)}
+                  {fullDateTime(conv.created_at, zone)}
                 </TableCell>
                 <TableCell className="text-right text-sm text-muted-foreground tabular-nums">
                   {relativeTime(conv.last_message_at ?? conv.updated_at)}

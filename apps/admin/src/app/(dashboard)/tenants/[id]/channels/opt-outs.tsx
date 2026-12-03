@@ -17,6 +17,7 @@ import {
 } from "@nexus/ui";
 
 import type { OptOut } from "@/lib/backend";
+import { fullDateTime, type BusinessZone } from "@/lib/format";
 
 import { liftOptOutAction } from "./actions";
 
@@ -32,16 +33,13 @@ const LIFT_ERROR: Record<string, string> = {
   opt_out_not_found: "La baja ya no existe.",
 };
 
-function when(iso: string) {
-  return new Date(iso).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" });
-}
-
 /**
  * Spec 050 (5.5): the business's WhatsApp opt-outs. A marketing one stops
  * broadcasts and marketing templates; the agent still answers. One written
  * by a stop word may be lifted with a reason; Meta's is the person's to lift.
+ * Spec 091 (6.2): when each one happened, in the business's zone and format.
  */
-export function OptOuts({ tenantId, rows }: { tenantId: string; rows: OptOut[] }) {
+export function OptOuts({ tenantId, rows, zone }: { tenantId: string; rows: OptOut[]; zone: BusinessZone }) {
   const [lifting, setLifting] = useState<OptOut | null>(null);
   const [reason, setReason] = useState("");
   const [pending, start] = useTransition();
@@ -66,7 +64,7 @@ export function OptOuts({ tenantId, rows }: { tenantId: string; rows: OptOut[] }
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium">{r.customer_name ?? r.phone ?? "Persona sin número"}</span>
                 <span className="truncate text-xs text-muted-foreground">
-                  {SOURCE[r.source] ?? r.source} · {r.scope === "all" ? "De todo" : "De marketing"} · {when(r.opted_out_at)}
+                  {SOURCE[r.source] ?? r.source} · {r.scope === "all" ? "De todo" : "De marketing"} · {fullDateTime(r.opted_out_at, zone)}
                   {r.channel_identifier ? ` · ${r.channel_identifier}` : ""}
                 </span>
               </div>

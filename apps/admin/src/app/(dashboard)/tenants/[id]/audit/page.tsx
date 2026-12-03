@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, Eyebrow } from "@nexus/ui";
 import { AuditRow } from "@/components/audit/audit-row";
 import { backend } from "@/lib/backend";
+import { tenantZone } from "@/lib/format";
 
 import { AuditFilters } from "./filters";
 import { requirePageOperator } from "@/lib/session";
@@ -83,7 +84,7 @@ export default async function AuditPage({
           ) : (
             <div className="grid gap-2">
               {page.items.map((entry) => (
-                <AuditRow key={entry.id} entry={entry} />
+                <AuditRow key={entry.id} entry={entry} zone={tenantZone(tenant)} />
               ))}
             </div>
           )}

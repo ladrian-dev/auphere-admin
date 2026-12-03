@@ -1,11 +1,13 @@
 import { Settings2 } from "lucide-react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 
 import { Button, EmptyState, ErrorState, PageHeader, StatusDot } from "@nexus/ui";
 
 import { ChannelLogo } from "@/components/brand/channel-logo";
 import { CHANNEL_NAME, CHANNEL_STATUS, ROLE_LABEL } from "@/components/channels/labels";
 import { backend } from "@/lib/backend";
+import { tenantZone } from "@/lib/format";
 
 import { OptOuts } from "./opt-outs";
 import { PendingLinks } from "./pending-links";
@@ -33,11 +35,14 @@ export default async function TenantChannelsPage({
   await requirePageOperator("read");
   const { id } = await params;
   const tiktok = (await searchParams).tiktok;
-  const [channels, links, optOuts] = await Promise.all([
+  const [tenant, channels, links, optOuts] = await Promise.all([
+    // Spec 091 (6.2): the opt-outs are painted in the business's zone and format.
+    backend.getTenant(id),
     backend.listChannels(id).catch(() => null),
     backend.listSignupLinks(id).catch(() => []),
     backend.listOptOuts(id).catch(() => null),
   ]);
+  if (!tenant) notFound();
   const visible = channels?.filter((c) => c.provider !== "qa_playground") ?? null;
   const result = tiktok ? (TIKTOK_RESULT[tiktok] ?? { tone: "error" as const, text: `TikTok respondió con un error (${tiktok}).` }) : null;
 
@@ -109,7 +114,7 @@ export default async function TenantChannelsPage({
           })}
         </ul>
       )}
-      {optOuts !== null && visible?.some((c) => c.type === "whatsapp") ? <OptOuts tenantId={id} rows={optOuts} /> : null}
+      {optOuts !== null && visible?.some((c) => c.type === "whatsapp") ? <OptOuts tenantId={id} rows={optOuts} zone={tenantZone(tenant)} /> : null}
     </div>
   );
 }
