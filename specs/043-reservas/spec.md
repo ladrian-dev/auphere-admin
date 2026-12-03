@@ -127,6 +127,17 @@ con su razón, y se revisan al final. Las 16 dudas de
   mismo día a las 12:00 o 3 h antes**, y **«liberar si no confirman»**: sin
   respuesta 1 h antes, se cancela y el sitio pasa a la lista de espera.
   «Liberar» no existe en Servicios.
+
+  > **Enmendado por la spec 091** (2026-12-03): dos avisos configurables y una franja sin
+  > avisos que elige cada cliente. En Servicios, el primero sale de 12 a 72 h antes (24 por
+  > defecto) y el segundo, de 2 a 12 h antes (6 por defecto), cada uno con su interruptor; los
+  > dos interruptores de antes siguen decidiendo qué dice cada aviso. Ningún aviso sale dentro
+  > de la franja sin avisos del negocio (por defecto, de 9:00 p. m. a 8:00 a. m.): sale a su
+  > final si aún falta 1 h para la cita, y si no, no sale. No sale tampoco si la reserva se hizo
+  > o se movió después de su hora, si el equipo ya pidió confirmación a mano o si no salió en
+  > sus 15 minutos. Aforo conserva lo de arriba, sin franja, salvo esas dos últimas reglas. Ver
+  > [`specs/091-horas-y-recordatorios/spec.md`](../091-horas-y-recordatorios/spec.md),
+  > requisito 5.
 - Q: ¿Cómo sale un mensaje al cliente final fuera de la ventana de 24 h? → A:
   con una **plantilla aprobada** del número. Dentro de la ventana, texto. Si no
   hay plantilla aprobada y la ventana está cerrada, no sale, y la reserva lo dice
@@ -526,6 +537,10 @@ cliente en un modo, para que su consola y su agente trabajen de esa forma.
    plazas guardadas, el horario de reservas (turnos o franjas, con su paso),
    confirmación (cuándo) y «liberar si no confirman».
 5. En Servicios, DEBE poder cambiar recordatorio 24 h y pedir confirmación.
+   *(Enmendado por la spec 091 (2026-12-03): dos avisos configurables y una franja sin avisos
+   que elige cada cliente; el «24 h» pasa a ser el primer aviso, de 12 a 72 h. Ver
+   [`specs/091-horas-y-recordatorios/spec.md`](../091-horas-y-recordatorios/spec.md),
+   requisito 5.1.)*
 6. En los dos, lista de espera (sí/no) y antelación mínima para avisar (60, 120,
    240 o 1440 min).
 7. Valores fuera de rango (aforo ≤ 0, guardadas > aforo/2, paso que no divide el
@@ -629,6 +644,12 @@ cliente en un modo, para que su consola y su agente trabajen de esa forma.
 
 1. Un proceso DEBE pedir la confirmación y enviar el recordatorio a su hora, una
    sola vez por reserva y tipo.
+   *(Enmendado por la spec 091 (2026-12-03): dos avisos configurables y una franja sin avisos
+   que elige cada cliente. Una sola vez por reserva, **por aviso y por hora** (una reserva
+   movida tiene avisos nuevos), en el mismo `reservations-cron`; cada aviso que no sale deja
+   su motivo en el historial. Ver
+   [`specs/091-horas-y-recordatorios/spec.md`](../091-horas-y-recordatorios/spec.md),
+   requisitos 5.2 a 5.14.)*
 2. Aforo: IF una reserva sigue sin confirmar 1 h antes y «liberar» está encendido
    THEN el proceso DEBE cancelarla (fuente `system`) y abrir la oferta de la
    lista de espera si toca.
