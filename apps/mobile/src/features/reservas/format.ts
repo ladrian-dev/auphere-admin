@@ -1,6 +1,6 @@
 import type { CalendarState, Pro, Reservation } from "@/api/reservas";
 import type { Locale, MessageKey, T } from "@/i18n/t";
-import { addDays, hhmm, type LocalDate } from "@/lib/reservas-model";
+import { addDays, timeOf, type LocalDate, type TimeStyle } from "@/lib/reservas-model";
 
 /**
  * How Reservas writes dates, times, lengths and prices (spec 044). Dates are
@@ -137,9 +137,10 @@ export function party(n: number, unit: string, t: T): string {
   return t("reservas.party", { n, unit });
 }
 
-export function when(r: Pick<Reservation, "date" | "start" | "end">, today: LocalDate, locale: Locale, t: T): string {
-  const from = hhmm(r.start);
-  const to = hhmm(r.end);
+/** «Hoy · 3:00 p. m. – 4:00 p. m.»: the day and the times in the business's format (spec 091, R1.4). */
+export function when(r: Pick<Reservation, "date" | "start" | "end">, today: LocalDate, locale: Locale, t: T, style: TimeStyle): string {
+  const from = timeOf(r.start, style);
+  const to = timeOf(r.end, style);
   if (r.date === today) return t("reservas.when.today", { from, to });
   if (r.date === addDays(today, 1)) return t("reservas.when.tomorrow", { from, to });
   return t("reservas.when.other", { day: dayTitle(r.date, locale), from, to });
@@ -158,9 +159,7 @@ export function nameOf(r: Pick<Reservation, "customer">, t: T): string {
 }
 
 /** A reservation said in one sentence for the screen reader, the same in the list and in the grid. */
-export function spoken(r: Reservation, state: string, t: T, unit: string): string {
+export function spoken(r: Reservation, state: string, t: T, unit: string, style: TimeStyle): string {
   const what = r.service && r.pro ? t("reservas.service.with", { service: r.service.name, pro: r.pro.name }) : r.partySize != null ? party(r.partySize, unit, t) : "";
-  return [hhmm(r.start), nameOf(r, t), what, state].filter(Boolean).join(", ");
+  return [timeOf(r.start, style), nameOf(r, t), what, state].filter(Boolean).join(", ");
 }
-
-export { hhmm };

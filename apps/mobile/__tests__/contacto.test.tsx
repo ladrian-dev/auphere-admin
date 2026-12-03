@@ -14,6 +14,8 @@ jest.mock("@/api/endpoints", () => ({
 jest.mock("@/api/hooks", () => ({
   useConversation: () => mockDetail.current,
   useSuggestedTags: () => ({ data: { tags: ["vip", "reserva"] } }),
+  // Spec 091: the sheet reads the business's zone from `/me`; without it, the phone's.
+  useMe: () => ({ data: undefined }),
 }));
 jest.mock("@/ui/online", () => ({ useOnline: () => true }));
 const mockBack = jest.fn();

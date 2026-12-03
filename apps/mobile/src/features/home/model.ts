@@ -91,9 +91,9 @@ export function balanceAttention(home: Pick<Home, "attention">): "balance_low" |
  * assigned balance, something left, and the 7-day pace reaching the month's
  * end (no spend at all reaches it too).
  */
-export function balanceLastsMonth(balance: Home["balance"], now: Date): boolean {
+export function balanceLastsMonth(balance: Home["balance"], now: Date, timeZone: string): boolean {
   if (!balance?.assigned || (balance.remaining_cents ?? 0) <= 0) return false;
-  const runway = creditRunway(balance.remaining_cents ?? null, balance.days_left ?? null, now);
+  const runway = creditRunway(balance.remaining_cents ?? null, balance.days_left ?? null, now, timeZone);
   return runway === null || runway.days >= runway.monthLeft;
 }
 
@@ -124,4 +124,5 @@ export function useCalmOnce(waiting: number | null, focused: boolean, blocked: b
 }
 
 /** `/me` as Inicio reads it: `agents` and `channels` guarded, an older `/me` may not carry them. */
-export type HomeMe = Pick<Me, "client" | "nav" | "balance_contact"> & { agents?: Me["agents"] };
+/** Spec 091 (R6.1): `business` carries the zone the month is cut in; without it, the phone's. */
+export type HomeMe = Pick<Me, "client" | "nav" | "balance_contact"> & { agents?: Me["agents"]; business?: Me["business"] };

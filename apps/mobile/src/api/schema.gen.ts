@@ -2805,6 +2805,13 @@ export interface components {
             /** Kind */
             kind: string;
         };
+        /** FirstNoticePatchIn */
+        FirstNoticePatchIn: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Hours */
+            hours?: number | null;
+        };
         /** GoogleRedeemIn */
         GoogleRedeemIn: {
             /** App Version */
@@ -3033,6 +3040,11 @@ export interface components {
          *     lee para «silenciar fuera de horario»; se edita en la web (Reservas).
          */
         LiteBusinessOut: {
+            /**
+             * Clock
+             * @enum {string}
+             */
+            clock: "12h" | "24h";
             /** Hours */
             hours: {
                 [key: string]: {
@@ -3675,6 +3687,21 @@ export interface components {
             /** Updated At */
             updated_at: string | null;
         };
+        /**
+         * NoticeSettings
+         * @description Spec 091 (5.1): un aviso automático, en horas antes de la cita. ``min`` y
+         *     ``max`` los da el servidor.
+         */
+        NoticeSettings: {
+            /** Enabled */
+            enabled: boolean;
+            /** Hours */
+            hours: number;
+            /** Max */
+            max: number;
+            /** Min */
+            min: number;
+        };
         /** NoticesIn */
         NoticesIn: {
             /** Kinds */
@@ -3688,6 +3715,21 @@ export interface components {
             kinds: string[];
             /** Quiet Outside Hours */
             quiet_outside_hours: boolean;
+        };
+        /**
+         * NoticesPatchIn
+         * @description Spec 091 (5.1): cada subcampo es opcional; se cambia solo lo que viene.
+         */
+        NoticesPatchIn: {
+            first?: components["schemas"]["FirstNoticePatchIn"] | null;
+            quiet?: components["schemas"]["QuietPatchIn"] | null;
+            second?: components["schemas"]["SecondNoticePatchIn"] | null;
+        };
+        /** NoticesSettings */
+        NoticesSettings: {
+            first: components["schemas"]["NoticeSettings"];
+            quiet: components["schemas"]["QuietSettings"];
+            second: components["schemas"]["NoticeSettings"];
         };
         /** NotificationOut */
         NotificationOut: {
@@ -3927,6 +3969,35 @@ export interface components {
             /** Token */
             token: string;
         };
+        /**
+         * QuietPatchIn
+         * @description Sin ``enabled``: la franja no se apaga (``extra="forbid"`` → 422).
+         */
+        QuietPatchIn: {
+            /** From */
+            from?: number | null;
+            /** Until */
+            until?: number | null;
+        };
+        /**
+         * QuietSettings
+         * @description Spec 091 (5.1, 5.6): la franja sin avisos, en horas en punto de la zona del
+         *     negocio, con sus márgenes. No tiene ``enabled``: no se apaga.
+         */
+        QuietSettings: {
+            /** From */
+            from: number;
+            /** From Max */
+            from_max: number;
+            /** From Min */
+            from_min: number;
+            /** Until */
+            until: number;
+            /** Until Max */
+            until_max: number;
+            /** Until Min */
+            until_min: number;
+        };
         /** ReadAllOut */
         ReadAllOut: {
             /** Marked */
@@ -4000,6 +4071,13 @@ export interface components {
             /** Whatsapp */
             whatsapp: boolean;
         };
+        /** SecondNoticePatchIn */
+        SecondNoticePatchIn: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Hours */
+            hours?: number | null;
+        };
         /** SentOut */
         SentOut: {
             /**
@@ -4061,6 +4139,11 @@ export interface components {
             capacity: components["schemas"]["CapacitySettings"] | null;
             /** Capacity Kind */
             capacity_kind: string | null;
+            /**
+             * Clock
+             * @enum {string}
+             */
+            clock: "12h" | "24h";
             confirmation: components["schemas"]["ConfirmationSettings"];
             /** Currency */
             currency: string;
@@ -4079,6 +4162,7 @@ export interface components {
              * @enum {string}
              */
             mode: "services" | "capacity";
+            notices?: components["schemas"]["NoticesSettings"] | null;
             /** Release Unconfirmed */
             release_unconfirmed: boolean;
             /** Reminder Enabled */
@@ -4105,6 +4189,7 @@ export interface components {
             confirmation?: {
                 [key: string]: unknown;
             } | null;
+            notices?: components["schemas"]["NoticesPatchIn"] | null;
             /** Release Unconfirmed */
             release_unconfirmed?: boolean | null;
             /** Reminder Enabled */

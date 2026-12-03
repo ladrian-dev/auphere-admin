@@ -1,5 +1,7 @@
 import type { Author, Conversation, Detail, ThreadItem } from "@/api/endpoints";
 import type { Locale, MessageKey, T } from "@/i18n/t";
+import { dateOf, dateSaid, daysBefore, instantTime, wallOf, type BizClock } from "@/lib/biz-clock";
+import { addDays } from "@/lib/reservas-model";
 
 /**
  * The Bandeja's pure decisions (spec 031, R5, R6), the same as the console's
@@ -102,38 +104,43 @@ export function checkAttachment(file: { type: string | null | undefined; size: n
 }
 
 // ── time ──────────────────────────────────────────────────────────────
+//
+// Spec 091 (R6.2): a conversation belongs to a business, so its days and hours
+// are the business's — its zone (`/me.business.timezone`) and its format
+// (`clock`) — never the phone's. The words stay the app's.
 
-function sameDay(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+/** The wall date («YYYY-MM-DD») of an instant in a zone; `null` when it does not parse. */
+function dayIn(at: string | Date, timeZone: string): string | null {
+  const w = wallOf(at, timeZone);
+  return w ? dateOf(w) : null;
 }
 
-export function dayLabel(at: string, now: Date, locale: Locale, t: T): string {
-  const d = new Date(at);
-  if (sameDay(d, now)) return t("inbox.time.today");
-  const y = new Date(now);
-  y.setDate(y.getDate() - 1);
-  if (sameDay(d, y)) return t("inbox.time.yesterday");
-  const sameYear = d.getFullYear() === now.getFullYear();
-  return d.toLocaleDateString(locale, { day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) });
+export function dayLabel(at: string, now: Date, timeZone: string, locale: Locale, t: T): string {
+  const day = dayIn(at, timeZone);
+  const today = dayIn(now, timeZone);
+  if (!day || !today) return "";
+  if (day === today) return t("inbox.time.today");
+  if (day === addDays(today, -1)) return t("inbox.time.yesterday");
+  const sameYear = day.slice(0, 4) === today.slice(0, 4);
+  return dateSaid(day, locale, { day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
-export function listTime(at: string, now: Date, locale: Locale, t: T): string {
-  const d = new Date(at);
-  if (sameDay(d, now)) return d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
-  return dayLabel(at, now, locale, t);
+export function listTime(at: string, now: Date, biz: Pick<BizClock, "timeZone" | "clock">, locale: Locale, t: T): string {
+  if (dayIn(at, biz.timeZone) === dayIn(now, biz.timeZone)) return instantTime(at, biz, locale);
+  return dayLabel(at, now, biz.timeZone, locale, t);
 }
 
 export type ThreadRow = { kind: "day"; key: string; at: string } | { kind: "item"; key: string; item: ThreadItem };
 
-/** Thread items (oldest first) with a separator wherever the day changes. */
-export function withDaySeparators(items: ThreadItem[]): ThreadRow[] {
+/** Thread items (oldest first) with a separator wherever the business's day changes. */
+export function withDaySeparators(items: ThreadItem[], timeZone: string): ThreadRow[] {
   const rows: ThreadRow[] = [];
-  let last: Date | null = null;
+  let last: string | null | undefined;
   for (const item of items) {
-    const d = new Date(item.at);
-    if (!last || !sameDay(last, d)) rows.push({ kind: "day", key: `day-${item.at}`, at: item.at });
+    const day = dayIn(item.at, timeZone);
+    if (last === undefined || day !== last) rows.push({ kind: "day", key: `day-${item.at}`, at: item.at });
     rows.push({ kind: "item", key: item.id, item });
-    last = d;
+    last = day;
   }
   return rows;
 }
@@ -326,37 +333,35 @@ export function modeLine(
 export type DayGroup = "today" | "yesterday" | "week" | "older";
 export const DAY_GROUPS: readonly DayGroup[] = ["today", "yesterday", "week", "older"];
 
-/** Whole calendar days between two moments, in the phone's zone. */
-function daysBetween(at: Date, now: Date): number {
-  const a = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
-  const b = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  return Math.round((b - a) / 86_400_000);
-}
-
 /**
  * Hoy, Ayer, Esta semana or Anteriores, from the last message. «Esta semana»
  * is the calendar week, Monday on, as the design reads it (demo: Wednesday 18
  * → Monday 16 is this week, Thursday 12 is earlier).
  */
-export function dayGroupOf(at: string | null | undefined, now: Date): DayGroup {
+export function dayGroupOf(at: string | null | undefined, now: Date, timeZone: string): DayGroup {
   if (!at) return "older";
-  const days = daysBetween(new Date(at), now);
+  // Whole days on the business's calendar (spec 091, R6.2); one that does not parse is «older», as before.
+  const days = daysBefore(at, now, timeZone);
+  const today = wallOf(now, timeZone);
+  if (days === null || !today) return "older";
   if (days <= 0) return "today";
   if (days === 1) return "yesterday";
-  const sinceMonday = (now.getDay() + 6) % 7;
-  if (days <= sinceMonday) return "week";
+  // `weekday` is 0 on Monday: the days since this week's Monday.
+  if (days <= today.weekday) return "week";
   return "older";
 }
 
-/** A row's time (design §3.8): «10:42» today, «Ayer», «lun» this week, «12 nov» before. */
-export function rowTime(at: string, now: Date, locale: Locale, t: T): string {
-  const d = new Date(at);
-  const group = dayGroupOf(at, now);
-  if (group === "today") return d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+/** A row's time (design §3.8): «10:42» (or «10:42 a. m.») today, «Ayer», «lun» this week, «12 nov» before — the business's day. */
+export function rowTime(at: string, now: Date, biz: Pick<BizClock, "timeZone" | "clock">, locale: Locale, t: T): string {
+  const group = dayGroupOf(at, now, biz.timeZone);
+  if (group === "today") return instantTime(at, biz, locale);
   if (group === "yesterday") return t("inbox.time.yesterday");
-  if (group === "week") return d.toLocaleDateString(locale, { weekday: "short" }).replace(/\.$/, "");
-  const sameYear = d.getFullYear() === now.getFullYear();
-  return d.toLocaleDateString(locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).replace(/\.$/, "");
+  const day = dayIn(at, biz.timeZone);
+  const today = dayIn(now, biz.timeZone);
+  if (!day || !today) return "";
+  if (group === "week") return dateSaid(day, locale, { weekday: "short" }).replace(/\.$/, "");
+  const sameYear = day.slice(0, 4) === today.slice(0, 4);
+  return dateSaid(day, locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).replace(/\.$/, "");
 }
 
 export function isWaitingRow(c: Pick<Conversation, "state" | "assignee">): boolean {
@@ -381,14 +386,14 @@ function push(out: InboxEntry[], section: InboxSection, rows: Conversation[], pi
  * in the order the API sends them. `pinWaiting` only for «Abiertas» without a
  * search; any other view is already one kind.
  */
-export function inboxEntries(items: readonly Conversation[], now: Date, opts: { pinWaiting: boolean; keyPrefix?: string } = { pinWaiting: false }): InboxEntry[] {
+export function inboxEntries(items: readonly Conversation[], now: Date, timeZone: string, opts: { pinWaiting: boolean; keyPrefix?: string } = { pinWaiting: false }): InboxEntry[] {
   const out: InboxEntry[] = [];
   const prefix = opts.keyPrefix ?? "";
   const pinned = opts.pinWaiting ? items.filter(isWaitingRow) : [];
   const rest = opts.pinWaiting ? items.filter((c) => !isWaitingRow(c)) : [...items];
   push(out, "waiting", pinned, true, prefix);
   const byDay = new Map<DayGroup, Conversation[]>(DAY_GROUPS.map((g) => [g, []]));
-  for (const c of rest) byDay.get(dayGroupOf(c.last_message?.at, now))!.push(c);
+  for (const c of rest) byDay.get(dayGroupOf(c.last_message?.at, now, timeZone))!.push(c);
   for (const g of DAY_GROUPS) push(out, g, byDay.get(g)!, false, prefix);
   return out;
 }

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
 import { endpoints, type Detail, type NextBooking } from "@/api/endpoints";
-import { useConversation, useSuggestedTags } from "@/api/hooks";
+import { useConversation, useMe, useSuggestedTags } from "@/api/hooks";
 import { keys } from "@/api/query";
 import { demo } from "@/api/reservas";
 import { useBizToday, useHasReservas, useReservasConfig } from "@/api/reservas-hooks";
@@ -13,6 +13,7 @@ import { channelName, channelOf, eventText, handleLabel, initialsOf } from "@/fe
 import { ModePill } from "@/features/inbox/thread/mode";
 import { relativeDay } from "@/features/reservas/format";
 import { useLocale, useT } from "@/i18n/t";
+import { dateSaid, instantTime, localDay, useBizClockOf, wireTime, type ClockFormat } from "@/lib/biz-clock";
 import { clock } from "@/lib/format";
 import { haptics } from "@/motion/haptics";
 import { glassAvailable } from "@/theme/glass";
@@ -51,6 +52,8 @@ export default function Contacto() {
   const hasReservas = useHasReservas();
   const config = useReservasConfig(hasReservas);
   const today = useBizToday(config.data);
+  // Spec 091 (R6.2): the contact's dates and times are the business's, in its format.
+  const biz = useBizClockOf(useMe().data?.business);
   const d = detail.data;
   const photo = useAvatarSource(id, Boolean(d?.contact.has_avatar));
 
@@ -130,7 +133,9 @@ export default function Contacto() {
         <ModePill d={d} />
       </View>
 
-      {hasReservas && today ? <NextReservation next={nextOf(d.contact.next_booking, t) ?? demo?.nextFor(d.contact.name) ?? null} today={today} /> : null}
+      {hasReservas && today ? (
+        <NextReservation next={nextOf(d.contact.next_booking, t) ?? demo?.nextFor(d.contact.name) ?? null} today={today} clock={config.data?.clock ?? biz.clock} />
+      ) : null}
 
       {d.summary ? (
         <Card>
@@ -154,7 +159,7 @@ export default function Contacto() {
         {d.contact.first_message_at ? (
           <Field
             label={t("inbox.panel.first")}
-            value={new Date(d.contact.first_message_at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" })}
+            value={dayText(d.contact.first_message_at, biz.timeZone, locale, { day: "numeric", month: "long", year: "numeric" })}
             icon={icons.clock}
           />
         ) : null}
@@ -282,7 +287,7 @@ export default function Contacto() {
               {i > 0 ? <Divider /> : null}
               <Text variant="callout">{eventText(a.kind, a.actor, a.detail ?? null, t)}</Text>
               <Text variant="caption" tone="mutedForeground">
-                {`${new Date(a.at).toLocaleDateString(locale, { day: "numeric", month: "short" })} · ${clock(a.at, locale)}`}
+                {`${dayText(a.at, biz.timeZone, locale, { day: "numeric", month: "short" })} · ${instantTime(a.at, biz, locale)}`}
               </Text>
             </View>
           ))
@@ -297,7 +302,7 @@ export default function Contacto() {
  * peinado con Marcos» — and the way to it: the sheet closes and Reservas opens
  * on that day with the reservation's own sheet. No reservation, no row.
  */
-function NextReservation({ next, today }: { next: { id: string; date: string; start: string; label: string } | null; today: string }) {
+function NextReservation({ next, today, clock: format }: { next: { id: string; date: string; start: string; label: string } | null; today: string; clock: ClockFormat }) {
   const t = useT();
   const locale = useLocale();
   if (!next) return null;
@@ -305,7 +310,7 @@ function NextReservation({ next, today }: { next: { id: string; date: string; st
     <Group testID="contact-next">
       <RowButton
         title={t("app.contact.next")}
-        subtitle={t("app.contact.next.value", { day: relativeDay(next.date, today, locale, t), time: next.start, label: next.label })}
+        subtitle={t("app.contact.next.value", { day: relativeDay(next.date, today, locale, t), time: wireTime(next.start, format, locale), label: next.label })}
         icon={icons.calendar}
         tone="primaryText"
         accessibilityHint={t("app.contact.next.hint")}
@@ -353,6 +358,12 @@ const styles = StyleSheet.create({
 });
 
 /** The contact's next reservation (043 §1 `contact.next_booking`), as the row says it. */
+/** An instant's day on the business's calendar, as `toLocaleDateString` writes it; "" when it does not parse. */
+function dayText(at: string, timeZone: string, locale: ReturnType<typeof useLocale>, options: Intl.DateTimeFormatOptions): string {
+  const day = localDay(new Date(at), timeZone);
+  return day ? dateSaid(day, locale, options) : "";
+}
+
 function nextOf(b: NextBooking | null | undefined, t: ReturnType<typeof useT>): { id: string; date: string; start: string; label: string } | null {
   if (!b) return null;
   const label = b.service_name ?? (b.party_size != null ? t("reservas.party", { n: b.party_size, unit: t("reservas.unit.other") }) : "");

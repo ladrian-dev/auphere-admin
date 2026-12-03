@@ -2569,6 +2569,37 @@
         "title": "EventOut",
         "type": "object"
       },
+      "FirstNoticePatchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "maximum": 72.0,
+            "minimum": 12.0,
+            "title": "Hours"
+          }
+        },
+        "title": "FirstNoticePatchIn",
+        "type": "object"
+      },
       "GoogleRedeemIn": {
         "properties": {
           "app_version": {
@@ -3216,6 +3247,14 @@
       "LiteBusinessOut": {
         "description": "Spec 045 (R5.1): el horario del perfil del negocio y su zona. La app lo\nlee para «silenciar fuera de horario»; se edita en la web (Reservas).",
         "properties": {
+          "clock": {
+            "enum": [
+              "12h",
+              "24h"
+            ],
+            "title": "Clock",
+            "type": "string"
+          },
           "hours": {
             "anyOf": [
               {
@@ -3254,6 +3293,7 @@
         },
         "required": [
           "timezone",
+          "clock",
           "hours",
           "hours_label"
         ],
@@ -4605,6 +4645,35 @@
         "title": "NoteOut",
         "type": "object"
       },
+      "NoticeSettings": {
+        "description": "Spec 091 (5.1): un aviso automático, en horas antes de la cita. ``min`` y\n``max`` los da el servidor.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hours": {
+            "title": "Hours",
+            "type": "integer"
+          },
+          "max": {
+            "title": "Max",
+            "type": "integer"
+          },
+          "min": {
+            "title": "Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "hours",
+          "min",
+          "max"
+        ],
+        "title": "NoticeSettings",
+        "type": "object"
+      },
       "NoticesIn": {
         "properties": {
           "kinds": {
@@ -4652,6 +4721,64 @@
           "quiet_outside_hours"
         ],
         "title": "NoticesOut",
+        "type": "object"
+      },
+      "NoticesPatchIn": {
+        "additionalProperties": false,
+        "description": "Spec 091 (5.1): cada subcampo es opcional; se cambia solo lo que viene.",
+        "properties": {
+          "first": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstNoticePatchIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quiet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuietPatchIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "second": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecondNoticePatchIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "NoticesPatchIn",
+        "type": "object"
+      },
+      "NoticesSettings": {
+        "properties": {
+          "first": {
+            "$ref": "#/components/schemas/NoticeSettings"
+          },
+          "quiet": {
+            "$ref": "#/components/schemas/QuietSettings"
+          },
+          "second": {
+            "$ref": "#/components/schemas/NoticeSettings"
+          }
+        },
+        "required": [
+          "first",
+          "second",
+          "quiet"
+        ],
+        "title": "NoticesSettings",
         "type": "object"
       },
       "NotificationOut": {
@@ -5247,6 +5374,79 @@
         "title": "PushIn",
         "type": "object"
       },
+      "QuietPatchIn": {
+        "additionalProperties": false,
+        "description": "Sin ``enabled``: la franja no se apaga (``extra=\"forbid\"`` → 422).",
+        "properties": {
+          "from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "maximum": 23.0,
+            "minimum": 18.0,
+            "title": "From"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "maximum": 11.0,
+            "minimum": 5.0,
+            "title": "Until"
+          }
+        },
+        "title": "QuietPatchIn",
+        "type": "object"
+      },
+      "QuietSettings": {
+        "description": "Spec 091 (5.1, 5.6): la franja sin avisos, en horas en punto de la zona del\nnegocio, con sus márgenes. No tiene ``enabled``: no se apaga.",
+        "properties": {
+          "from": {
+            "title": "From",
+            "type": "integer"
+          },
+          "from_max": {
+            "title": "From Max",
+            "type": "integer"
+          },
+          "from_min": {
+            "title": "From Min",
+            "type": "integer"
+          },
+          "until": {
+            "title": "Until",
+            "type": "integer"
+          },
+          "until_max": {
+            "title": "Until Max",
+            "type": "integer"
+          },
+          "until_min": {
+            "title": "Until Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "until",
+          "from_min",
+          "from_max",
+          "until_min",
+          "until_max"
+        ],
+        "title": "QuietSettings",
+        "type": "object"
+      },
       "ReadAllOut": {
         "properties": {
           "marked": {
@@ -5483,6 +5683,37 @@
         "title": "ReservasTemplatesOut",
         "type": "object"
       },
+      "SecondNoticePatchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "maximum": 12.0,
+            "minimum": 2.0,
+            "title": "Hours"
+          }
+        },
+        "title": "SecondNoticePatchIn",
+        "type": "object"
+      },
       "SentOut": {
         "properties": {
           "at": {
@@ -5658,6 +5889,14 @@
             ],
             "title": "Capacity Kind"
           },
+          "clock": {
+            "enum": [
+              "12h",
+              "24h"
+            ],
+            "title": "Clock",
+            "type": "string"
+          },
           "confirmation": {
             "$ref": "#/components/schemas/ConfirmationSettings"
           },
@@ -5692,6 +5931,16 @@
             "title": "Mode",
             "type": "string"
           },
+          "notices": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoticesSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "release_unconfirmed": {
             "title": "Release Unconfirmed",
             "type": "boolean"
@@ -5720,6 +5969,7 @@
           "mode",
           "capacity_kind",
           "timezone",
+          "clock",
           "currency",
           "business_hours",
           "business_hours_label",
@@ -5776,6 +6026,16 @@
               }
             ],
             "title": "Confirmation"
+          },
+          "notices": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoticesPatchIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "release_unconfirmed": {
             "anyOf": [

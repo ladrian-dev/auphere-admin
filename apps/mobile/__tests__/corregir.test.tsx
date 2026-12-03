@@ -9,6 +9,10 @@ import { t as translate, type T } from "@/i18n/t";
 import { clearDrafts, peekDraft } from "@/lib/drafts";
 
 import { CONVERSATION, correction, MESSAGE, Providers, testClient } from "../test/fabrica-fixtures";
+import { bizClockOf } from "@/lib/biz-clock";
+
+/** Spec 091: the phone's zone in 24 h, as these screens said before the business's clock reached them. */
+const BIZ = bizClockOf(null);
 
 /**
  * Spec 047, T176 (requirement 52): «Corregir esta respuesta» in the app's
@@ -68,7 +72,7 @@ beforeEach(() => {
 });
 
 describe("under each answer of the agent (52.1)", () => {
-  const bubble = (item: ThreadItem, onCorrect = jest.fn()) => render(<MessageBubble item={item} t={t} locale="es" onOpen={jest.fn()} onCorrect={onCorrect} />);
+  const bubble = (item: ThreadItem, onCorrect = jest.fn()) => render(<MessageBubble item={item} biz={BIZ} t={t} locale="es" onOpen={jest.fn()} onCorrect={onCorrect} />);
 
   it("the agent's answers have «Corregir esta respuesta»; the contact's and a person's do not", async () => {
     const onCorrect = jest.fn();

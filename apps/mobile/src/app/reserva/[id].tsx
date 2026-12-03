@@ -120,6 +120,7 @@ export default function ReservaRoute() {
           previewLoading={services && preview.isPending && preview.fetchStatus !== "idle"}
           leadHours={config.data.waitlist.leadHours}
           today={today}
+          clock={config.data.clock}
           onBack={() => setStep("detail")}
           onConfirm={(opts) => {
             const target = r;

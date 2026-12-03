@@ -28,6 +28,8 @@ import type {
   MoreAction,
   MoveRequest,
   NewReservation,
+  NoticeSettings,
+  NoticesPatch,
   Offer,
   ResAction,
   ResConfig,
@@ -54,9 +56,45 @@ const ME = "Valeria";
 const FIRST = ["Camila", "Benjamín", "Valentina", "Matías", "Antonia", "Tomás", "Florencia", "Joaquín", "Isidora", "Vicente", "Catalina", "Agustín", "Josefa", "Martín", "Fernanda", "Diego", "Javiera", "Cristóbal", "Constanza", "Felipe"];
 const LAST = ["Rojas", "Soto", "Díaz", "González", "Muñoz", "Silva", "Torres", "Contreras", "Morales", "Fuentes", "Herrera", "Castillo", "Reyes", "Vargas", "Pérez", "Araya", "Espinoza", "Sepúlveda"];
 
+/**
+ * Spec 091 (R5.1, R5.11): Servicios' two notices as a new business is born
+ * with them — both on, 24 h and 6 h before, no notices from 9 p. m. to 8 a. m.
+ * — with the API's margins.
+ */
+const NOTICES: NoticeSettings = {
+  first: { enabled: true, hours: 24, min: 12, max: 72 },
+  second: { enabled: true, hours: 6, min: 2, max: 12 },
+  quiet: { from: 21, until: 8, fromMin: 18, fromMax: 23, untilMin: 5, untilMax: 11 },
+};
+
+/**
+ * The 422 the API gives a notice out of its margins (contracts/reservas-settings.md):
+ * the field, and its own sentence — the app says it in its words.
+ */
+function invalid(field: string, message: string): ApiError {
+  return new ApiError(422, "invalid", { code: "invalid", field, message });
+}
+
+/** The API's rules for `notices` (spec 091, 5.1): each part within its margins, the second closer than the first. */
+export function patchNotices(current: NoticeSettings | undefined, p: NoticesPatch): NoticeSettings {
+  if (!current) throw invalid("notices", "En Aforo los avisos se eligen con la confirmación.");
+  const first = { ...current.first, ...p.first };
+  const second = { ...current.second, ...p.second };
+  const quiet = { ...current.quiet, ...p.quiet };
+  if (first.hours < first.min || first.hours > first.max) throw invalid("notices.first.hours", `El primer aviso va entre ${first.min} y ${first.max} horas antes.`);
+  if (second.hours < second.min || second.hours > second.max) throw invalid("notices.second.hours", `El segundo aviso va entre ${second.min} y ${second.max} horas antes.`);
+  if (second.hours >= first.hours) throw invalid("notices.second.hours", "El segundo aviso tiene que salir más cerca de la cita que el primero.");
+  if (quiet.from < quiet.fromMin || quiet.from > quiet.fromMax) throw invalid("notices.quiet.from", "La franja sin avisos empieza fuera de sus márgenes.");
+  if (quiet.until < quiet.untilMin || quiet.until > quiet.untilMax) throw invalid("notices.quiet.until", "La franja sin avisos termina fuera de sus márgenes.");
+  return { first, second, quiet };
+}
+
 const SERVICES_CONFIG: ResConfig = {
   mode: "services",
   timezone: TZ,
+  // The design's screenshots are in 24 h; a 12 h business is a fixture of its own (spec 091).
+  clock: "24h",
+  notices: NOTICES,
   currency: "USD",
   hours: [
     ...([1, 2, 3, 4, 5] as const).map((weekday) => ({ weekday, open: 9 * 60, close: 19 * 60 })),
@@ -92,6 +130,7 @@ const SERVICES_CONFIG: ResConfig = {
 const CAPACITY_CONFIG = (today: LocalDate): ResConfig => ({
   mode: "capacity",
   timezone: TZ,
+  clock: "24h",
   currency: "USD",
   hours: ([1, 2, 3, 4, 5, 6, 7] as const).map((weekday) => ({ weekday, open: 13 * 60, close: 23 * 60 + 30 })),
   hoursLabel: "todos los días, comida 13:00–15:00 y cena 20:00–22:00; domingo sin cena",
@@ -619,7 +658,7 @@ export function createDemo(mode: Mode, state: "empty" | "error" | "slow" | null,
         nav,
         client: { ...me.client, modules: [...me.client.modules, "reservas"] },
         reservas: { mode, capacity_kind: mode === "capacity" ? "restaurant" : null },
-        business: { timezone: TZ, hours: null, hours_label: config.hoursLabel },
+        business: { timezone: TZ, clock: config.clock ?? "24h", hours: null, hours_label: config.hoursLabel },
       };
     },
 
@@ -871,6 +910,7 @@ export function createDemo(mode: Mode, state: "empty" | "error" | "slow" | null,
     patchConfig: (b: ConfigPatch, version) =>
       write(() => {
         if (version !== config.version) throw new ApiError(412, "stale");
+        const notices = b.notices ? patchNotices(config.notices, b.notices) : config.notices;
         config = {
           ...config,
           version: config.version + 1,
@@ -879,6 +919,7 @@ export function createDemo(mode: Mode, state: "empty" | "error" | "slow" | null,
           capacity: config.capacity ? { ...config.capacity, ...b.capacity } : null,
           agent: b.agent ? { ...b.agent } : config.agent,
           reminders: b.reminders ?? config.reminders,
+          ...(notices ? { notices } : {}),
         };
         return clone(config);
       }),

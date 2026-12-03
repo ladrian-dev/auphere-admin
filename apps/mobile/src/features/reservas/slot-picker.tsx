@@ -3,7 +3,7 @@ import Animated from "react-native-reanimated";
 
 import type { FreeSlot, ResConfig } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
-import { hhmm, isBefore, openSpans, type LocalDate, type Minutes, type WallTime } from "@/lib/reservas-model";
+import { hhmm, isBefore, openSpans, timeOf, type LocalDate, type Minutes, type TimeStyle, type WallTime } from "@/lib/reservas-model";
 import { haptics } from "@/motion/haptics";
 import { contentFade, DrawCheck } from "@/motion/micro";
 import { RADII, TOUCH, useTheme } from "@/theme/theme";
@@ -155,6 +155,7 @@ export function SlotGroups({
   onRetry,
   empty,
   anyPro,
+  style,
   t,
 }: {
   groups: SlotGroup[];
@@ -167,9 +168,13 @@ export function SlotGroups({
   empty: string;
   /** «Cualquiera» is chosen: the screen reader says who would do each time. */
   anyPro: boolean;
+  /** Spec 091 (R1.4): the business's format and the app's words. */
+  style: TimeStyle;
   t: T;
 }) {
   const { colors } = useTheme();
+  // «10:30 a. m.» is about twice «10:30»: in 12 h the rows are of three, so no time is cut.
+  const perRow = style.clock === "12h" ? 3 : 4;
   if (loading) return <Skeleton rows={2} label={t("reservas.new.slots.loading")} />;
   if (error) {
     return (
@@ -204,13 +209,13 @@ export function SlotGroups({
               const taken = c.state === "taken";
               const label = taken
                 ? c.left !== null
-                  ? t("reservas.new.slot.a11y.full", { time: hhmm(c.time) })
-                  : t("reservas.form.slot.taken", { time: hhmm(c.time) })
+                  ? t("reservas.new.slot.a11y.full", { time: timeOf(c.time, style) })
+                  : t("reservas.form.slot.taken", { time: timeOf(c.time, style) })
                 : c.left !== null
-                  ? t("reservas.new.slot.a11y.left", { time: hhmm(c.time), n: c.left })
+                  ? t("reservas.new.slot.a11y.left", { time: timeOf(c.time, style), n: c.left })
                   : c.pro
-                    ? t("reservas.new.slot.a11y", { time: hhmm(c.time), pro: c.pro.name })
-                    : hhmm(c.time);
+                    ? t("reservas.new.slot.a11y", { time: timeOf(c.time, style), pro: c.pro.name })
+                    : timeOf(c.time, style);
               return (
                 <Pressable
                   key={c.time}
@@ -229,6 +234,7 @@ export function SlotGroups({
                   testID={`slot-${hhmm(c.time)}`}
                   style={({ pressed }) => [
                     styles.slot,
+                    perRow === 3 ? styles.slotWide : null,
                     {
                       backgroundColor: on ? colors.selection : taken ? "transparent" : pressed ? colors.muted : colors.card,
                       borderColor: on ? colors.selection : taken ? "transparent" : colors.controlBorder,
@@ -249,7 +255,7 @@ export function SlotGroups({
                       maxFontSizeMultiplier={1.4}
                       numberOfLines={1}
                     >
-                      {hhmm(c.time)}
+                      {timeOf(c.time, style)}
                     </Text>
                   </View>
                   {c.left !== null ? (
@@ -264,9 +270,9 @@ export function SlotGroups({
                 </Pressable>
               );
             })}
-            {/* Empty places to finish the last row of four, so its times are as wide as the others. */}
-            {Array.from({ length: (4 - (g.cells.length % 4)) % 4 }, (_, i) => (
-              <View key={`filler-${i}`} testID="slot-filler" style={[styles.slot, styles.filler]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" />
+            {/* Empty places to finish the last row, so its times are as wide as the others. */}
+            {Array.from({ length: (perRow - (g.cells.length % perRow)) % perRow }, (_, i) => (
+              <View key={`filler-${i}`} testID="slot-filler" style={[styles.slot, perRow === 3 ? styles.slotWide : null, styles.filler]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none" />
             ))}
           </View>
         </View>
@@ -294,6 +300,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 4,
   },
+  slotWide: { flexBasis: "30%" },
   slotLine: { flexDirection: "row", alignItems: "center", gap: 4 },
   struck: { textDecorationLine: "line-through" },
   filler: { borderColor: "transparent" },

@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, Switch, View } from "react-native";
 
 import type { FreeSlot, MoveRequest, ResConfig, Reservation } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
-import { earliestFrom, hhmm, nextOpenDays, type LocalDate, type WallTime } from "@/lib/reservas-model";
+import { earliestFrom, nextOpenDays, timeOf, timeStyle, type LocalDate, type WallTime } from "@/lib/reservas-model";
 import { haptics } from "@/motion/haptics";
 import { RADII, TOUCH, useTheme } from "@/theme/theme";
 import { Button, IconButton } from "@/ui/button";
@@ -61,6 +61,8 @@ export function MoveForm({
   locale: Locale;
 }) {
   const { colors } = useTheme();
+  // Spec 091 (R1.4): the business's format, the app's words.
+  const style = timeStyle(config, locale);
   const services = config.mode === "services" ? config.services : null;
   const cap = config.mode === "capacity" ? config.capacity : null;
   const svc = services?.catalog.find((s) => s.id === r.service?.id) ?? null;
@@ -105,8 +107,8 @@ export function MoveForm({
 
   const summary = picked
     ? services
-      ? t("reservas.new.summary.services", { day: relativeDay(date, today, locale, t), time: hhmm(picked.time), service: r.service?.name ?? "", pro: firstName(picked.pro?.name ?? team.find((p) => p.id === proId)?.name ?? "") })
-      : t("reservas.new.summary.capacity", { day: relativeDay(date, today, locale, t), time: hhmm(picked.time), party: party(size, cap?.unit ?? "", t) })
+      ? t("reservas.new.summary.services", { day: relativeDay(date, today, locale, t), time: timeOf(picked.time, style), service: r.service?.name ?? "", pro: firstName(picked.pro?.name ?? team.find((p) => p.id === proId)?.name ?? "") })
+      : t("reservas.new.summary.capacity", { day: relativeDay(date, today, locale, t), time: timeOf(picked.time, style), party: party(size, cap?.unit ?? "", t) })
     : t("reservas.new.pick");
   const notifyLabel = t("reservas.move.notify", { name: firstName(name) });
 
@@ -118,7 +120,7 @@ export function MoveForm({
             {t("reservas.move.title")}
           </Text>
           <Text variant="callout" tone="mutedForeground">
-            {t("reservas.move.subtitle", { name, when: when(r, today, locale, t) })}
+            {t("reservas.move.subtitle", { name, when: when(r, today, locale, t, style) })}
           </Text>
         </View>
         {onClose ? <IconButton icon={icons.close} label={t("reservas.form.close")} tone="foreground" onPress={onClose} /> : null}
@@ -177,6 +179,7 @@ export function MoveForm({
           onRetry={onRetrySlots}
           empty={services ? t("reservas.new.noSlots") : t("reservas.new.noSlots.capacity")}
           anyPro={services !== null && proId === null}
+          style={style}
           t={t}
         />
         {tried && !picked ? (

@@ -2,7 +2,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import type { DayOccupancy, Reservation, ResConfig, Slot } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
-import { addDays, isClosed, occupancyLevel, slotsOfDay, type LocalDate } from "@/lib/reservas-model";
+import { addDays, isClosed, occupancyLevel, slotsOfDay, timeOf, timeStyle, type LocalDate } from "@/lib/reservas-model";
 import { haptics } from "@/motion/haptics";
 import { CARD_RADIUS, useTheme } from "@/theme/theme";
 import type { Palette } from "@/theme/tokens.gen";
@@ -10,7 +10,7 @@ import { Group } from "@/ui/group";
 import { Icon, icons } from "@/ui/icon";
 import { Text } from "@/ui/text";
 
-import { dayNumber, dayShort, dayTitle, hhmm, weekdayShort } from "./format";
+import { dayNumber, dayShort, dayTitle, weekdayShort } from "./format";
 
 /** Cells of the week's meter: each is a tenth of the day's open hours. */
 const METER = 10;
@@ -127,6 +127,7 @@ export function WeekHeat({
   locale: Locale;
 }) {
   const { colors, radius } = useTheme();
+  const style = timeStyle(config, locale);
   const days = Array.from({ length: 7 }, (_, i) => addDays(from, i));
   const times = [...new Set((config.capacity?.shifts ?? []).flatMap((s) => {
     const out: number[] = [];
@@ -142,8 +143,9 @@ export function WeekHeat({
             <View style={styles.heatRow}>
               <View style={styles.heatDay} />
               {times.map((m) => (
-                <Text key={m} variant="caption" tone="mutedForeground" style={styles.heatHead} maxFontSizeMultiplier={1.3} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-                  {hhmm(m)}
+                // Spec 091: in 12 h the column keeps its width — the time over its «p. m.», never cut.
+                <Text key={m} variant="caption" tone="mutedForeground" style={styles.heatHead} maxFontSizeMultiplier={1.3} numberOfLines={style.clock === "12h" ? 2 : 1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                  {style.clock === "12h" ? timeOf(m, style).replace(" ", "\n") : timeOf(m, style)}
                 </Text>
               ))}
             </View>
@@ -172,8 +174,8 @@ export function WeekHeat({
                         accessibilityRole="button"
                         accessibilityLabel={
                           s.blocked
-                            ? t("reservas.heat.cell.blocked", { day: dayTitle(d, locale), time: hhmm(m) })
-                            : t("reservas.heat.cell", { day: dayTitle(d, locale), time: hhmm(m), inside: s.inside, capacity: s.capacity })
+                            ? t("reservas.heat.cell.blocked", { day: dayTitle(d, locale), time: timeOf(m, style) })
+                            : t("reservas.heat.cell", { day: dayTitle(d, locale), time: timeOf(m, style), inside: s.inside, capacity: s.capacity })
                         }
                         onPress={() => onCell(d, m)}
                         style={({ pressed }) => [

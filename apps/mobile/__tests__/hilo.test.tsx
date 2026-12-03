@@ -5,6 +5,10 @@ import { eventText, withDaySeparators } from "@/features/inbox/model";
 import { EventLine, MessageBubble } from "@/features/inbox/thread/bubble";
 import { motionFor } from "@/motion/use-motion";
 import { t as translate, type MessageKey } from "@/i18n/t";
+import { bizClockOf } from "@/lib/biz-clock";
+
+/** Spec 091: the phone's zone in 24 h, as these screens said before the business's clock reached them. */
+const BIZ = bizClockOf(null);
 
 /**
  * Spec 031 (T070, R5.3, R5.6, R14.7): the thread.
@@ -33,7 +37,7 @@ const msg = (o: Partial<ThreadItem>): ThreadItem =>
     ...o,
   }) as ThreadItem;
 
-const view = (item: ThreadItem, onOpen = jest.fn()) => render(<MessageBubble item={item} t={t} locale="es" onOpen={onOpen} />);
+const view = (item: ThreadItem, onOpen = jest.fn()) => render(<MessageBubble item={item} biz={BIZ} t={t} locale="es" onOpen={onOpen} />);
 
 it("the contact's message, unnamed, on its side", async () => {
   await view(msg({}));
@@ -88,7 +92,7 @@ it("system notices read as sentences, with «Tú» verbs for this person", async
 });
 
 it("days are separated", () => {
-  const rows = withDaySeparators([msg({ id: "a", at: "2026-10-07T10:00:00Z" }), msg({ id: "b", at: "2026-10-08T10:00:00Z" }), msg({ id: "c", at: "2026-10-08T11:00:00Z" })]);
+  const rows = withDaySeparators([msg({ id: "a", at: "2026-10-07T10:00:00Z" }), msg({ id: "b", at: "2026-10-08T10:00:00Z" }), msg({ id: "c", at: "2026-10-08T11:00:00Z" })], BIZ.timeZone);
   expect(rows.map((r) => r.kind)).toEqual(["day", "item", "day", "item", "item"]);
 });
 

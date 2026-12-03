@@ -121,6 +121,7 @@ export function settingsOut(c: ResConfig): S["SettingsOut"] {
         }
       : null,
     capacity_kind: cap?.kind ?? null,
+    clock: c.clock ?? "24h",
     confirmation: { enabled: c.confirmation.enabled, when: c.confirmation.when },
     currency: c.currency,
     currency_set: true,
@@ -128,6 +129,23 @@ export function settingsOut(c: ResConfig): S["SettingsOut"] {
     hours_missing: c.hoursMissing,
     location_hours: [],
     mode: c.mode,
+    // Spec 091: Servicios' notices with their margins; Aforo has none (the absence is designed).
+    ...(c.notices
+      ? {
+          notices: {
+            first: { ...c.notices.first },
+            second: { ...c.notices.second },
+            quiet: {
+              from: c.notices.quiet.from,
+              until: c.notices.quiet.until,
+              from_min: c.notices.quiet.fromMin,
+              from_max: c.notices.quiet.fromMax,
+              until_min: c.notices.quiet.untilMin,
+              until_max: c.notices.quiet.untilMax,
+            },
+          },
+        }
+      : {}),
     release_unconfirmed: false,
     reminder_enabled: c.reminders ?? saved.reminders ?? true,
     slot_step_minutes: c.services?.stepMin ?? 30,
@@ -391,6 +409,16 @@ function patchOf(body: S["SettingsPatchIn"] | null): ConfigPatch {
   if (notice !== undefined) patch.agent = { minNoticeMin: notice };
   const reminders = bool(body?.reminder_enabled);
   if (reminders !== undefined) patch.reminders = reminders;
+  const n = body?.notices;
+  if (n) {
+    const part = <K extends string>(o: Partial<Record<K, unknown>> | null | undefined, keys: readonly K[], read: (v: unknown) => unknown) =>
+      o ? Object.fromEntries(keys.map((k) => [k, read(o[k])]).filter(([, v]) => v !== undefined)) : undefined;
+    patch.notices = {
+      ...(n.first ? { first: part(n.first, ["enabled", "hours"] as const, (v) => bool(v) ?? num(v)) } : {}),
+      ...(n.second ? { second: part(n.second, ["enabled", "hours"] as const, (v) => bool(v) ?? num(v)) } : {}),
+      ...(n.quiet ? { quiet: part(n.quiet, ["from", "until"] as const, num) } : {}),
+    };
+  }
   return patch;
 }
 
