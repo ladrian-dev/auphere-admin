@@ -22,6 +22,8 @@ from pydantic import (
 )
 
 from nexus_api.services.business import rules
+from nexus_api.services.business.profile import ClockFormat
+from nexus_api.services.business.profile_edits import TIME_FORMAT_CHOICES, TimeFormatChoice
 
 Action = Literal["edit"]
 Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -91,6 +93,13 @@ class BasicsIn(_In):
     price_currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] | None = None
     eu_only: bool | None = None
     sector: SectorIn | None = None
+    #: Spec 091 (1.5): «country» (por defecto; en la base, ``NULL``), «12h» o
+    #: «24h». ``null`` o ausente no cambia nada. El valor lo comprueba el servicio
+    #: (``422 {code: "invalid_time_format", field: "time_format"}``, como el resto
+    #: de los «no» de la ficha); el esquema solo publica los tres.
+    time_format: str | None = Field(
+        default=None, json_schema_extra={"enum": list(TIME_FORMAT_CHOICES)}
+    )
     #: Spec 055: acepta que los servicios con importe pasen a la moneda nueva.
     confirm_price_change: bool = False
 
@@ -106,6 +115,13 @@ class BasicsOut(_Section):
     eu_only: bool
     #: ``None`` mientras se identifica (contrato §10).
     sector: SectorOut | None = None
+    #: Spec 091 (1.5, 1.6; ``contracts/api-fields.md`` §La ficha): el formato
+    #: elegido, el que da el país (para la etiqueta «Según el país (12 h)»), el que
+    #: manda y cómo se dicen las 15:00 en él («3:00 p. m.», «15:00»).
+    time_format: TimeFormatChoice
+    country_clock: ClockFormat
+    clock: ClockFormat
+    clock_example: str
 
 
 # ── horario ────────────────────────────────────────────────────────────────

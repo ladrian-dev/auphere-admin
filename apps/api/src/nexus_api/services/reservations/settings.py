@@ -2,6 +2,9 @@
 
 Los valores de partida por modo y, en Aforo, por tipo de negocio (la tabla del
 diseño, ``data-model.md``), y la validación de lo que el negocio cambia. Puro.
+
+Spec 091 (5.1, 5.6, 5.11, 5.13): en Servicios, los dos avisos automáticos y la
+franja sin avisos (``contracts/reservas-settings.md``).
 """
 
 from __future__ import annotations
@@ -11,6 +14,7 @@ from itertools import pairwise
 from typing import Any, Final
 
 from nexus_api.db.models.reservation import CAPACITY_KINDS, CONFIRM_WHEN, ReservationSettings
+from nexus_api.services.business.clock import ClockFormat, time_said
 
 
 class SettingsError(ValueError):
@@ -28,6 +32,51 @@ LEAD_MINUTES: Final = (60, 120, 240, 1440)
 NOTICE_MINUTES: Final = (0, 15, 30, 60, 120, 240, 1440)
 SLOT_STEPS: Final = (15, 30, 60)
 SCHEDULE_STEPS: Final = (15, 30, 60, 90, 120)
+
+#: Spec 091 (5.1): los márgenes, en horas y con los dos extremos dentro, de los dos
+#: avisos y de la franja sin avisos. Son los CHECK de 0249: la API rechaza antes
+#: con 422 y los publica en ``SettingsOut.notices`` para que nadie los copie.
+FIRST_NOTICE_HOURS: Final = (12, 72)
+SECOND_NOTICE_HOURS: Final = (2, 12)
+QUIET_FROM_HOURS: Final = (18, 23)
+QUIET_UNTIL_HOURS: Final = (5, 11)
+
+#: Los 422 de ``contracts/reservas-settings.md``.
+FIRST_NOTICE_MESSAGE: Final = (
+    f"El primer aviso va entre {FIRST_NOTICE_HOURS[0]} y {FIRST_NOTICE_HOURS[1]} horas antes."
+)
+SECOND_NOTICE_MESSAGE: Final = (
+    f"El segundo aviso va entre {SECOND_NOTICE_HOURS[0]} y {SECOND_NOTICE_HOURS[1]} horas antes."
+)
+SECOND_BEFORE_FIRST_MESSAGE: Final = (
+    "El segundo aviso tiene que salir más cerca de la cita que el primero."
+)
+
+
+def _between(margins: tuple[int, int], clock: ClockFormat) -> str:
+    """«entre las 6:00 p. m. y las 11:00 p. m.» o «entre las 18:00 y las 23:00.»,
+    con el punto final una sola vez. Siempre en español, como el resto de la frase
+    y los avisos (las horas de la franja nunca son la 1, así que siempre es «las»)."""
+    low, high = (time_said(h, 0, clock=clock, language="es") for h in margins)
+    said = f"entre las {low} y las {high}"
+    return said if said.endswith(".") else f"{said}."
+
+
+def quiet_from_message(clock: ClockFormat) -> str:
+    """El 422 de ``notices.quiet.from``, con las horas en el formato del negocio
+    (spec 091, 1.4; ``contracts/reservas-settings.md``)."""
+    return f"La franja sin avisos empieza {_between(QUIET_FROM_HOURS, clock)}"
+
+
+def quiet_until_message(clock: ClockFormat) -> str:
+    """El 422 de ``notices.quiet.until``, como :func:`quiet_from_message`."""
+    return f"La franja sin avisos termina {_between(QUIET_UNTIL_HOURS, clock)}"
+
+
+#: Las de la tabla del contrato, en 12 h: lo que dice :func:`apply_patch` sin reloj.
+QUIET_FROM_MESSAGE: Final = quiet_from_message("12h")
+QUIET_UNTIL_MESSAGE: Final = quiet_until_message("12h")
+CAPACITY_NOTICES_MESSAGE: Final = "En Aforo los avisos se eligen con la confirmación."
 
 KIND_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
     "restaurant": {
@@ -101,6 +150,14 @@ def apply_defaults(row: ReservationSettings, mode: str, capacity_kind: str | Non
     row.reminder_enabled = True
     row.confirm_enabled = True
     row.confirm_when = "24h"
+    # Spec 091 (5.1, 5.11): los avisos de partida, los de la base salvo uno: en
+    # Servicios el segundo nace encendido. Aforo no los lee (5.13).
+    row.first_notice_enabled = True
+    row.first_notice_hours = 24
+    row.second_notice_enabled = mode == "services"
+    row.second_notice_hours = 6
+    row.quiet_from_hour = 21
+    row.quiet_until_hour = 8
     if mode == "capacity":
         if capacity_kind not in CAPACITY_KINDS:
             raise SettingsError("capacity_kind", "required with capacity")
@@ -170,8 +227,14 @@ def validate_schedule(raw: Any) -> dict[str, Any]:
     return {"model": "shifts", "step_minutes": step, "shifts": clean}
 
 
-def apply_patch(row: ReservationSettings, patch: dict[str, Any]) -> None:
-    """Lo que el negocio cambia. ``mode`` y ``capacity_kind`` no: son del admin."""
+def apply_patch(
+    row: ReservationSettings, patch: dict[str, Any], *, clock: ClockFormat | None = None
+) -> None:
+    """Lo que el negocio cambia. ``mode`` y ``capacity_kind`` no: son del admin.
+
+    ``clock`` es el formato de hora efectivo del negocio (``load_clock``): los 422
+    de la franja sin avisos dicen sus horas en él. Sin él, como en la tabla del
+    contrato (12 h)."""
     if "mode" in patch or "capacity_kind" in patch:
         raise SettingsError("mode", "the mode is chosen by Auphere")
     if "waitlist" in patch:
@@ -200,11 +263,13 @@ def apply_patch(row: ReservationSettings, patch: dict[str, Any]) -> None:
         if "when" in c:
             if c["when"] not in CONFIRM_WHEN:
                 raise SettingsError("confirmation.when", f"one of {CONFIRM_WHEN}")
-            if row.mode == "services" and c["when"] != "24h":
-                raise SettingsError("confirmation.when", "services confirm 24h before")
             row.confirm_when = str(c["when"])
     if "reminder_enabled" in patch:
         row.reminder_enabled = bool(patch["reminder_enabled"])
+    if patch.get("notices") is not None:
+        if row.mode != "services":
+            raise SettingsError("notices", CAPACITY_NOTICES_MESSAGE)
+        _apply_notices(row, patch["notices"], clock=clock or "12h")
     if "release_unconfirmed" in patch:
         if row.mode != "capacity" and patch["release_unconfirmed"]:
             raise SettingsError("release_unconfirmed", "only in capacity mode")
@@ -237,12 +302,95 @@ def _apply_capacity(row: ReservationSettings, c: dict[str, Any]) -> None:
         row.schedule = validate_schedule(c["schedule"])
 
 
+def _hours(
+    raw: dict[str, Any],
+    key: str,
+    current: int,
+    margins: tuple[int, int],
+    field: str,
+    message: str,
+) -> int:
+    """La hora que queda: la que llega, si cae en ``margins``; si no llega (o
+    llega ``null``), la de ahora."""
+    value = raw.get(key)
+    if value is None:
+        return current
+    low, high = margins
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise SettingsError(field, message)
+    return value
+
+
+def _apply_notices(row: ReservationSettings, n: dict[str, Any], *, clock: ClockFormat) -> None:
+    """Spec 091 (5.1): ``notices.{first,second}.{enabled,hours}`` y
+    ``notices.quiet.{from,until}``; lo que no llega no cambia.
+
+    Se comprueba todo con los valores que quedan y solo entonces se aplica: un
+    422 no deja nada a medias. ``second < first`` vale con los dos avisos
+    encendidos o no, porque la base lo exige igual (0249)."""
+    first = n.get("first") or {}
+    second = n.get("second") or {}
+    quiet = n.get("quiet") or {}
+    first_hours = _hours(
+        first,
+        "hours",
+        row.first_notice_hours,
+        FIRST_NOTICE_HOURS,
+        "notices.first.hours",
+        FIRST_NOTICE_MESSAGE,
+    )
+    second_hours = _hours(
+        second,
+        "hours",
+        row.second_notice_hours,
+        SECOND_NOTICE_HOURS,
+        "notices.second.hours",
+        SECOND_NOTICE_MESSAGE,
+    )
+    if second_hours >= first_hours:
+        raise SettingsError("notices.second.hours", SECOND_BEFORE_FIRST_MESSAGE)
+    quiet_from = _hours(
+        quiet,
+        "from",
+        row.quiet_from_hour,
+        QUIET_FROM_HOURS,
+        "notices.quiet.from",
+        quiet_from_message(clock),
+    )
+    quiet_until = _hours(
+        quiet,
+        "until",
+        row.quiet_until_hour,
+        QUIET_UNTIL_HOURS,
+        "notices.quiet.until",
+        quiet_until_message(clock),
+    )
+    if first.get("enabled") is not None:
+        row.first_notice_enabled = bool(first["enabled"])
+    if second.get("enabled") is not None:
+        row.second_notice_enabled = bool(second["enabled"])
+    row.first_notice_hours, row.second_notice_hours = first_hours, second_hours
+    row.quiet_from_hour, row.quiet_until_hour = quiet_from, quiet_until
+
+
 __all__ = [
+    "CAPACITY_NOTICES_MESSAGE",
+    "FIRST_NOTICE_HOURS",
+    "FIRST_NOTICE_MESSAGE",
     "KIND_DEFAULTS",
     "LEAD_MINUTES",
     "NOTICE_MINUTES",
+    "QUIET_FROM_HOURS",
+    "QUIET_FROM_MESSAGE",
+    "QUIET_UNTIL_HOURS",
+    "QUIET_UNTIL_MESSAGE",
+    "SECOND_BEFORE_FIRST_MESSAGE",
+    "SECOND_NOTICE_HOURS",
+    "SECOND_NOTICE_MESSAGE",
     "SettingsError",
     "apply_defaults",
     "apply_patch",
+    "quiet_from_message",
+    "quiet_until_message",
     "validate_schedule",
 ]

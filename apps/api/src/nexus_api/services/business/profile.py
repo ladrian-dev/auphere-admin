@@ -53,6 +53,9 @@ DEFAULT_WALLET_CURRENCY: Final = "USD"
 
 DeductionSource = Literal["web", "phone", "partner", "browser", "default"]
 
+#: Cómo se dicen las horas de un negocio (spec 091, research D1).
+ClockFormat = Literal["12h", "24h"]
+
 
 # ── países ──────────────────────────────────────────────────────────────────
 
@@ -67,11 +70,25 @@ class Country:
     eu_eea: bool
     #: ISO 639-1: el idioma en el que se proponen los datos leídos.
     language: str
+    #: Spec 091 (research D1): «12h» en los países que CLDR 47 da en 12 h para su
+    #: idioma principal; copiado una vez y escrito aquí, no preguntado a ICU.
+    clock: ClockFormat = "24h"
 
 
-def _c(tz: str | tuple[str, ...], currency: str, *, eu: bool = False, lang: str = "es") -> Country:
+def _c(
+    tz: str | tuple[str, ...],
+    currency: str,
+    *,
+    eu: bool = False,
+    lang: str = "es",
+    clock: ClockFormat = "24h",
+) -> Country:
     return Country(
-        timezones=(tz,) if isinstance(tz, str) else tz, currency=currency, eu_eea=eu, language=lang
+        timezones=(tz,) if isinstance(tz, str) else tz,
+        currency=currency,
+        eu_eea=eu,
+        language=lang,
+        clock=clock,
     )
 
 
@@ -90,8 +107,8 @@ COUNTRIES: Final[dict[str, Country]] = {
     "IE": _c("Europe/Dublin", "EUR", eu=True, lang="en"),
     "AT": _c("Europe/Vienna", "EUR", eu=True, lang="de"),
     "FI": _c("Europe/Helsinki", "EUR", eu=True, lang="fi"),
-    "GR": _c("Europe/Athens", "EUR", eu=True, lang="el"),
-    "CY": _c("Asia/Nicosia", "EUR", eu=True, lang="el"),
+    "GR": _c("Europe/Athens", "EUR", eu=True, lang="el", clock="12h"),
+    "CY": _c("Asia/Nicosia", "EUR", eu=True, lang="el", clock="12h"),
     "MT": _c("Europe/Malta", "EUR", eu=True, lang="en"),
     "SK": _c("Europe/Bratislava", "EUR", eu=True, lang="sk"),
     "SI": _c("Europe/Ljubljana", "EUR", eu=True, lang="sl"),
@@ -128,6 +145,7 @@ COUNTRIES: Final[dict[str, Country]] = {
         ),
         "USD",
         lang="en",
+        clock="12h",
     ),
     "CA": _c(
         (
@@ -140,6 +158,7 @@ COUNTRIES: Final[dict[str, Country]] = {
         ),
         "CAD",
         lang="en",
+        clock="12h",
     ),
     "MX": _c(
         (
@@ -153,25 +172,26 @@ COUNTRIES: Final[dict[str, Country]] = {
             "America/Tijuana",
         ),
         "MXN",
+        clock="12h",
     ),
-    "GT": _c("America/Guatemala", "GTQ"),
-    "SV": _c("America/El_Salvador", "USD"),
-    "HN": _c("America/Tegucigalpa", "HNL"),
-    "NI": _c("America/Managua", "NIO"),
-    "CR": _c("America/Costa_Rica", "CRC"),
+    "GT": _c("America/Guatemala", "GTQ", clock="12h"),
+    "SV": _c("America/El_Salvador", "USD", clock="12h"),
+    "HN": _c("America/Tegucigalpa", "HNL", clock="12h"),
+    "NI": _c("America/Managua", "NIO", clock="12h"),
+    "CR": _c("America/Costa_Rica", "CRC", clock="12h"),
     # Panamá cobra en dólares (el balboa no circula en billetes).
-    "PA": _c("America/Panama", "USD"),
-    "CU": _c("America/Havana", "CUP"),
-    "DO": _c("America/Santo_Domingo", "DOP"),
-    "PR": _c("America/Puerto_Rico", "USD"),
+    "PA": _c("America/Panama", "USD", clock="12h"),
+    "CU": _c("America/Havana", "CUP", clock="12h"),
+    "DO": _c("America/Santo_Domingo", "DOP", clock="12h"),
+    "PR": _c("America/Puerto_Rico", "USD", clock="12h"),
     # América del Sur
-    "CO": _c("America/Bogota", "COP"),
+    "CO": _c("America/Bogota", "COP", clock="12h"),
     # Venezuela pone sus precios en dólares de hecho: es lo que se propone.
-    "VE": _c("America/Caracas", "USD"),
-    "EC": _c(("America/Guayaquil", "Pacific/Galapagos"), "USD"),
-    "PE": _c("America/Lima", "PEN"),
-    "BO": _c("America/La_Paz", "BOB"),
-    "CL": _c(("America/Santiago", "America/Punta_Arenas", "Pacific/Easter"), "CLP"),
+    "VE": _c("America/Caracas", "USD", clock="12h"),
+    "EC": _c(("America/Guayaquil", "Pacific/Galapagos"), "USD", clock="12h"),
+    "PE": _c("America/Lima", "PEN", clock="12h"),
+    "BO": _c("America/La_Paz", "BOB", clock="12h"),
+    "CL": _c(("America/Santiago", "America/Punta_Arenas", "Pacific/Easter"), "CLP", clock="12h"),
     "AR": _c(
         (
             "America/Argentina/Buenos_Aires",
@@ -181,9 +201,10 @@ COUNTRIES: Final[dict[str, Country]] = {
             "America/Argentina/Ushuaia",
         ),
         "ARS",
+        clock="12h",
     ),
-    "UY": _c("America/Montevideo", "UYU"),
-    "PY": _c("America/Asuncion", "PYG"),
+    "UY": _c("America/Montevideo", "UYU", clock="12h"),
+    "PY": _c("America/Asuncion", "PYG", clock="12h"),
     "BR": _c(
         (
             "America/Sao_Paulo",
@@ -410,6 +431,18 @@ def business_language(country: str | None) -> str:
     """El idioma en el que se proponen los datos leídos del negocio."""
     found = COUNTRIES.get(country) if country else None
     return found.language if found else "es"
+
+
+def business_clock(country: str | None, chosen: str | None = None) -> ClockFormat:
+    """Cómo se dicen las horas del negocio (spec 091, requisitos 1.1 y 1.6): el
+    formato elegido en la ficha si lo hay; si no, el de la línea de su país; sin
+    país, o con uno que no está en la tabla, «24h», como hoy."""
+    if chosen == "12h":
+        return "12h"
+    if chosen == "24h":
+        return "24h"
+    found = COUNTRIES.get(country) if country else None
+    return found.clock if found else "24h"
 
 
 def eu_by_default(country: str | None) -> bool:
@@ -640,10 +673,12 @@ __all__ = [
     "NICHE_MIN",
     "TEMPLATE_NICHES",
     "WALLET_CURRENCIES",
+    "ClockFormat",
     "Country",
     "Deduction",
     "NicheSuggestion",
     "TemplateNiche",
+    "business_clock",
     "business_language",
     "clean_name",
     "country_from_browser",

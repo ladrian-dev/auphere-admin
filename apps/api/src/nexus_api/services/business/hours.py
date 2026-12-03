@@ -32,7 +32,7 @@ de la transacción del llamante (RLS), y la proyección.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from itertools import pairwise
@@ -56,6 +56,7 @@ from nexus_api.db.models.business import (
     BusinessSpecialShift,
 )
 from nexus_api.services.business import rules, section_write, writes
+from nexus_api.services.business.clock import BusinessClock, ClockLanguage, time_said
 from nexus_api.services.business.profile import business_language
 from nexus_api.services.business.section_write import LEGACY_NICHE, SYSTEM, ensure_profile
 from nexus_api.services.business.sections import Actor
@@ -495,8 +496,39 @@ _WORDS: Final[dict[str, dict[str, Any]]] = {
 }
 
 
+def _language(locale: str | None) -> ClockLanguage:
+    return "en" if (locale or "").lower().startswith("en") else "es"
+
+
 def _locale(locale: str | None) -> dict[str, Any]:
-    return _WORDS["en"] if (locale or "").lower().startswith("en") else _WORDS["es"]
+    return _WORDS[_language(locale)]
+
+
+def _teller(clock: BusinessClock | None, locale: str | None) -> Callable[[int], str]:
+    """Cómo se dice un extremo de turno (minutos desde la medianoche del día que
+    abre) — spec 091, T022 (research D3 y D4).
+
+    Sin reloj o en 24 h, ``_fmt``: los bytes de hoy («00:00» para un cierre a
+    medianoche). En 12 h, ``time_said`` en el idioma de la frase: «5:30 p. m.»,
+    y un cierre a medianoche o del día siguiente, por su hora de reloj
+    («12:00 a. m.», «2:00 a. m.»)."""
+    if clock is None or clock.clock == "24h":
+        return _fmt
+    language = _language(locale)
+
+    def said(minutes: int) -> str:
+        m = minutes % MINUTES_PER_DAY
+        return time_said(m // 60, m % 60, clock="12h", language=language)
+
+    return said
+
+
+def _sentence(template: str, inner: str) -> str:
+    """``template`` con ``inner`` dentro, sin un punto de más cuando ``inner``
+    acaba en una abreviatura («… a 2:00 p. m.» + «.»): su punto cierra también
+    la frase. En 24 h ningún ``inner`` acaba en punto, así que no cambia nada."""
+    out = template.format(inner)
+    return out[:-1] if inner.endswith(".") and out.endswith("..") else out
 
 
 def _runs(days: tuple[tuple[Shift, ...], ...]) -> list[tuple[int, int, tuple[Shift, ...]]]:
@@ -518,19 +550,24 @@ def _days_text(first: int, last: int, w: dict[str, Any]) -> str:
     return str(w["many"][first])
 
 
-def _shifts_text(shifts: tuple[Shift, ...], w: dict[str, Any]) -> str:
+def _shifts_text(
+    shifts: tuple[Shift, ...], w: dict[str, Any], say: Callable[[int], str] = _fmt
+) -> str:
     if len(shifts) == 1 and shifts[0].all_day:
         return str(w["all_day"])
     parts = []
     for s in shifts:
-        text = w["shift"].format(_fmt(s.open_min), _fmt(s.close_min))
+        text = w["shift"].format(say(s.open_min), say(s.close_min))
         parts.append(text + (w["next_day"] if s.overnight else ""))
     return f" {w['and']} ".join(parts)
 
 
-def shifts_text(shifts: Sequence[Shift], *, locale: str | None = "es") -> str:
-    """«de 10:00 a 14:00 y de 16:00 a 20:00», como en la frase."""
-    return _shifts_text(tuple(shifts), _locale(locale))
+def shifts_text(
+    shifts: Sequence[Shift], *, locale: str | None = "es", clock: BusinessClock | None = None
+) -> str:
+    """«de 10:00 a 14:00 y de 16:00 a 20:00», como en la frase. Con el reloj de un
+    negocio en 12 h, «de 10:00 a. m. a 2:00 p. m. y de 4:00 p. m. a 8:00 p. m.»."""
+    return _shifts_text(tuple(shifts), _locale(locale), _teller(clock, locale))
 
 
 def _join(items: list[str], w: dict[str, Any]) -> str:
@@ -541,25 +578,31 @@ def _join(items: list[str], w: dict[str, Any]) -> str:
     return ", ".join(items[:-1]) + last + items[-1]
 
 
-def phrase(week: Week | None, *, locale: str | None = "es") -> str | None:
+def phrase(
+    week: Week | None, *, locale: str | None = "es", clock: BusinessClock | None = None
+) -> str | None:
     """La frase del horario (requisito 10.5). Determinista: depende solo de la
-    semana. ``None`` sin horario."""
+    semana, del idioma y del formato del reloj. ``None`` sin horario.
+
+    Sin reloj, o con uno de 24 h, la frase de hoy byte a byte (spec 091, 1.3). En
+    12 h, «Abrimos lunes a viernes de 9:00 a. m. a 5:30 p. m.» (1.2)."""
     if week is None:
         return None
     w = _locale(locale)
+    say = _teller(clock, locale)
     days = week.days
     if not any(days):
         return str(w["all_closed"])
     if all(d == days[0] for d in days):
         if len(days[0]) == 1 and days[0][0].all_day:
             return str(w["all_day_every_day"])
-        return str(w["open"].format(f"{w['every_day']} {_shifts_text(days[0], w)}"))
+        return _sentence(w["open"], f"{w['every_day']} {_shifts_text(days[0], w, say)}")
     runs = _runs(days)
-    opened = [f"{_days_text(a, b, w)} {_shifts_text(s, w)}" for a, b, s in runs if s]
+    opened = [f"{_days_text(a, b, w)} {_shifts_text(s, w, say)}" for a, b, s in runs if s]
     closed = [_days_text(a, b, w) for a, b, s in runs if not s]
-    out = str(w["open"].format(_join(opened, w)))
+    out = _sentence(w["open"], _join(opened, w))
     if closed:
-        out += " " + str(w["closed"].format(_join(closed, w)))
+        out += " " + _sentence(w["closed"], _join(closed, w))
     return out
 
 

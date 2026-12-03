@@ -46,15 +46,16 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime, time
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from nexus_api.services.business.clock import BusinessClock
     from nexus_api.services.business.hours import Hours, Week
 
 WEEKDAYS: Final = (
@@ -227,24 +228,51 @@ _WORDS: Final = {
 }
 
 
-def _ranges_text(ranges: list[Range], locale: str) -> str:
-    parts = [f"{a.strftime('%H:%M')}{_DASH}{b.strftime('%H:%M')}" for a, b in ranges]
+def _hhmm_said(t: time) -> str:
+    return t.strftime("%H:%M")
+
+
+def _teller(clock: BusinessClock | None, locale: str) -> Callable[[time], str]:
+    """Cómo se dice cada extremo de un tramo (spec 091, T022): sin reloj o en 24 h,
+    ``%H:%M`` como hoy; en 12 h, ``time_said`` en el idioma de la etiqueta, como en
+    la frase del horario («9:00 a. m.», y un cierre a medianoche «12:00 a. m.»)."""
+    if clock is None or clock.clock == "24h":
+        return _hhmm_said
+    from nexus_api.services.business.clock import time_said
+
+    language: Literal["es", "en"] = "en" if locale == "en" else "es"
+
+    def said(t: time) -> str:
+        return time_said(t.hour, t.minute, clock="12h", language=language)
+
+    return said
+
+
+def _ranges_text(ranges: list[Range], locale: str, say: Callable[[time], str] = _hhmm_said) -> str:
+    parts = [f"{say(a)}{_DASH}{say(b)}" for a, b in ranges]
     return f" {_WORDS[locale]['and']} ".join(parts)
 
 
-def business_hours_label(hours: WeeklyHours, locale: str) -> str | None:
+def business_hours_label(
+    hours: WeeklyHours, locale: str, *, clock: BusinessClock | None = None
+) -> str | None:
     """La frase del horario, agrupando los días seguidos que abren igual.
 
     Espejo de ``hoursLabel`` de la consola (spec 019) para quien no tiene la
-    consola delante: la app (spec 045). ``None`` si no abre ningún día."""
+    consola delante: la app (spec 045). ``None`` si no abre ningún día.
+
+    Con el reloj de un negocio en 12 h, las horas se dicen como en la frase
+    («9:00 a. m.», y un cierre a medianoche «12:00 a. m.»); sin él o en 24 h,
+    como hoy."""
     loc = locale if locale in _NAMES else "es"
+    say = _teller(clock, loc)
     names, plurals, words = _NAMES[loc], _PLURALS[loc], _WORDS[loc]
     open_days = [i for i, d in enumerate(WEEKDAYS) if hours.get(d)]
     if not open_days:
         return None
     first = hours[WEEKDAYS[open_days[0]]]
     if len(open_days) == len(WEEKDAYS) and all(hours[d] == first for d in WEEKDAYS):
-        return f"{words['every']} {_ranges_text(first, loc)}"
+        return f"{words['every']} {_ranges_text(first, loc, say)}"
     chunks: list[str] = []
     i = 0
     while i < len(WEEKDAYS):
@@ -257,10 +285,10 @@ def business_hours_label(hours: WeeklyHours, locale: str) -> str | None:
             j += 1
         head = names[i] if not chunks else plurals[i]
         if j == i:
-            chunks.append(f"{head} {_ranges_text(ranges, loc)}")
+            chunks.append(f"{head} {_ranges_text(ranges, loc, say)}")
         else:
             last = names[j] if loc == "en" else names[j].lower()
-            chunks.append(f"{head} {words['to']} {last} {_ranges_text(ranges, loc)}")
+            chunks.append(f"{head} {words['to']} {last} {_ranges_text(ranges, loc, say)}")
         i = j + 1
     return ", ".join(chunks)
 
@@ -303,9 +331,10 @@ def week_canonical(week: Week | None) -> dict[str, list[dict[str, str]]] | None:
     return None if projected is None else week_of(projected)
 
 
-def week_label(week: Week | None, locale: str) -> str | None:
+def week_label(week: Week | None, locale: str, *, clock: BusinessClock | None = None) -> str | None:
     """La etiqueta corta de la app (spec 045), de la semana de la ficha: un
-    turno nocturno se lee de 20:00 a 02:00, como se escribe."""
+    turno nocturno se lee de 20:00 a 02:00, como se escribe. Con el reloj del
+    negocio, en su formato (spec 091)."""
     if week is None:
         return None
     ranges: WeeklyHours = {
@@ -318,4 +347,4 @@ def week_label(week: Week | None, locale: str) -> str | None:
         ]
         for i, d in enumerate(WEEKDAYS)
     }
-    return business_hours_label(ranges, locale)
+    return business_hours_label(ranges, locale, clock=clock)

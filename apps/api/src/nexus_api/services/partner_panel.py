@@ -12,6 +12,8 @@ Cinco bloques, cada uno con su periodo (48.3), y «Necesita tu atención»:
 - **Saldo disponible** y lo que hay en las bolsas (``usage_lines.balances``).
 - **Conversaciones por día** (el mes, del día 1 a hoy): «Resueltas sin persona» y
   «Pasadas a una persona», contadas por el estado de cada conversación, nunca por su texto (48.4).
+  Cada conversación cuenta en el día de **su** negocio, en su zona (spec 091, D8):
+  la de las 21:00 de Caracas es de ese día también para un partner en Madrid.
 
 «Necesita tu atención» es la regla única (``attention.py``) de cada cliente, de más
 a menos grave, cada fila con su arreglo (48.2). Sin nada que arreglar,
@@ -41,6 +43,7 @@ from nexus_api.db.models import Channel, Conversation, ConversationStatus, Tenan
 from nexus_api.services import attention_live, client_overview
 from nexus_api.services.attention import AttentionItem
 from nexus_api.services.attention_live import Client, Gate
+from nexus_api.services.console_home import business_zone_of
 from nexus_api.services.console_reporting import month_bounds
 from nexus_api.services.console_traffic import customer_conversation_ids
 from nexus_api.services.wallet.usage_lines import BAG_LINES, Balances, balances, spend
@@ -98,8 +101,11 @@ def _handed() -> sa.ColumnElement[bool]:
 
 
 async def _daily(tenant_id: uuid.UUID, since: datetime) -> dict[date, tuple[int, int]]:
-    day = sa.cast(sa.func.timezone("UTC", Conversation.created_at), sa.Date)
+    """Las conversaciones del negocio por día **de su zona** (spec 091, D8): un solo
+    ``day`` para el SELECT y el GROUP BY."""
     async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
+        zone = await business_zone_of(session, tenant_id)
+        day = sa.cast(sa.func.timezone(zone, Conversation.created_at), sa.Date)
         rows = (
             await session.execute(
                 sa.select(day, sa.func.count(), sa.func.count().filter(_handed()))
@@ -191,7 +197,9 @@ async def build_panel(
     panel.days = [first + timedelta(days=i) for i in range(today.day)]
     prev_first = (first - timedelta(days=1)).replace(day=1)
     prev_last = min(prev_first + timedelta(days=today.day - 1), first - timedelta(days=1))
-    start = datetime.combine(prev_first, datetime.min.time(), UTC)
+    # Un día antes: cada negocio corta en su zona, y la medianoche de una al este de
+    # UTC cae el día anterior. Lo que queda fuera del mes y del pasado no se suma.
+    start = datetime.combine(prev_first, datetime.min.time(), UTC) - timedelta(days=1)
     totals = [0] * len(panel.days)
     handed = [0] * len(panel.days)
     previous = 0

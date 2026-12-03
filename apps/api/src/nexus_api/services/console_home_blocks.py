@@ -247,14 +247,31 @@ def series_for(snapshot: TenantSnapshot | None, days: list[date]) -> list[int]:
     return [snapshot.daily.get(d, 0) for d in days]
 
 
+def own_days(snapshot: TenantSnapshot | None, today: date, back: int = 0) -> list[date]:
+    """The window of one business, aligned on **its own** «today» (spec 091, CE-004).
+
+    A snapshot cut in its business's zone carries that zone's ``today``; the
+    position of each day (the last is «today») is the one every business shares,
+    so a business east of UTC keeps its newest day before UTC midnight. A snapshot
+    without one (UTC days, a caller that gave a start) uses ``today``, as before.
+    ``back``: how many windows into the past."""
+    own = snapshot.today if snapshot is not None and snapshot.today is not None else today
+    return window(own - timedelta(days=SHOWN_DAYS * back))
+
+
 def trend_block(
     clients: list[ClientRow], snapshots: Mapping[uuid.UUID, TenantSnapshot], today: date
 ) -> TrendBlock:
     shown = window(today)
-    before = window(today - timedelta(days=SHOWN_DAYS))
-    per_client = [(c, series_for(snapshots.get(c.tenant_id), shown)) for c in clients]
+    per_client = [
+        (c, series_for(snapshots.get(c.tenant_id), own_days(snapshots.get(c.tenant_id), today)))
+        for c in clients
+    ]
     totals = [sum(series[i] for _, series in per_client) for i in range(len(shown))]
-    previous = sum(sum(series_for(snapshots.get(c.tenant_id), before)) for c in clients)
+    previous = sum(
+        sum(series_for(snapshots.get(c.tenant_id), own_days(snapshots.get(c.tenant_id), today, 1)))
+        for c in clients
+    )
     ranked = sorted((p for p in per_client if sum(p[1]) > 0), key=lambda p: -sum(p[1]))
     by_client = [TrendClient(c.ref, c.name, series) for c, series in ranked[:TOP_CLIENTS]]
     rest = ranked[TOP_CLIENTS:]
@@ -319,14 +336,13 @@ def portfolio_rows(
     attention: list[AttentionItem],
     today: date,
 ) -> list[PortfolioRow]:
-    shown = window(today)
     per_ref: dict[str, int] = {}
     for item in attention:
         per_ref[item.external_client_ref] = per_ref.get(item.external_client_ref, 0) + 1
     rows: list[PortfolioRow] = []
     for c in clients:
         s = snapshots.get(c.tenant_id)
-        series = series_for(s, shown)
+        series = series_for(s, own_days(s, today))
         alloc = allocations.get(c.tenant_id)
         rows.append(
             PortfolioRow(

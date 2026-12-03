@@ -13,6 +13,11 @@ SU tenant (``credit_burn`` devuelve también la clave ``None`` del Companion).
 
 Cada bloque que falla se anota en ``errors`` y sale ``None``: el Panel lo dice
 y pinta el resto (constitución §V). Nunca un cero donde no se sabe.
+
+Spec 091 (research D8): la tendencia de conversaciones cuenta los días del
+negocio, en su zona, hasta su «hoy». El dinero (el gasto del mes y el ritmo del
+saldo) sigue en días UTC: lo cortan ``wallet.bags`` y ``wallet.alerts``, que la
+campana del cliente comparte.
 """
 
 from __future__ import annotations
@@ -296,10 +301,13 @@ async def lite_home(
 
     # ── conversaciones y lo que espera (snapshot del cliente) ─────────
     try:
-        snap = await tenant_snapshots([tenant_id], month_start=since, now=now)
+        # Spec 091 (D8): los días del negocio, en su zona, hasta su «hoy»: a las
+        # 21:30 de Caracas, lo de esta noche es de hoy y no de mañana.
+        snap = await tenant_snapshots([tenant_id], month_start=None, now=now)
         if snap.failed:
             raise RuntimeError("snapshot failed")
-        trend = trend_block([row], snap.snapshots, now.date())
+        today = snap.snapshots[tenant_id].today or now.date()
+        trend = trend_block([row], snap.snapshots, today)
         out.conversations = LiteConversations(
             last_7d=trend.current,
             prev_7d=trend.previous,

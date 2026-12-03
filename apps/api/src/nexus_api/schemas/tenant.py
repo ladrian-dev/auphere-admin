@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from nexus_api.services.business.profile import ClockFormat
 from nexus_api.services.business_hours import BusinessHoursError, maybe_canonical
 
 
@@ -57,6 +58,10 @@ class TenantOut(BaseModel):
     tier: str = "standard"
     market: str | None
     timezone: str
+    #: Spec 091 (1.4, D7): the business's effective time format, on the detail and
+    #: on the edit's answer. ``None`` in the lists that mix businesses (they paint
+    #: in UTC, 24 h, labelled; clarification 4) and wherever it was not read.
+    clock: ClockFormat | None = None
     business_hours: dict[str, Any] | None
     owner_phone: str | None
     owner_email: str | None
