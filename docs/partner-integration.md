@@ -157,6 +157,9 @@ conecte WhatsApp.
   vertical). `tenant.name`/`tenant.timezone` salen del propio negocio.
 - Re-llamar con el mismo ref **nunca re-crea el agente** (respeta
   personalizaciones), pero **sí rota** las credenciales del connector.
+  Lo que el formulario del connector pide (en Amigable Cobro,
+  `business_uuid`) se sustituye por lo que mandes; lo que no pide y ya
+  estaba (el `base_url` de Amigable Cobro) se conserva (spec 089).
 - Errores: `422` con el placeholder/credencial que falta.
 
 **El 422 es estricto a propósito.** Un agente solo se promueve si puede

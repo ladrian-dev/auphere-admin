@@ -1,0 +1,1763 @@
+{
+  "billing.client_balance": {
+    "description": "Lo que debe un cliente según Amigable Cobro, buscándolo por UNO de: nombre (o parte), teléfono (cualquier formato) o cédula/RIF. Si coinciden varios, vienen por separado: nunca los sumes; pregunta al admin cuál es. Solo salen clientes con deuda pendiente.",
+    "destructive": false,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cédula o RIF.",
+          "title": "Document"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nombre o parte del nombre.",
+          "title": "Name"
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Teléfono, en cualquier formato.",
+          "title": "Phone"
+        }
+      },
+      "title": "ClientBalanceInput",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "ClientMatch": {
+          "additionalProperties": false,
+          "properties": {
+            "client_document": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Client Document"
+            },
+            "client_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Client Name"
+            },
+            "client_phone": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Client Phone"
+            },
+            "pending_accounts_count": {
+              "description": "Sus cuentas pendientes.",
+              "title": "Pending Accounts Count",
+              "type": "integer"
+            },
+            "total_emitted": {
+              "description": "Lo emitido a ese cliente.",
+              "title": "Total Emitted",
+              "type": "number"
+            },
+            "total_paid": {
+              "description": "Lo que ha pagado.",
+              "title": "Total Paid",
+              "type": "number"
+            },
+            "total_pending_debt": {
+              "description": "Lo que debe hoy, según Amigable.",
+              "title": "Total Pending Debt",
+              "type": "number"
+            }
+          },
+          "required": [
+            "total_pending_debt",
+            "total_emitted",
+            "total_paid",
+            "pending_accounts_count"
+          ],
+          "title": "ClientMatch",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "match_count": {
+          "description": "Clientes que coinciden en total.",
+          "title": "Match Count",
+          "type": "integer"
+        },
+        "matches": {
+          "description": "Cada cliente por separado (como mucho 20). Nunca los sumes.",
+          "items": {
+            "$ref": "#/$defs/ClientMatch"
+          },
+          "title": "Matches",
+          "type": "array"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Aviso si coinciden varios.",
+          "title": "Note"
+        }
+      },
+      "required": [
+        "match_count",
+        "matches"
+      ],
+      "title": "ClientBalanceOutput",
+      "type": "object"
+    },
+    "read_only": true,
+    "side_effects": []
+  },
+  "billing.collection_kpis": {
+    "description": "Indicadores de Amigable Cobro para un periodo: emitido (facturado), cobrado, tasa de cobro, cuentas activas y pagadas. Periodos: today, this_week, this_month, this_year, all_time; no hay otros. Si te piden otro periodo (un mes concreto, el año pasado), di cuáles hay y no calcules. Su total_pending es del periodo: el pendiente de la cartera sale de billing.portfolio_summary.",
+    "destructive": false,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "period": {
+          "description": "Periodo: today, this_week, this_month, this_year o all_time. No hay otros (ni meses pasados concretos).",
+          "enum": [
+            "today",
+            "this_week",
+            "this_month",
+            "this_year",
+            "all_time"
+          ],
+          "title": "Period",
+          "type": "string"
+        }
+      },
+      "required": [
+        "period"
+      ],
+      "title": "CollectionKpisInput",
+      "type": "object"
+    },
+    "output_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "active_accounts": {
+          "description": "Cuentas activas con estado pendiente.",
+          "title": "Active Accounts",
+          "type": "integer"
+        },
+        "collection_rate": {
+          "description": "Tasa de cobro del periodo (0-100).",
+          "title": "Collection Rate",
+          "type": "number"
+        },
+        "paid_accounts": {
+          "description": "Cuentas pagadas por completo.",
+          "title": "Paid Accounts",
+          "type": "integer"
+        },
+        "period": {
+          "enum": [
+            "today",
+            "this_week",
+            "this_month",
+            "this_year",
+            "all_time"
+          ],
+          "title": "Period",
+          "type": "string"
+        },
+        "total_collected": {
+          "description": "Cobrado en el periodo.",
+          "title": "Total Collected",
+          "type": "number"
+        },
+        "total_emitted": {
+          "description": "Emitido (facturado) en el periodo.",
+          "title": "Total Emitted",
+          "type": "number"
+        },
+        "total_pending": {
+          "description": "Emitido menos cobrado en el periodo. NO es el pendiente de la cartera: ese sale de billing.portfolio_summary.",
+          "title": "Total Pending",
+          "type": "number"
+        }
+      },
+      "required": [
+        "period",
+        "total_emitted",
+        "total_collected",
+        "total_pending",
+        "collection_rate",
+        "active_accounts",
+        "paid_accounts"
+      ],
+      "title": "CollectionKpisOutput",
+      "type": "object"
+    },
+    "read_only": true,
+    "side_effects": []
+  },
+  "billing.create_account": {
+    "description": "Crea una nueva cuenta por cobrar (deuda) en Amigable Cobro, con estado inicial PENDING y monto pagado en cero. SOLO tras confirmación del admin con nombre del deudor y monto. Si el listado de Amigable está incompleto y no encuentra al cliente, no crea nada y pide confirmar con force.",
+    "destructive": true,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "client_document": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cédula o RIF del deudor.",
+          "title": "Client Document"
+        },
+        "client_name": {
+          "description": "Nombre del deudor.",
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Client Name",
+          "type": "string"
+        },
+        "client_phone": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Teléfono del deudor (E.164, ej. +58424...).",
+          "title": "Client Phone"
+        },
+        "due_date": {
+          "description": "Fecha de vencimiento en ISO 8601 (AAAA-MM-DD). OBLIGATORIA: la plataforma rechaza la cuenta sin ella. Pídesela al admin y confírmala; nunca la deduzcas.",
+          "maxLength": 32,
+          "minLength": 8,
+          "title": "Due Date",
+          "type": "string"
+        },
+        "force": {
+          "default": false,
+          "description": "Si es false (default) y ya existe un cliente parecido (por teléfono, documento o nombre), NO crea y devuelve el posible duplicado para que el admin decida. Pon true SOLO si el admin confirmó que es otra persona.",
+          "title": "Force",
+          "type": "boolean"
+        },
+        "total_amount": {
+          "description": "Monto total de la nueva deuda.",
+          "exclusiveMinimum": 0,
+          "title": "Total Amount",
+          "type": "number"
+        }
+      },
+      "required": [
+        "client_name",
+        "total_amount",
+        "due_date"
+      ],
+      "title": "CreateAccountInput",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "DebtRecord": {
+          "additionalProperties": false,
+          "description": "One accounts-receivable record from Amigable Cobro.",
+          "properties": {
+            "balance": {
+              "description": "Saldo (total_amount - paid_amount). POSITIVO = el cliente debe ese monto; NEGATIVO = saldo a FAVOR del cliente (el negocio le debe); 0 = al día.",
+              "title": "Balance",
+              "type": "number"
+            },
+            "client_document": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Cédula o RIF del deudor.",
+              "title": "Client Document"
+            },
+            "client_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Nombre del deudor.",
+              "title": "Client Name"
+            },
+            "client_phone": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Teléfono del deudor (E.164).",
+              "title": "Client Phone"
+            },
+            "created_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de creación (ISO 8601).",
+              "title": "Created At"
+            },
+            "due_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de vencimiento (ISO 8601) o null.",
+              "title": "Due Date"
+            },
+            "id": {
+              "description": "ID interno de la cuenta por cobrar en Amigable Cobro.",
+              "title": "Id",
+              "type": "integer"
+            },
+            "paid_amount": {
+              "description": "Monto pagado hasta ahora.",
+              "title": "Paid Amount",
+              "type": "number"
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Estado de la cuenta (ej. PENDING).",
+              "title": "Status"
+            },
+            "total_amount": {
+              "description": "Monto total de la deuda.",
+              "title": "Total Amount",
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "total_amount",
+            "paid_amount",
+            "balance"
+          ],
+          "title": "DebtRecord",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DebtRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "La cuenta después del cambio, si la API la devuelve."
+        },
+        "listing_complete": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Solo al crear una cuenta: false si la búsqueda de duplicados recorrió un listado de Amigable que puede estar incompleto.",
+          "title": "Listing Complete"
+        },
+        "message": {
+          "description": "Mensaje de resultado de la plataforma.",
+          "title": "Message",
+          "type": "string"
+        },
+        "ok": {
+          "description": "True si la operación se aplicó en Amigable Cobro.",
+          "title": "Ok",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "message"
+      ],
+      "title": "WriteResultOutput",
+      "type": "object"
+    },
+    "read_only": false,
+    "side_effects": [
+      "mutates_db"
+    ]
+  },
+  "billing.find_client": {
+    "description": "Busca si un cliente YA existe en Amigable Cobro por nombre, teléfono o documento (tolera errores de tipeo en el nombre). Úsala ANTES de crear una cuenta nueva para no duplicar clientes. Si `listing_complete` es false, el listado de Amigable no cuadra con su resumen: no encontrarlo no prueba que no exista. Para saber cuánto debe alguien, billing.client_balance.",
+    "destructive": false,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Documento a buscar.",
+          "title": "Document"
+        },
+        "max_pages": {
+          "default": 40,
+          "description": "Páginas a recorrer (como mucho 40).",
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Pages",
+          "type": "integer"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nombre a buscar.",
+          "title": "Name"
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Teléfono a buscar.",
+          "title": "Phone"
+        }
+      },
+      "title": "FindClientInput",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "DebtRecord": {
+          "additionalProperties": false,
+          "description": "One accounts-receivable record from Amigable Cobro.",
+          "properties": {
+            "balance": {
+              "description": "Saldo (total_amount - paid_amount). POSITIVO = el cliente debe ese monto; NEGATIVO = saldo a FAVOR del cliente (el negocio le debe); 0 = al día.",
+              "title": "Balance",
+              "type": "number"
+            },
+            "client_document": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Cédula o RIF del deudor.",
+              "title": "Client Document"
+            },
+            "client_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Nombre del deudor.",
+              "title": "Client Name"
+            },
+            "client_phone": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Teléfono del deudor (E.164).",
+              "title": "Client Phone"
+            },
+            "created_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de creación (ISO 8601).",
+              "title": "Created At"
+            },
+            "due_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de vencimiento (ISO 8601) o null.",
+              "title": "Due Date"
+            },
+            "id": {
+              "description": "ID interno de la cuenta por cobrar en Amigable Cobro.",
+              "title": "Id",
+              "type": "integer"
+            },
+            "paid_amount": {
+              "description": "Monto pagado hasta ahora.",
+              "title": "Paid Amount",
+              "type": "number"
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Estado de la cuenta (ej. PENDING).",
+              "title": "Status"
+            },
+            "total_amount": {
+              "description": "Monto total de la deuda.",
+              "title": "Total Amount",
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "total_amount",
+            "paid_amount",
+            "balance"
+          ],
+          "title": "DebtRecord",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "found": {
+          "title": "Found",
+          "type": "boolean"
+        },
+        "listing_complete": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "false si el listado de Amigable puede estar incompleto: entonces no des por hecho que el cliente no existe.",
+          "title": "Listing Complete"
+        },
+        "matches": {
+          "items": {
+            "$ref": "#/$defs/DebtRecord"
+          },
+          "title": "Matches",
+          "type": "array"
+        }
+      },
+      "required": [
+        "found",
+        "matches"
+      ],
+      "title": "FindClientOutput",
+      "type": "object"
+    },
+    "read_only": true,
+    "side_effects": []
+  },
+  "billing.get_debtor_by_phone": {
+    "description": "Look up a debtor's accounts-receivable by phone number. Use when a customer replies to a reminder so you can confirm their real pending balance, status and due date before answering. The balance comes from Amigable's official summary; the accounts, matched by the last digits of the number (tolerating +58 / leading 0 / formatting), come with `accounts_complete` saying whether the listing added up.",
+    "destructive": false,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "max_pages": {
+          "default": 40,
+          "description": "Tope de páginas del listado a recorrer para el detalle de cuentas (como mucho 40). El saldo sale del resumen oficial.",
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Pages",
+          "type": "integer"
+        },
+        "phone": {
+          "description": "Teléfono del deudor a buscar. Se compara por los últimos dígitos, tolerando prefijos/formatos (+58, 0, espacios, guiones).",
+          "maxLength": 32,
+          "minLength": 4,
+          "title": "Phone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "phone"
+      ],
+      "title": "GetDebtorByPhoneInput",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "DebtRecord": {
+          "additionalProperties": false,
+          "description": "One accounts-receivable record from Amigable Cobro.",
+          "properties": {
+            "balance": {
+              "description": "Saldo (total_amount - paid_amount). POSITIVO = el cliente debe ese monto; NEGATIVO = saldo a FAVOR del cliente (el negocio le debe); 0 = al día.",
+              "title": "Balance",
+              "type": "number"
+            },
+            "client_document": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Cédula o RIF del deudor.",
+              "title": "Client Document"
+            },
+            "client_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Nombre del deudor.",
+              "title": "Client Name"
+            },
+            "client_phone": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Teléfono del deudor (E.164).",
+              "title": "Client Phone"
+            },
+            "created_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de creación (ISO 8601).",
+              "title": "Created At"
+            },
+            "due_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de vencimiento (ISO 8601) o null.",
+              "title": "Due Date"
+            },
+            "id": {
+              "description": "ID interno de la cuenta por cobrar en Amigable Cobro.",
+              "title": "Id",
+              "type": "integer"
+            },
+            "paid_amount": {
+              "description": "Monto pagado hasta ahora.",
+              "title": "Paid Amount",
+              "type": "number"
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Estado de la cuenta (ej. PENDING).",
+              "title": "Status"
+            },
+            "total_amount": {
+              "description": "Monto total de la deuda.",
+              "title": "Total Amount",
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "total_amount",
+            "paid_amount",
+            "balance"
+          ],
+          "title": "DebtRecord",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "accounts_complete": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "true si el detalle de cuentas cuadra con el resumen; false si el listado de Amigable se saltó alguna (el saldo de arriba sigue siendo el bueno).",
+          "title": "Accounts Complete"
+        },
+        "debts": {
+          "description": "Cuentas del deudor (puede haber varias).",
+          "items": {
+            "$ref": "#/$defs/DebtRecord"
+          },
+          "title": "Debts",
+          "type": "array"
+        },
+        "found": {
+          "description": "True si se encontró al menos una cuenta para ese teléfono.",
+          "title": "Found",
+          "type": "boolean"
+        },
+        "pending_accounts_count": {
+          "default": 0,
+          "description": "Cuentas pendientes del deudor según el resumen oficial.",
+          "title": "Pending Accounts Count",
+          "type": "integer"
+        },
+        "total_balance": {
+          "description": "Pendiente del deudor tal como lo calcula Amigable en su resumen oficial.",
+          "title": "Total Balance",
+          "type": "number"
+        },
+        "total_emitted": {
+          "default": 0.0,
+          "description": "Emitido al deudor, según el resumen.",
+          "title": "Total Emitted",
+          "type": "number"
+        },
+        "total_paid": {
+          "default": 0.0,
+          "description": "Pagado por el deudor, según el resumen.",
+          "title": "Total Paid",
+          "type": "number"
+        }
+      },
+      "required": [
+        "found",
+        "total_balance",
+        "debts"
+      ],
+      "title": "GetDebtorByPhoneOutput",
+      "type": "object"
+    },
+    "read_only": true,
+    "side_effects": []
+  },
+  "billing.get_my_debt": {
+    "description": "Consulta el saldo del DEUDOR ACTUAL — el cliente de ESTA conversación. No recibe teléfono: usa la identidad del chat, así nunca puede consultar la deuda de otra persona. Úsala cuando el cliente pregunta cuánto debe o antes de hablar de montos con él.",
+    "destructive": false,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "max_pages": {
+          "default": 40,
+          "description": "Tope de páginas del listado a recorrer para el detalle de cuentas (como mucho 40). El saldo sale del resumen oficial.",
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Max Pages",
+          "type": "integer"
+        }
+      },
+      "title": "GetMyDebtInput",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "DebtRecord": {
+          "additionalProperties": false,
+          "description": "One accounts-receivable record from Amigable Cobro.",
+          "properties": {
+            "balance": {
+              "description": "Saldo (total_amount - paid_amount). POSITIVO = el cliente debe ese monto; NEGATIVO = saldo a FAVOR del cliente (el negocio le debe); 0 = al día.",
+              "title": "Balance",
+              "type": "number"
+            },
+            "client_document": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Cédula o RIF del deudor.",
+              "title": "Client Document"
+            },
+            "client_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Nombre del deudor.",
+              "title": "Client Name"
+            },
+            "client_phone": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Teléfono del deudor (E.164).",
+              "title": "Client Phone"
+            },
+            "created_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de creación (ISO 8601).",
+              "title": "Created At"
+            },
+            "due_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de vencimiento (ISO 8601) o null.",
+              "title": "Due Date"
+            },
+            "id": {
+              "description": "ID interno de la cuenta por cobrar en Amigable Cobro.",
+              "title": "Id",
+              "type": "integer"
+            },
+            "paid_amount": {
+              "description": "Monto pagado hasta ahora.",
+              "title": "Paid Amount",
+              "type": "number"
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Estado de la cuenta (ej. PENDING).",
+              "title": "Status"
+            },
+            "total_amount": {
+              "description": "Monto total de la deuda.",
+              "title": "Total Amount",
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "total_amount",
+            "paid_amount",
+            "balance"
+          ],
+          "title": "DebtRecord",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "accounts_complete": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "true si el detalle de cuentas cuadra con el resumen; false si el listado de Amigable se saltó alguna (el saldo de arriba sigue siendo el bueno).",
+          "title": "Accounts Complete"
+        },
+        "debts": {
+          "description": "Cuentas del deudor (puede haber varias).",
+          "items": {
+            "$ref": "#/$defs/DebtRecord"
+          },
+          "title": "Debts",
+          "type": "array"
+        },
+        "found": {
+          "description": "True si se encontró al menos una cuenta para ese teléfono.",
+          "title": "Found",
+          "type": "boolean"
+        },
+        "pending_accounts_count": {
+          "default": 0,
+          "description": "Cuentas pendientes del deudor según el resumen oficial.",
+          "title": "Pending Accounts Count",
+          "type": "integer"
+        },
+        "total_balance": {
+          "description": "Pendiente del deudor tal como lo calcula Amigable en su resumen oficial.",
+          "title": "Total Balance",
+          "type": "number"
+        },
+        "total_emitted": {
+          "default": 0.0,
+          "description": "Emitido al deudor, según el resumen.",
+          "title": "Total Emitted",
+          "type": "number"
+        },
+        "total_paid": {
+          "default": 0.0,
+          "description": "Pagado por el deudor, según el resumen.",
+          "title": "Total Paid",
+          "type": "number"
+        }
+      },
+      "required": [
+        "found",
+        "total_balance",
+        "debts"
+      ],
+      "title": "GetDebtorByPhoneOutput",
+      "type": "object"
+    },
+    "read_only": true,
+    "side_effects": []
+  },
+  "billing.list_overdue": {
+    "description": "Lista las cuentas por cobrar de Amigable Cobro una a una, en páginas de 20 sin repetidas (vencimiento, luego id). Por defecto, solo las pendientes: con saldo y sin estar PAID ni CANCELLED; las vencidas entran. Sirve para ver cuentas sueltas, nunca para dar un total: los totales salen de billing.portfolio_summary. Si `complete` es false, el listado de Amigable puede estar incompleto.",
+    "destructive": false,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "only_with_balance": {
+          "default": true,
+          "description": "Si true, devuelve solo las cuentas pendientes: con saldo > 0 y que no estén PAID ni CANCELLED. Las vencidas (OVERDUE) entran.",
+          "title": "Only With Balance",
+          "type": "boolean"
+        },
+        "page": {
+          "default": 1,
+          "description": "Página a consultar (empieza en 1). Son páginas de 20 cuentas, sin repetidas y en orden estable (vencimiento, luego id).",
+          "minimum": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filtro opcional por estado exacto (ej. 'PENDING'). Case-insensitive.",
+          "title": "Status"
+        }
+      },
+      "title": "ListOverdueInput",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "DebtRecord": {
+          "additionalProperties": false,
+          "description": "One accounts-receivable record from Amigable Cobro.",
+          "properties": {
+            "balance": {
+              "description": "Saldo (total_amount - paid_amount). POSITIVO = el cliente debe ese monto; NEGATIVO = saldo a FAVOR del cliente (el negocio le debe); 0 = al día.",
+              "title": "Balance",
+              "type": "number"
+            },
+            "client_document": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Cédula o RIF del deudor.",
+              "title": "Client Document"
+            },
+            "client_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Nombre del deudor.",
+              "title": "Client Name"
+            },
+            "client_phone": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Teléfono del deudor (E.164).",
+              "title": "Client Phone"
+            },
+            "created_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de creación (ISO 8601).",
+              "title": "Created At"
+            },
+            "due_date": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Fecha de vencimiento (ISO 8601) o null.",
+              "title": "Due Date"
+            },
+            "id": {
+              "description": "ID interno de la cuenta por cobrar en Amigable Cobro.",
+              "title": "Id",
+              "type": "integer"
+            },
+            "paid_amount": {
+              "description": "Monto pagado hasta ahora.",
+              "title": "Paid Amount",
+              "type": "number"
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Estado de la cuenta (ej. PENDING).",
+              "title": "Status"
+            },
+            "total_amount": {
+              "description": "Monto total de la deuda.",
+              "title": "Total Amount",
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "total_amount",
+            "paid_amount",
+            "balance"
+          ],
+          "title": "DebtRecord",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "complete": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "true si las pendientes encontradas cuadran con el resumen; false si el listado de Amigable puede estar incompleto; null si no se pudo comprobar.",
+          "title": "Complete"
+        },
+        "current_page": {
+          "description": "Página actual.",
+          "title": "Current Page",
+          "type": "integer"
+        },
+        "expected_pending": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cuentas pendientes según el resumen oficial de Amigable, para comparar. null si no se pudo consultar o si el filtro no es el de pendientes.",
+          "title": "Expected Pending"
+        },
+        "has_more": {
+          "description": "True si hay más páginas por consultar.",
+          "title": "Has More",
+          "type": "boolean"
+        },
+        "items": {
+          "description": "Cuentas por cobrar de esta página.",
+          "items": {
+            "$ref": "#/$defs/DebtRecord"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "last_page": {
+          "description": "Última página disponible.",
+          "title": "Last Page",
+          "type": "integer"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Aviso para el agente, si lo hay.",
+          "title": "Note"
+        },
+        "page_balance": {
+          "description": "Suma de saldos de ESTA página, solo de esta página: nunca es un total de la cartera. El total sale de billing.portfolio_summary.",
+          "title": "Page Balance",
+          "type": "number"
+        },
+        "page_count": {
+          "description": "Cuentas en ESTA página.",
+          "title": "Page Count",
+          "type": "integer"
+        },
+        "total": {
+          "description": "Cuentas que cumplen el filtro, sin repetidas, en todas las páginas. No es dinero.",
+          "title": "Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "page_count",
+        "page_balance",
+        "current_page",
+        "last_page",
+        "has_more",
+        "items"
+      ],
+      "title": "ListOverdueOutput",
+      "type": "object"
+    },
+    "read_only": true,
+    "side_effects": []
+  },
+  "billing.portfolio_summary": {
+    "description": "Totales oficiales de la cartera en Amigable Cobro, en este momento: deuda pendiente, cuentas pendientes, deudores, total emitido, total cobrado y tasa de cobro, más el ranking de quién debe más (de mayor a menor). Úsala para CUALQUIER total de la cartera o «quién me debe más»: nunca sumes billing.list_overdue. Si el ranking viene recortado, `note` dice cuántos de cuántos.",
+    "destructive": false,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "ranking_limit": {
+          "default": 10,
+          "description": "Cuántos deudores del ranking devolver, de mayor a menor deuda.",
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Ranking Limit",
+          "type": "integer"
+        }
+      },
+      "title": "PortfolioSummaryInput",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "RankingEntry": {
+          "additionalProperties": false,
+          "description": "Un deudor del ranking. Sin teléfono ni documento (requisito 1.3).",
+          "properties": {
+            "client_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Nombre del deudor.",
+              "title": "Client Name"
+            },
+            "pending_accounts_count": {
+              "description": "Sus cuentas pendientes.",
+              "title": "Pending Accounts Count",
+              "type": "integer"
+            },
+            "rank": {
+              "description": "Puesto en el ranking de Amigable.",
+              "title": "Rank",
+              "type": "integer"
+            },
+            "total_emitted": {
+              "description": "Lo emitido a ese deudor.",
+              "title": "Total Emitted",
+              "type": "number"
+            },
+            "total_paid": {
+              "description": "Lo que ha pagado.",
+              "title": "Total Paid",
+              "type": "number"
+            },
+            "total_pending_debt": {
+              "description": "Lo que debe hoy.",
+              "title": "Total Pending Debt",
+              "type": "number"
+            }
+          },
+          "required": [
+            "rank",
+            "total_pending_debt",
+            "total_emitted",
+            "total_paid",
+            "pending_accounts_count"
+          ],
+          "title": "RankingEntry",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "collection_rate": {
+          "description": "Tasa de cobro, en porcentaje (0-100).",
+          "title": "Collection Rate",
+          "type": "number"
+        },
+        "debtors_count": {
+          "description": "Deudores con deuda pendiente.",
+          "title": "Debtors Count",
+          "type": "integer"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Aviso si el ranking va recortado.",
+          "title": "Note"
+        },
+        "pending_accounts_count": {
+          "description": "Cuentas pendientes.",
+          "title": "Pending Accounts Count",
+          "type": "integer"
+        },
+        "ranking": {
+          "description": "Deudores de mayor a menor deuda.",
+          "items": {
+            "$ref": "#/$defs/RankingEntry"
+          },
+          "title": "Ranking",
+          "type": "array"
+        },
+        "ranking_returned": {
+          "description": "Deudores devueltos en ``ranking``.",
+          "title": "Ranking Returned",
+          "type": "integer"
+        },
+        "ranking_total": {
+          "description": "Deudores que tiene el ranking de Amigable.",
+          "title": "Ranking Total",
+          "type": "integer"
+        },
+        "total_collected": {
+          "description": "Total cobrado, de siempre.",
+          "title": "Total Collected",
+          "type": "number"
+        },
+        "total_emitted": {
+          "description": "Total emitido (facturado), de siempre.",
+          "title": "Total Emitted",
+          "type": "number"
+        },
+        "total_pending_debt": {
+          "description": "Total pendiente de la cartera.",
+          "title": "Total Pending Debt",
+          "type": "number"
+        }
+      },
+      "required": [
+        "total_pending_debt",
+        "pending_accounts_count",
+        "debtors_count",
+        "total_emitted",
+        "total_collected",
+        "collection_rate",
+        "ranking_returned",
+        "ranking_total",
+        "ranking"
+      ],
+      "title": "PortfolioSummaryOutput",
+      "type": "object"
+    },
+    "read_only": true,
+    "side_effects": []
+  },
+  "billing.register_global_payment": {
+    "description": "Registra un abono a un cliente en Amigable Cobro y Amigable lo reparte solo entre sus cuentas pendientes. Identifica al cliente por UNO de: nombre, teléfono o cédula/RIF. Si coinciden varios no registra nada y devuelve los candidatos: pregunta cuál. SOLO después de que el admin confirme cliente, monto y método de pago. Si sobra dinero, `leftover_unapplied` dice cuánto: díselo al admin. Si el mensaje dice que puede que se haya registrado, NO lo repitas.",
+    "destructive": true,
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "description": "Monto del abono.",
+          "exclusiveMinimum": 0,
+          "title": "Amount",
+          "type": "number"
+        },
+        "document": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cédula o RIF.",
+          "title": "Document"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nombre o parte del nombre.",
+          "title": "Name"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Nota o referencia.",
+          "title": "Notes"
+        },
+        "payment_date": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 8,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fecha del pago (ISO 8601). Si falta, Amigable usa la de hoy.",
+          "title": "Payment Date"
+        },
+        "payment_method": {
+          "description": "CASH, TRANSFER, CARD, PAGO_MOVIL u OTHER.",
+          "enum": [
+            "CASH",
+            "TRANSFER",
+            "CARD",
+            "PAGO_MOVIL",
+            "OTHER"
+          ],
+          "title": "Payment Method",
+          "type": "string"
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Teléfono, en cualquier formato.",
+          "title": "Phone"
+        }
+      },
+      "required": [
+        "amount",
+        "payment_method"
+      ],
+      "title": "RegisterGlobalPaymentInput",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "AffectedAccount": {
+          "additionalProperties": false,
+          "properties": {
+            "amount_paid": {
+              "description": "Lo que se aplicó a esa cuenta.",
+              "title": "Amount Paid",
+              "type": "number"
+            },
+            "id": {
+              "description": "ID de la cuenta afectada.",
+              "title": "Id",
+              "type": "integer"
+            },
+            "new_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Su estado después del abono.",
+              "title": "New Status"
+            },
+            "remaining_debt": {
+              "description": "Lo que le queda.",
+              "title": "Remaining Debt",
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "amount_paid",
+            "remaining_debt"
+          ],
+          "title": "AffectedAccount",
+          "type": "object"
+        },
+        "ClientCandidate": {
+          "additionalProperties": false,
+          "description": "Un cliente posible cuando el nombre coincide con varios. Sin teléfono ni documento.",
+          "properties": {
+            "client_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Client Name"
+            },
+            "pending_accounts_count": {
+              "title": "Pending Accounts Count",
+              "type": "integer"
+            },
+            "total_pending_debt": {
+              "title": "Total Pending Debt",
+              "type": "number"
+            }
+          },
+          "required": [
+            "total_pending_debt",
+            "pending_accounts_count"
+          ],
+          "title": "ClientCandidate",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "affected_accounts": {
+          "description": "Cuentas pagadas o reducidas.",
+          "items": {
+            "$ref": "#/$defs/AffectedAccount"
+          },
+          "title": "Affected Accounts",
+          "type": "array"
+        },
+        "candidates": {
+          "description": "Si el nombre coincide con varios: pregunta cuál.",
+          "items": {
+            "$ref": "#/$defs/ClientCandidate"
+          },
+          "title": "Candidates",
+          "type": "array"
+        },
+        "leftover_unapplied": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lo que sobró sin aplicar (el abono superaba la deuda).",
+          "title": "Leftover Unapplied"
+        },
+        "message": {
+          "description": "Qué pasó, para contárselo al admin.",
+          "title": "Message",
+          "type": "string"
+        },
+        "ok": {
+          "description": "True si Amigable aplicó el abono.",
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "remaining_debt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lo que el cliente sigue debiendo después del abono.",
+          "title": "Remaining Debt"
+        },
+        "replayed": {
+          "default": false,
+          "description": "True si este mismo abono ya se había pedido en este turno: no se repitió.",
+          "title": "Replayed",
+          "type": "boolean"
+        },
+        "total_applied": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Lo que se aplicó.",
+          "title": "Total Applied"
+        }
+      },
+      "required": [
+        "ok",
+        "message"
+      ],
+      "title": "GlobalPaymentOutput",
+      "type": "object"
+    },
+    "read_only": false,
+    "side_effects": [
+      "mutates_db"
+    ]
+  }
+}

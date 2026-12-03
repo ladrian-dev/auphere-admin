@@ -33,6 +33,11 @@ _WHITELIST = (
     "billing.find_client",
     "billing.list_overdue",
     "billing.get_account",
+    # Spec 089: the official figures and the global payment.
+    "billing.portfolio_summary",
+    "billing.collection_kpis",
+    "billing.client_balance",
+    "billing.register_global_payment",
     "billing.register_payment",
     "billing.add_charge",
     "billing.update_status",
@@ -44,6 +49,7 @@ _WHITELIST = (
 )
 
 _WRITES = {
+    "billing.register_global_payment",
     "billing.register_payment",
     "billing.add_charge",
     "billing.update_status",
@@ -57,6 +63,9 @@ _READS = {
     "billing.find_client",
     "billing.list_overdue",
     "billing.get_account",
+    "billing.portfolio_summary",
+    "billing.collection_kpis",
+    "billing.client_balance",
 }
 
 

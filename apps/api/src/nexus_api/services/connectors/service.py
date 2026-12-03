@@ -1176,6 +1176,21 @@ async def bootstrap_browser_credentials(
     return tc
 
 
+def _merge_endpoint_meta(
+    connector: Connector, previous_ref: dict[str, Any] | None, endpoint_meta: dict[str, Any]
+) -> dict[str, Any]:
+    """Spec 089 (D8): a reconnection replaces what the connector's form asks for
+    and keeps the rest. ``base_url`` in Amigable Cobro is set out of the form:
+    replacing ``endpoint_meta`` wholesale dropped it, and the client went back
+    to a host that no longer answered. A declared field the reconnection leaves
+    out is dropped, as before."""
+    form = (connector.provider_meta or {}).get("credentials_form") or []
+    declared = {f.get("field") for f in form if isinstance(f, dict)}
+    previous = (previous_ref or {}).get("endpoint_meta") or {}
+    kept = {k: v for k, v in previous.items() if k not in declared}
+    return {**kept, **endpoint_meta}
+
+
 async def bootstrap_api_key(
     session: AsyncSession,
     *,
@@ -1236,11 +1251,13 @@ async def bootstrap_api_key(
         session.add(cred_row)
     await session.flush()
 
+    existing = await _load_tenant_connector(session, tenant.id, connector.id)
+    if existing:
+        endpoint_meta = _merge_endpoint_meta(connector, existing.credentials_ref, endpoint_meta)
     ref: dict[str, Any] = {
         "tenant_credentials_id": str(cred_row.id),
         "endpoint_meta": dict(endpoint_meta),
     }
-    existing = await _load_tenant_connector(session, tenant.id, connector.id)
     if existing:
         existing.status = TenantConnectorStatus.CONNECTED.value
         existing.credentials_ref = ref

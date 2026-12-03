@@ -559,6 +559,35 @@ CAPABILITY_NAMES: dict[tuple[Kind, str], CapabilityName] = {
         "Nudges whoever has a payment outstanding.",
         "orders",
     ),
+    # Spec 089: the official figures and the global payment.
+    ("tool", "billing.portfolio_summary"): _t(
+        "Ver el total de la cartera",
+        "See the portfolio total",
+        "Dice cuánto se debe en total y quién debe más.",
+        "Says how much is owed in total and who owes the most.",
+        "orders",
+    ),
+    ("tool", "billing.collection_kpis"): _t(
+        "Ver lo facturado y cobrado",
+        "See what was billed and collected",
+        "Dice lo emitido y lo cobrado en un periodo.",
+        "Says what was billed and collected in a period.",
+        "orders",
+    ),
+    ("tool", "billing.client_balance"): _t(
+        "Consultar lo que debe un cliente",
+        "Look up what a client owes",
+        "Busca a un cliente por nombre, teléfono o cédula y dice su saldo.",
+        "Finds a client by name, phone or ID and says their balance.",
+        "orders",
+    ),
+    ("tool", "billing.register_global_payment"): _t(
+        "Registrar un abono a un cliente",
+        "Register a payment from a client",
+        "Anota un pago y lo reparte entre sus cuentas pendientes.",
+        "Records a payment and spreads it over their pending accounts.",
+        "orders",
+    ),
     ("tool", "woocommerce.list_products"): _t(
         "Listar productos de la tienda",
         "List the shop's products",
@@ -1191,6 +1220,7 @@ TOOL_ACTIONS: Final[dict[str, frozenset[Action]]] = {
     "billing.get_my_debt": frozenset({"collect"}),
     "billing.add_charge": frozenset({"collect"}),
     "billing.register_payment": frozenset({"collect"}),
+    "billing.register_global_payment": frozenset({"collect"}),
     "billing.send_reminders": frozenset({"collect", "remind"}),
     # A payment link: the only tool that takes a payment.
     "woocommerce.build_checkout_link": frozenset({"charge", "order"}),

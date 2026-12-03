@@ -719,7 +719,9 @@ requisitos 1 y 2.
   Redis; el turno toma con el candado de la base todos los mensajes sin
   `turn_id` y contesta a todos de una vez (`runtime/turns.py`). Un reintento
   conserva el `turn_id`, y la reserva, el enlace de pago y la respuesta pasan
-  por `turn_effects`: no se repiten (`runtime/turn_effects.py`).
+  por `turn_effects`: no se repiten (`runtime/turn_effects.py`). El abono global
+  de Amigable Cobro toma además una clave por contenido (`claim_key`, spec 089):
+  el mismo abono pedido dos veces en un turno llega a Amigable una sola vez.
 
 ## Lo que la spec 058 cambió aquí (la pausa respeta la audiencia)
 
