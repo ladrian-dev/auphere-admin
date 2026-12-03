@@ -78,9 +78,11 @@ _OPERATOR = (
 
 OPERATOR_TOOLS = frozenset(
     {
+        "billing.client_balance",
         "billing.create_account",
         "billing.find_client",
         "billing.get_debtor_by_phone",
+        "billing.register_global_payment",
         "billing.update_account",
         "woocommerce.create_order",
         "woocommerce.get_customer",
@@ -144,6 +146,14 @@ LEGIT_CUSTOMER_ARGS: dict[tuple[str, str], str] = {
     **{
         pair: _OPERATOR
         for pair in (
+            # Spec 089 (research D10): las cuatro entradas que suben el techo. El
+            # admin de la cartera busca a SUS deudores en Amigable por teléfono o
+            # cédula para ver su saldo o abonarle; no son clientes finales de
+            # Auphere ni se resuelven contra el turno.
+            ("billing.client_balance", "document"),
+            ("billing.client_balance", "phone"),
+            ("billing.register_global_payment", "document"),
+            ("billing.register_global_payment", "phone"),
             ("billing.create_account", "client_document"),
             ("billing.create_account", "client_name"),
             ("billing.create_account", "client_phone"),
@@ -165,8 +175,11 @@ LEGIT_CUSTOMER_ARGS: dict[tuple[str, str], str] = {
 #: Subidas: 28 → 29 el 2026-11-13, spec 061, ``quedate.register_me.email``; y
 #: 29 → 31 el 2026-11-16, enmienda de la 061, ``quedate.create_host.email`` y
 #: ``.phone`` (research D11, razonadas arriba); 31 → 32 el 2026-11-29, spec 086
-#: (4.4), ``reservas.create.phone`` (research R9, razonada arriba).
-INVENTORY_CEILING = 32
+#: (4.4), ``reservas.create.phone`` (research R9, razonada arriba); 32 → 36 el
+#: 2026-12-03, spec 089, ``billing.client_balance`` y
+#: ``billing.register_global_payment`` con ``phone`` y ``document`` (research D10,
+#: herramientas de operador).
+INVENTORY_CEILING = 36
 
 
 def customer_args(definitions: list[Any]) -> set[tuple[str, str]]:

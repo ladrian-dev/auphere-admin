@@ -32,7 +32,9 @@ def test_default_registry_has_all_block_d_tools():
     # + the nine reservas.* (spec 043)
     # + reception.handoff (spec 047, requisito 53)
     # + the twenty-seven quedate.* (spec 061, amended 2026-11-16)
-    assert len(names) == 98
+    # + billing.portfolio_summary, collection_kpis, client_balance and
+    #   register_global_payment (spec 089)
+    assert len(names) == 102
     assert len({n for n in names if n.startswith("quedate.")}) == 27
     assert "reception.handoff" in names
     assert {n for n in names if n.startswith("reservas.")} == {

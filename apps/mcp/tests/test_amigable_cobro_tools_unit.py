@@ -14,9 +14,9 @@ import uuid
 from typing import Any
 
 import pytest
+from _amigable_support import FakeAmigableClient, account
 from nexus_api.core.tenant_context import customer_context, tenant_context
 
-from nexus_mcp.servers.amigable_cobro.client import AmigableCobroClient
 from nexus_mcp.servers.amigable_cobro.schemas import (
     AddChargeInput,
     ApplyDiscountInput,
@@ -50,80 +50,7 @@ from nexus_mcp.servers.amigable_cobro.tools import (
 pytestmark = [pytest.mark.unit]
 
 
-# ── fake client ──────────────────────────────────────────────────────────
-
-
-class FakeAmigableClient(AmigableCobroClient):
-    """Bypasses real HTTP. Serves ``pages`` of canned accounts."""
-
-    def __init__(self, pages: list[list[dict[str, Any]]]) -> None:
-        # Skip the parent __init__ (no credential validation for a fake).
-        self.pages = pages
-        self.calls: list[int] = []
-
-    async def list_cuentas(  # type: ignore[override]
-        self,
-        *,
-        page: int = 1,
-        start_date: str | None = None,
-        end_date: str | None = None,
-    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        self.calls.append(page)
-        last = len(self.pages)
-        records = self.pages[page - 1] if 1 <= page <= last else []
-        return records, {
-            "total": sum(len(p) for p in self.pages),
-            "current_page": page,
-            "last_page": last,
-        }
-
-    # ── write fakes: record the call, return a canned response ──────────
-
-    def _record(self, op: str, **kw: Any) -> None:
-        self.write_calls = getattr(self, "write_calls", [])
-        self.write_calls.append((op, kw))
-
-    async def get_cuenta(self, transaction_id: int) -> dict[str, Any]:  # type: ignore[override]
-        self._record("get_cuenta", id=transaction_id)
-        return {**_account(id=transaction_id), "payments": [{"id": 1, "amount": 40.0}]}
-
-    async def register_payment(self, transaction_id: int, **kw: Any) -> dict[str, Any]:  # type: ignore[override]
-        self._record("register_payment", id=transaction_id, **kw)
-        return {"success": True, "message": "Pago registrado"}
-
-    async def update_status(self, transaction_id: int, *, status: str) -> dict[str, Any]:  # type: ignore[override]
-        self._record("update_status", id=transaction_id, status=status)
-        return {"success": True, "message": f"Estado: {status}"}
-
-    async def apply_discount(
-        self, transaction_ids: list[int], *, percentage: float
-    ) -> dict[str, Any]:  # type: ignore[override]
-        self._record("apply_discount", ids=transaction_ids, pct=percentage)
-        return {"success": True, "message": "Descuento aplicado"}
-
-    async def create_cuenta(self, fields: dict[str, Any]) -> dict[str, Any]:  # type: ignore[override]
-        self._record("create_cuenta", **fields)
-        return _account(id=99, **{k: v for k, v in fields.items() if k != "business_uuid"})
-
-    async def update_cuenta(self, transaction_id: int, fields: dict[str, Any]) -> dict[str, Any]:  # type: ignore[override]
-        self._record("update_cuenta", id=transaction_id, **fields)
-        return {"success": True, "message": "Cuenta actualizada"}
-
-
-def _account(**over: Any) -> dict[str, Any]:
-    base = {
-        "id": 1,
-        "client_name": "Juan Pérez",
-        "client_phone": "+584241234567",
-        "client_document": "V-12345678",
-        "total_amount": 100.0,
-        "paid_amount": 40.0,
-        "status": "PENDING",
-        "due_date": None,
-        "created_at": "2026-06-01T00:00:00Z",
-    }
-    base.update(over)
-    return base
+_account = account
 
 
 # ── fixtures ─────────────────────────────────────────────────────────────
@@ -159,9 +86,14 @@ _READS = {
     "billing.get_debtor_by_phone",
     "billing.list_overdue",
     "billing.find_client",
+    # Spec 089: the official figures.
+    "billing.portfolio_summary",
+    "billing.collection_kpis",
+    "billing.client_balance",
 }
 _WRITES = {
     "billing.register_payment",
+    "billing.register_global_payment",
     "billing.add_charge",
     "billing.update_status",
     "billing.apply_discount",
