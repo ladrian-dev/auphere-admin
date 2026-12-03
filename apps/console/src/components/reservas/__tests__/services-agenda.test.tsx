@@ -148,6 +148,47 @@ describe("Servicios · Agenda", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Bookings" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Schedule" })).toHaveAttribute("aria-current", "page");
   });
+
+  it("12 h (spec 091, 1.4): the grid, its free cells and the slots read in the business's format", async () => {
+    a.serviceSlotsAction.mockResolvedValue({ ok: true, data: { date: TODAY, closed: false, slots: [{ time: "18:30", staff_ids: [LUCIA] }] } });
+    renderView(data({ settings: servicesSettings({ clock: "12h" }) }));
+    const grid = screen.getByRole("region", { name: /Agenda del jueves, 22 de octubre/ });
+    const lucia = within(grid).getByRole("group", { name: "Lucía" });
+    expect(within(grid).getAllByText("9:00 a. m.").length).toBeGreaterThan(0);
+    expect(within(lucia).getByRole("button", { name: /5:30 p\. m\. – 6:15 p\. m\. · Pedro Soto/ })).toBeInTheDocument();
+    expect(within(lucia).getByRole("button", { name: "Reservar a las 6:30 p. m. con Lucía" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Nueva reserva" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nueva reserva" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Barba · 30 min" }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "6:30 p. m." }));
+    expect(within(dialog).getByText("Hoy · 6:30 p. m. – 7:00 p. m. · con Lucía")).toBeInTheDocument();
+  });
+
+  it("12 h (spec 091, 1.4): the history says «a las» with the hour in the business's format", async () => {
+    const d = data({ settings: servicesSettings({ clock: "12h" }) });
+    const b = d.bookings!.items[1]!;
+    a.bookingDetailAction.mockResolvedValue({
+      ok: true,
+      data: detail({
+        ...b,
+        allowed: [],
+        events: [
+          {
+            kind: "moved",
+            at: "2026-10-22T18:00:00Z",
+            actor: { kind: "person", name: "Valeria Ríos" },
+            data: { from: { date: TODAY, start: "13:00" }, to: { date: TODAY, start: "17:30" } },
+          },
+        ],
+      }),
+    });
+    renderView(d);
+    const lucia = within(screen.getByRole("region", { name: /Agenda del jueves/ })).getByRole("group", { name: "Lucía" });
+    await userEvent.click(within(lucia).getByRole("button", { name: /Pedro Soto · Corte y barba · Sin confirmar/ }));
+    const sheet = await screen.findByRole("dialog", { name: "Reserva de Pedro Soto" });
+    // `words.at`: «a la» only with the 1 in 12 h (contracts/clock.md).
+    expect(await within(sheet).findByText(/de hoy a la 1:00 p\. m\. a hoy a las 5:30 p\. m\./)).toBeInTheDocument();
+  });
 });
 
 /** Spec 043 (T023, design §3.1): a slot being offered to the waitlist is held on the grid, dashed. */

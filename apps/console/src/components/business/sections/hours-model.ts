@@ -1,3 +1,5 @@
+import { timeSaid, type ClockStyle } from "@nexus/ui";
+
 import { DAYS, type Day, type Hours, type HoursBody, type Layout, type ShiftOut } from "@/lib/backend/business-sections";
 import { MAX_SHIFTS_PER_DAY, MINUTES_PER_DAY, checkDay, onStep, type RuleCode } from "@/lib/business-rules";
 
@@ -107,9 +109,20 @@ export function readRows(hours: Pick<Hours, "layout" | "days">): ReadRow[] {
   return rows;
 }
 
-/** «09:00 – 14:00 · 16:00 – 20:00»; un nocturno añade «(día siguiente)». */
-export function shiftsText(shifts: readonly Pick<ShiftOut, "open" | "close">[], nextDay: string): string {
-  return shifts.map((s) => `${s.open} – ${s.close}${isOvernight(s.open, s.close) ? ` ${nextDay}` : ""}`).join(" · ");
+/** «15:00» → «3:00 p. m.» en 12 h; lo que no es una hora («25:00», «9:3») sale como llegó. */
+function hourSaid(hhmm: string, style: ClockStyle | undefined): string {
+  if (!style || !CLOSE.test(hhmm)) return hhmm;
+  const [h, m] = hhmm.split(":").map(Number);
+  return timeSaid(h ?? 0, m ?? 0, style);
+}
+
+/**
+ * «09:00 – 14:00 · 16:00 – 20:00»; un nocturno añade «(día siguiente)». Spec 091:
+ * con el formato del negocio (`style`), sus horas como las dice él: «9:00 a. m. –
+ * 2:00 p. m.», y el cierre a las 24:00, «12:00 a. m.». Sin `style`, como llegan.
+ */
+export function shiftsText(shifts: readonly Pick<ShiftOut, "open" | "close">[], nextDay: string, style?: ClockStyle): string {
+  return shifts.map((s) => `${hourSaid(s.open, style)} – ${hourSaid(s.close, style)}${isOvernight(s.open, s.close) ? ` ${nextDay}` : ""}`).join(" · ");
 }
 
 /** Los turnos de una fila en todos sus días (los bloques comparten turnos). */

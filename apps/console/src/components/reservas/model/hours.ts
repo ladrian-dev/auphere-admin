@@ -3,7 +3,7 @@ import { DAYS, type Day, type Hours, type ShiftIn } from "@/lib/backend/business
 import type { BusinessHoursPatch } from "@/lib/backend/reservas";
 import { WEEKDAYS, type CapacitySchedule, type TimeRange, type WeekHours } from "@/lib/backend/reservas";
 
-import { fromMinutes, toMinutes } from "./dates";
+import { fromMinutes, timeLabel, toMinutes, type TimeStyle } from "./dates";
 
 /**
  * Editing hours (spec 043, T025): the business's week, a person's week, and
@@ -16,6 +16,17 @@ export function timeOptions(step = 30, from = 5 * 60, to = 23 * 60 + 30): string
   const out: string[] = [];
   for (let m = from; m <= to; m += step) out.push(fromMinutes(m));
   return out;
+}
+
+/**
+ * The same choices as {@link timeOptions}, each with its label in the
+ * business's format (spec 091): the value stays `HH:MM`. A saved `current` off
+ * the step is kept in its place, so the dropdown never drops it.
+ */
+export function timeChoices(style: TimeStyle, step = 30, from = 5 * 60, to = 23 * 60 + 30, current?: string): { value: string; label: string }[] {
+  const options = timeOptions(step, from, to);
+  const values = current && !options.includes(current) ? [...options, current].sort() : options;
+  return values.map((value) => ({ value, label: timeLabel(value, style) }));
 }
 
 /** Up to two ranges, each closing after it opens, the second after the first. */

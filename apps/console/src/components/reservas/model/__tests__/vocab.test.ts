@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { messages, t, type MessageKey } from "@/i18n/messages";
 import type { BookingAction, BookingEvent, BookingEventKind, BookingStatus } from "@/lib/backend/reservas";
 
-import { eventLine, originLine } from "../events";
+import { NOTICE_SKIP_REASONS, eventLine, noticeWordKey, originLine } from "../events";
+import { onePeriod } from "../dates";
 import { keyFor } from "../idempotency";
 import { amountInput, formatAmount, parseAmount } from "@/lib/amount";
 import {
@@ -76,10 +77,19 @@ describe("the words of Reservas", () => {
 
   it("a refusal says what happened, never the API's text", () => {
     expect(failureMessage({ status: 412, code: "stale" }).key).toBe("reservas.error.stale");
-    expect(failureMessage({ status: 409, code: "slot_taken", info: { first_fit: { date: "2026-10-23", time: "21:30" } } })).toEqual({
+    // Spec 091: the first hour that fits is said in the business's format, with its article.
+    const say = { theTime: (hhmm: string) => `la ${hhmm}` };
+    expect(failureMessage({ status: 409, code: "slot_taken", info: { first_fit: { date: "2026-10-23", time: "13:30" } } }, say)).toEqual({
       key: "reservas.error.slotTaken.fit",
-      vars: { time: "21:30" },
+      vars: { theTime: "la 13:30" },
     });
+    // The hour's period ends the sentence (`onePeriod`, which the screen's `t` applies).
+    expect(onePeriod(t("es", "reservas.error.slotTaken.fit", { theTime: "la 1:30 p. m." }))).toBe(
+      "Ya no cabe a esa hora. El primer hueco que queda es a la 1:30 p. m.",
+    );
+    expect(t("en", "reservas.error.slotTaken.fit", { theTime: "1:30 PM" })).toBe("It no longer fits at that time. The first opening left is at 1:30 PM.");
+    // Without a way to say it, it does not fall back to 24 h: it just says the time is taken.
+    expect(failureMessage({ status: 409, code: "slot_taken", info: { first_fit: { date: "2026-10-23", time: "21:30" } } }).key).toBe("reservas.error.slotTaken");
     expect(failureMessage({ status: 409, code: "slot_taken", info: { first_fit: null } }).key).toBe("reservas.error.slotTaken");
     expect(failureMessage({ status: 409, code: "live_reservations", info: { count: 3 } })).toEqual({
       key: "reservas.error.liveReservations",
@@ -119,6 +129,7 @@ describe("a booking's history, in words", () => {
     when: (x: { date?: unknown; start?: unknown }) => `${String(x.date)} ${String(x.start)}`,
     why: (w: string) => w,
     channel: (c: string) => (c === "phone" ? "Teléfono" : "WhatsApp"),
+    notice: (n: 1 | 2 | null) => t("es", noticeWordKey(n)),
   };
   const ev = (kind: BookingEventKind, o: Partial<BookingEvent> = {}): BookingEvent => ({
     kind,
@@ -147,6 +158,7 @@ describe("a booking's history, in words", () => {
       "notified",
       "notify_failed",
       "released",
+      "notice_skipped",
     ];
     for (const kind of kinds) {
       for (const mode of ["services", "capacity"] as const) {
@@ -177,6 +189,62 @@ describe("a booking's history, in words", () => {
     // The other reasons keep their sentence.
     const noPhone = eventLine(ev("notify_failed", { data: { why: "no_phone" } }), ctx);
     expect(noPhone.key).toBe("reservas.event.notifyFailed");
+  });
+
+  /** Spec 091 (5.10, contracts/reservas-settings.md «Historial»): which notice went out, or why it did not. */
+  describe("the two notices", () => {
+    const say = (e: BookingEvent, locale: "es" | "en" = "es") => {
+      const line = eventLine(e, { ...ctx, notice: (n) => t(locale, noticeWordKey(n)) });
+      return t(locale, line.key, line.vars);
+    };
+    const system = { kind: "system" as const, name: null };
+
+    it("an automatic request, a reminder and a send say which notice", () => {
+      expect(say(ev("confirmation_requested", { actor: system, data: { notice: 1 } }))).toBe("Primer aviso: se pidió la confirmación");
+      expect(say(ev("reminder_sent", { actor: system, data: { kind: "reminder", via: "template", notice: 2 } }))).toBe("Segundo aviso enviado");
+      expect(say(ev("notified", { actor: system, data: { kind: "ask_confirmation", via: "text", notice: 1 } }))).toBe("Primer aviso enviado");
+      expect(say(ev("reminder_sent", { actor: system, data: { notice: 2 } }), "en")).toBe("Second notice sent");
+      expect(say(ev("confirmation_requested", { actor: system, data: { notice: 1 } }), "en")).toBe("First notice: confirmation requested");
+    });
+
+    it("without `notice` (before 091, or asked by hand) each event reads as it did", () => {
+      expect(say(ev("confirmation_requested", { actor: system, data: {} }))).toBe("Se pidió la confirmación por WhatsApp");
+      expect(say(ev("confirmation_requested", { data: {} }))).toBe("Se pidió la confirmación por WhatsApp");
+      expect(say(ev("reminder_sent", { actor: system, data: { kind: "reminder", via: "template" } }))).toBe("Recordatorio enviado por WhatsApp");
+      expect(say(ev("notified", { actor: system, data: { kind: "ask_confirmation", via: "text" } }))).toBe("Se le avisó por WhatsApp");
+      // Only 1 and 2 are notices: anything else is not read as one.
+      expect(say(ev("reminder_sent", { actor: system, data: { notice: 3 } }))).toBe("Recordatorio enviado por WhatsApp");
+    });
+
+    it("a notice that did not go out says which and why, for each reason of the contract", () => {
+      const why: Record<(typeof NOTICE_SKIP_REASONS)[number], string> = {
+        booked_after: "Primer aviso no enviado: la reserva se hizo o se movió después",
+        under_one_hour: "Primer aviso no enviado: faltaba menos de 1 hora",
+        night: "Primer aviso no enviado: caía en la franja sin avisos y a su final ya no daba tiempo",
+        next_to_second: "Primer aviso no enviado: habría salido pegado al segundo",
+        asked_by_hand: "Primer aviso no enviado: el equipo ya lo había pedido a mano",
+        late: "Primer aviso no enviado: su hora ya había pasado (aviso encendido o cambiado después, o envío retrasado) o llegó a la franja sin avisos",
+      };
+      expect([...NOTICE_SKIP_REASONS].sort()).toEqual(Object.keys(why).sort());
+      for (const [reason, sentence] of Object.entries(why)) {
+        expect(say(ev("notice_skipped", { actor: system, data: { notice: 1, why: reason } }))).toBe(sentence);
+        const line = eventLine(ev("notice_skipped", { data: { notice: 2, why: reason } }), ctx);
+        expect(t("en", line.key, line.vars).length, reason).toBeGreaterThan(0);
+        expect(messages[line.key].en, reason).not.toBe(messages[line.key].es);
+      }
+      expect(say(ev("notice_skipped", { actor: system, data: { notice: 2, why: "under_one_hour" } }))).toBe(
+        "Segundo aviso no enviado: faltaba menos de 1 hora",
+      );
+      expect(say(ev("notice_skipped", { actor: system, data: { notice: 2, why: "late" } }), "en")).toMatch(/^Second notice not sent: /);
+    });
+
+    it("a reason it does not know, or no number, still says a notice did not go out", () => {
+      expect(say(ev("notice_skipped", { actor: system, data: { notice: 1, why: "mystery" } }))).toBe("Primer aviso no enviado");
+      expect(say(ev("notice_skipped", { actor: system, data: { notice: null, why: "night" } }))).toBe(
+        "Aviso no enviado: caía en la franja sin avisos y a su final ya no daba tiempo",
+      );
+      expect(say(ev("notice_skipped", { actor: system, data: {} }))).toBe("Aviso no enviado");
+    });
   });
 
   it("the origin: the agent by WhatsApp, a person by phone, the waitlist, a walk-in", () => {

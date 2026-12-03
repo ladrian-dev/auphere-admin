@@ -72,6 +72,8 @@ const BASICS: Basics = {
   website: null,
   country: "ES",
   timezone: "Europe/Madrid",
+  clock: "24h",
+  clock_example: "15:00",
   price_currency: "EUR",
   eu_only: true,
   sector: BARBERIA,

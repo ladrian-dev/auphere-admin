@@ -7,6 +7,7 @@
  * es `./agent-quality.ts`.
  */
 import type { Currency } from "@nexus/ui";
+import type { ClockFormat } from "@nexus/ui/lib/clock";
 
 // ── el playground (requisito 20) ────────────────────────────────────────────
 
@@ -45,6 +46,8 @@ export type PlaygroundSession = {
   version_number: number;
   is_draft: boolean;
   timezone: string;
+  /** Spec 091 (contracts/api-fields.md): the business's effective format — the one chosen in its ficha, else its country's. Only the API decides it (`SessionOut.clock` is always sent). */
+  clock: ClockFormat;
   now: string;
   agenda: SimBooking[];
   services: SimService[];

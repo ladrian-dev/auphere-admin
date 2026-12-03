@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { Badge, Card, EmptyState } from "@nexus/ui";
+import { Badge, Card, EmptyState, type ClockFormat } from "@nexus/ui";
 
 import type { Schedule, SchedulePage, ScheduleState } from "@/lib/backend/schedules-types";
 
-import { atTheBusiness, hhmm } from "./when-model";
+import { atTheBusiness, hhmmLabel } from "./when-model";
 
 export type ListCopy = {
   filters: { everyAgent: string; all: string; active: string; paused: string; archived: string };
@@ -144,6 +144,7 @@ export function ScheduleList({
                   row={row}
                   refId={refId}
                   timezone={page.timezone}
+                  clock={page.clock}
                   locale={locale}
                   copy={copy}
                 />
@@ -163,12 +164,14 @@ function Row({
   row,
   refId,
   timezone,
+  clock,
   locale,
   copy,
 }: {
   row: Schedule;
   refId: string;
   timezone: string;
+  clock: ClockFormat;
   locale: string;
   copy: ListCopy;
 }) {
@@ -181,9 +184,9 @@ function Row({
         <span className="block max-w-[36ch] truncate text-muted-foreground">«{row.instruction}»</span>
       </td>
       <td className="p-3">{row.agent.name}</td>
-      <td className="p-3">{whenText(row, copy)}</td>
+      <td className="p-3">{whenText(row, copy, locale, clock)}</td>
       <td className="p-3 tabular-nums">
-        {row.next_run_at ? atTheBusiness(row.next_run_at, timezone, locale) : copy.never}
+        {row.next_run_at ? atTheBusiness(row.next_run_at, timezone, locale, clock) : copy.never}
       </td>
       <td className="p-3 tabular-nums">{row.month.runs}</td>
       <td className="p-3">
@@ -201,9 +204,10 @@ function Row({
 /** El cuándo, en una línea y con sus palabras. Los días llegan con **lunes 0**,
  *  que es como los cuenta la API; JavaScript cuenta desde el domingo, y esa es
  *  exactamente la resta que pone un informe un día antes. */
-function whenText(row: Schedule, copy: ListCopy): string {
+function whenText(row: Schedule, copy: ListCopy, locale: string, clock: ClockFormat): string {
   const { cadence, local_time, weekdays, day_of_month: day, run_date: date } = row.when;
-  const time = hhmm(local_time);
+  // Spec 091 (1.4): la hora de la rutina, en el formato del negocio.
+  const time = hhmmLabel(local_time, locale, clock);
   if (cadence === "daily") return copy.when.daily(time);
   if (cadence === "weekly") {
     const days = (weekdays ?? []).map((i) => copy.days[i] ?? String(i)).join(", ");

@@ -33,10 +33,11 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const selectedId = z.string().uuid().safeParse(sp.c).success ? (sp.c as string) : null;
 
   const api = backendFor(principal);
-  const agents = await api
-    .liteMe()
-    .then((me) => (me.agents.length > 1 ? me.agents : []))
-    .catch(() => []);
+  // Spec 091 (T055): the business's zone and clock come with `me`. If it cannot
+  // be read, the Inbox says it does not know the zone (6.5) — it never guesses one.
+  const me = await api.liteMe().catch(() => null);
+  const agents = me && me.agents.length > 1 ? me.agents : [];
+  const business = me ? { timezone: me.business.timezone, clock: me.business.clock ?? null } : null;
   const agent = agents.some((a) => a.id === sp.agent) ? (sp.agent as string) : null;
   const [page, replies, suggested, open] = await Promise.all([
     api.inboxList({ filter, q: query || undefined, agent: agent ?? undefined, channel: channel ?? undefined }).catch(() => null),
@@ -58,7 +59,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   return (
     <InboxView
       key={`${selectedId ?? ""}|${filter}|${query}|${agent ?? ""}|${channel ?? ""}`}
-      initial={{ filter, query, agent, channel, agents, page, selectedId, open, replies, suggested }}
+      initial={{ filter, query, agent, channel, agents, page, selectedId, open, replies, suggested, business }}
     />
   );
 }

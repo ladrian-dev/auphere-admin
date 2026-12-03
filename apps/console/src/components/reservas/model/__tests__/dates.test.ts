@@ -6,14 +6,19 @@ import {
   daysBetween,
   formatMinutes,
   fromMinutes,
+  instantLocal,
   isDay,
+  isOneOClock,
   localClock,
+  minutesLabel,
   monthWeeks,
+  onePeriod,
   periodLabel,
   periodRange,
   relativeDay,
   shiftPeriod,
   shortDay,
+  timeLabel,
   toMinutes,
   weekdayOf,
 } from "../dates";
@@ -120,5 +125,75 @@ describe("open days for the day chips", () => {
     expect(openDays("2026-10-24", 2, noSundays, "2026-11-20")).toEqual(["2026-10-24", "2026-10-26", "2026-11-20"]);
     expect(openDays("2026-10-24", 2, noSundays, "2026-10-01")).toEqual(["2026-10-24", "2026-10-26"]);
     expect(openDays("2026-10-24", 2, () => false)).toEqual([]);
+  });
+});
+
+/**
+ * Spec 091 (T029; requisito 1.4): an hour of Reservas is still `HH:MM` on the
+ * wire, in the business's zone; it is *read* in the business's format (`clock`,
+ * from the API) with the console's words («p. m.» or «PM»).
+ */
+describe("hours of Reservas in the business's format", () => {
+  const es12 = { clock: "12h", language: "es" } as const;
+  const en12 = { clock: "12h", language: "en" } as const;
+  const es24 = { clock: "24h", language: "es" } as const;
+
+  it("says an `HH:MM` in 12 h or in 24 h", () => {
+    expect(timeLabel("15:00", es12)).toBe("3:00 p. m.");
+    expect(timeLabel("00:30", es12)).toBe("12:30 a. m.");
+    expect(timeLabel("12:00", en12)).toBe("12:00 PM");
+    expect(timeLabel("15:00", es24)).toBe("15:00");
+    expect(timeLabel("09:05", es24)).toBe("09:05");
+    // The close of a day: «24:00» in 24 h, midnight in 12 h.
+    expect(timeLabel("24:00", es24)).toBe("24:00");
+    expect(timeLabel("24:00", es12)).toBe("12:00 a. m.");
+    // What is not an hour is shown as it came, never an exception on screen.
+    expect(timeLabel("", es12)).toBe("");
+    expect(timeLabel("9h", es12)).toBe("9h");
+  });
+
+  it("minutes of the day, for the grid and its «now»", () => {
+    expect(minutesLabel(990, es12)).toBe("4:30 p. m.");
+    expect(minutesLabel(990, es24)).toBe("16:30");
+    expect(minutesLabel(1440, es24)).toBe("00:00");
+    // `fromMinutes` stays the wire format whatever the clock.
+    expect(fromMinutes(990)).toBe("16:30");
+  });
+
+  it("an instant, in the business's zone, then in its format", () => {
+    const local = instantLocal("2026-10-23T02:30:00Z", "America/Santiago");
+    expect(local).toEqual({ date: "2026-10-22", time: "23:30" });
+    expect(timeLabel(local.time, es12)).toBe("11:30 p. m.");
+    expect(timeLabel(local.time, es24)).toBe("23:30");
+    // Caracas at 21:00 is still the same day there.
+    const caracas = instantLocal("2026-12-04T01:00:00Z", "America/Caracas");
+    expect(caracas).toEqual({ date: "2026-12-03", time: "21:00" });
+    expect(timeLabel(caracas.time, es12)).toBe("9:00 p. m.");
+  });
+
+  it("without a `clock` (an API from before 091), 24 h, as it read", () => {
+    expect(timeLabel("15:00", { clock: undefined as never, language: "es" })).toBe("15:00");
+    expect(minutesLabel(990, { clock: null as never, language: "es" })).toBe("16:30");
+  });
+});
+
+/** Spec 091 (contracts/clock.md): «a la» only with the 1 in 12 h; the hour's period ends the sentence. */
+describe("saying an hour inside a sentence", () => {
+  it("«la 1» only for 1:xx in 12 h — morning or afternoon —; in 24 h always «las»", () => {
+    expect(isOneOClock("13:00", { clock: "12h" })).toBe(true);
+    expect(isOneOClock("01:30", { clock: "12h" })).toBe(true);
+    expect(isOneOClock("13:00", { clock: "24h" })).toBe(false);
+    expect(isOneOClock("12:00", { clock: "12h" })).toBe(false);
+    expect(isOneOClock("00:00", { clock: "12h" })).toBe(false);
+    expect(isOneOClock("24:00", { clock: "12h" })).toBe(false);
+    expect(isOneOClock("1h", { clock: "12h" })).toBe(false);
+  });
+
+  it("«p. m..» reads «p. m.», at the end or in the middle; nothing else changes", () => {
+    expect(onePeriod("El primer hueco que queda es a la 1:30 p. m..")).toBe("El primer hueco que queda es a la 1:30 p. m.");
+    expect(onePeriod("de 9:00 a. m. a 1:00 p. m.. Se le avisó")).toBe("de 9:00 a. m. a 1:00 p. m. Se le avisó");
+    expect(onePeriod("hasta las 18:00.")).toBe("hasta las 18:00.");
+    expect(onePeriod("until 1:30 PM.")).toBe("until 1:30 PM.");
+    expect(onePeriod("Espera...")).toBe("Espera...");
   });
 });

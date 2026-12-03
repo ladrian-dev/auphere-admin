@@ -12,7 +12,7 @@ import { getT } from "@/i18n/server";
 import { backendFor } from "@/lib/backend";
 import { can, requirePartnerPrincipal } from "@/lib/principal";
 
-import { agentChoice, getAgentsCached } from "../data";
+import { agentChoice, getAgentsCached, getClientCached } from "../data";
 
 /**
  * El agente, entero (spec 018, R3).
@@ -66,10 +66,13 @@ export default async function AgentPage({
     draftAgent ? api.listAgentVersions(ref, draftAgent).catch(() => null) : Promise.resolve(null),
   ]);
   const prompts = Object.fromEntries(bundle.versions.map((v) => [v.version, v.system_prompt]));
+  // Spec 091 (1.4, 2.2): el formato del negocio, de la API. El marco del cliente
+  // ya pidió el cliente en esta misma petición (`cache`): no es otra llamada.
+  const clock = (await getClientCached(principal, ref).catch(() => null))?.clock ?? "24h";
 
   const settingsSection = (
     <Section title={t("agentSettings.title")} description={t("agentSettings.description")} flat headingLevel={2}>
-      <AgentSettingsForm key={agentId ?? "principal"} refId={ref} data={settings} canWrite={canWrite} actor={principal.email} agentId={agentId} />
+      <AgentSettingsForm key={agentId ?? "principal"} refId={ref} data={settings} canWrite={canWrite} actor={principal.email} agentId={agentId} clock={clock} />
     </Section>
   );
 

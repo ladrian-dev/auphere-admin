@@ -137,7 +137,7 @@ export function BlockDialog({ prefill, onClose }: { prefill: { date?: string; fr
                       >
                         {times.map((x) => (
                           <option key={x} value={x}>
-                            {x}
+                            {words.time(x)}
                           </option>
                         ))}
                       </NativeSelect>
@@ -150,7 +150,7 @@ export function BlockDialog({ prefill, onClose }: { prefill: { date?: string; fr
                           .filter((x) => x >= from)
                           .map((x) => (
                             <option key={x} value={x}>
-                              {x}
+                              {words.time(x)}
                             </option>
                           ))}
                       </NativeSelect>

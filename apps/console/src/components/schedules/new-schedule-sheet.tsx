@@ -14,10 +14,12 @@ import {
   SheetTitle,
   Switch,
   Textarea,
+  TimeField,
+  type ClockFormat,
 } from "@nexus/ui";
 import * as React from "react";
 
-import { useT } from "@/i18n/client";
+import { useLocale, useT } from "@/i18n/client";
 import type { Cadence } from "@/lib/backend/schedules-types";
 
 import { WEEKDAY_KEYS, atTheBusiness } from "./when-model";
@@ -72,6 +74,7 @@ export function NewScheduleSheet({
   refId,
   agents,
   timezone,
+  clock,
   locale,
   onTry,
 }: {
@@ -79,10 +82,13 @@ export function NewScheduleSheet({
   agents: AgentChoice[];
   /** La del negocio: las próximas se leen en su hora, no en la de quien mira. */
   timezone: string;
+  /** Spec 091 (1.4, 2.2): su formato, de la API; la hora se escribe y se lee así. */
+  clock: ClockFormat;
   locale: string;
   onTry?: (agentId: string, instruction: string) => void;
 }) {
   const t = useT();
+  const language = useLocale();
   const [open, setOpen] = React.useState(false);
   const [form, setForm] = React.useState<State>(() => ({
     ...EMPTY,
@@ -306,11 +312,13 @@ export function NewScheduleSheet({
 
             <Field label={t("schedules.new.time")} htmlFor="schedule-time">
               {(a11y) => (
-                <Input
+                <TimeField
                   {...a11y}
-                  type="time"
                   value={form.time}
-                  onChange={(e) => set("time", e.target.value)}
+                  onValueChange={(v) => set("time", v)}
+                  clock={clock}
+                  language={language}
+                  className="w-40"
                 />
               )}
             </Field>
@@ -333,7 +341,7 @@ export function NewScheduleSheet({
               ) : (
                 <ul className="mt-1 space-y-1 tabular-nums text-muted-foreground">
                   {next.map((iso) => (
-                    <li key={iso}>{atTheBusiness(iso, timezone, locale)}</li>
+                    <li key={iso}>{atTheBusiness(iso, timezone, locale, clock)}</li>
                   ))}
                 </ul>
               )}

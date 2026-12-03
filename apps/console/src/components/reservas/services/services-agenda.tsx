@@ -114,7 +114,7 @@ function DayGrid({ staff }: { staff: StaffMember[] }) {
       spans,
       bookings: list,
       held: heldSlots(data.offers?.running, date, s.id),
-      freeLabel: (time) => t("reservas.grid.free.aria", { time, name: s.name }),
+      freeLabel: (time) => t("reservas.grid.free.aria", { theTime: words.theTime(time), name: s.name }),
       header: (
         <>
           <Initials name={s.name} />
@@ -158,7 +158,7 @@ function WeekGrid({ staff }: { staff: StaffMember[] }) {
       bookings: list,
       held: heldSlots(data.offers?.running, date, current.id),
       highlight: date === today,
-      freeLabel: (time) => t("reservas.grid.free.ariaDay", { day: dayLabel(date, locale), time }),
+      freeLabel: (time) => t("reservas.grid.free.ariaDay", { day: dayLabel(date, locale), theTime: words.theTime(time) }),
       header: (
         <span className="flex min-w-0 flex-col">
           <span className="truncate text-sm font-medium">{shortDay(date, locale)}</span>

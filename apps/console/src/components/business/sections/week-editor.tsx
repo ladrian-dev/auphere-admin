@@ -1,6 +1,6 @@
 "use client";
 
-import { StatusBadge } from "@nexus/ui";
+import { StatusBadge, type ClockFormat } from "@nexus/ui";
 
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
@@ -28,12 +28,15 @@ export function WeekEditor({
   editable,
   review = [],
   onChange,
+  clock,
 }: {
   draft: HoursDraft;
   rows: readonly Row[];
   editable: boolean;
   review?: readonly Day[];
   onChange: (next: HoursDraft) => void;
+  /** El formato del negocio, de la API (spec 091): las horas se escriben y se leen así. */
+  clock: ClockFormat;
 }) {
   const t = useT();
   const rowName = (row: Row) => (row.key === "weekdays" ? t("business.hours.row.weekdays") : t(`business.hours.day.${row.key}` as MessageKey));
@@ -45,6 +48,7 @@ export function WeekEditor({
           legend={rowName(row)}
           shifts={draft.days[row.days[0] as Day]}
           canWrite={editable}
+          clock={clock}
           note={
             row.days.some((d) => review.includes(d)) ? (
               <StatusBadge tone="warning" title={t("business.hours.review.hint")}>

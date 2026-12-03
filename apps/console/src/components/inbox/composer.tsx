@@ -8,6 +8,7 @@ import type { SavedReply } from "@/lib/backend/inbox";
 
 import { waitingText } from "./event-text";
 import { ATTACH_ACCEPT, checkAttachment, untilLabel, type ComposerMode, type SendError } from "./inbox-model";
+import { useInboxZone } from "./inbox-zone";
 import { SavedReplies, type RepliesApi } from "./saved-replies";
 
 /**
@@ -49,6 +50,7 @@ export function Composer({
 }) {
   const t = useT();
   const locale = useLocale();
+  const zone = useInboxZone();
   const [draft, setDraft] = React.useState("");
   const [fileError, setFileError] = React.useState<string | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
@@ -98,7 +100,7 @@ export function Composer({
           <p className="min-w-48 flex-1 text-sm text-muted-foreground text-pretty">
             {mode.kind === "agent"
               ? mode.personUntil
-                ? t("inbox.composer.agent_person_only", { until: untilLabel(mode.personUntil, locale) })
+                ? t("inbox.composer.agent_person_only", { until: untilLabel(mode.personUntil, locale, zone) })
                 : t(mode.windowClosed ? "inbox.composer.agent_window_closed" : "inbox.composer.agent")
               : t("inbox.composer.other", { name: mode.name ?? t("inbox.who.someone") })}
           </p>

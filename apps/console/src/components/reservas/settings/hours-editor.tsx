@@ -15,18 +15,18 @@ import { DAYS, type Day } from "@/lib/backend/business-sections";
 import { WEEKDAYS, type LocationHours, type TimeRange, type WeekHours, type Weekday } from "@/lib/backend/reservas";
 
 import { useReservas } from "../context";
-import { changedDays, dayValid, hoursPatch, reviewDays, timeOptions } from "../model/hours";
+import { changedDays, dayValid, hoursPatch, reviewDays, timeChoices } from "../model/hours";
 import { failureMessage } from "../model/vocab";
 
-const OPTIONS = timeOptions();
-
+/** A from–to of the day: the value is `HH:MM`, the label the business's format (spec 091). */
 function TimeSelect({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  const options = OPTIONS.includes(value) ? OPTIONS : [...OPTIONS, value].sort();
+  const { settings, locale } = useReservas();
+  const options = timeChoices({ clock: settings.clock, language: locale }, undefined, undefined, undefined, value);
   return (
-    <NativeSelect size="sm" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} wrapperClassName="w-24">
+    <NativeSelect size="sm" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} wrapperClassName={settings.clock === "12h" ? "w-32" : "w-24"}>
       {options.map((o) => (
-        <option key={o} value={o}>
-          {o}
+        <option key={o.value} value={o.value}>
+          {o.label}
         </option>
       ))}
     </NativeSelect>
@@ -116,7 +116,7 @@ const WEEKDAY_OF: Record<Day, Weekday> = {
  * step says «Revísalo» (5.5).
  */
 export function HoursTable() {
-  const { t, settings } = useReservas();
+  const { t, settings, locale } = useReservas();
   const review = reviewDays(settings.hours);
   return (
     <dl className="grid min-w-0 grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
@@ -126,7 +126,7 @@ export function HoursTable() {
           <React.Fragment key={day}>
             <dt className="text-muted-foreground">{t(`reservas.weekday.${WEEKDAY_OF[day]}` as MessageKey)}</dt>
             <dd className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="tabular-nums">{shifts.length ? shiftsText(shifts, t("business.hours.read.next_day")) : t("reservas.settings.hours.closed")}</span>
+              <span className="tabular-nums">{shifts.length ? shiftsText(shifts, t("business.hours.read.next_day"), { clock: settings.clock, language: locale }) : t("reservas.settings.hours.closed")}</span>
               {review.includes(day) ? (
                 <StatusBadge tone="warning" title={t("business.hours.review.hint")}>
                   {t("business.hours.review")}
@@ -222,7 +222,7 @@ export function BusinessHoursDialog({ onClose }: { onClose: () => void }) {
             <DialogTitle>{t("reservas.settings.hours.title")}</DialogTitle>
             <DialogDescription>{t("reservas.hours.dialog.body")}</DialogDescription>
           </DialogHeader>
-          <WeekEditor draft={draft} rows={blockRows("daily")} editable review={reviewDays(original)} onChange={change} />
+          <WeekEditor draft={draft} rows={blockRows("daily")} editable review={reviewDays(original)} onChange={change} clock={settings.clock} />
           <LocationHoursNote locations={settings.location_hours} />
           {first && !error ? (
             <p role="alert" className="text-sm text-destructive">

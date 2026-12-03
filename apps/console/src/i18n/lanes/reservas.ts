@@ -77,7 +77,10 @@ export const reservasMessages = {
   "reservas.day.today": { es: "hoy", en: "today" },
   "reservas.day.tomorrow": { es: "mañana", en: "tomorrow" },
   "reservas.day.yesterday": { es: "ayer", en: "yesterday" },
-  "reservas.when.at": { es: "{day} a las {time}", en: "{day} at {time}" },
+  // Spec 091 (contracts/clock.md): «a la» only with the 1 in 12 h — `theTime` brings the article.
+  "reservas.when.at": { es: "{day} a {theTime}", en: "{day} at {theTime}" },
+  "reservas.when.theTime": { es: "las {time}", en: "{time}" },
+  "reservas.when.theTime.one": { es: "la {time}", en: "{time}" },
   "reservas.when.instant": { es: "{day} {time}", en: "{day} {time}" },
   "reservas.when.span": { es: "{day} · {from} – {to}", en: "{day} · {from} – {to}" },
   "reservas.count.bookings.one": { es: "1 reserva", en: "1 booking" },
@@ -166,8 +169,8 @@ export const reservasMessages = {
   },
   "reservas.error.slotTaken": { es: "Esa hora se acaba de ocupar. Elige otra.", en: "That time was just taken. Pick another." },
   "reservas.error.slotTaken.fit": {
-    es: "Ya no cabe a esa hora. El primer hueco que queda es a las {time}.",
-    en: "It no longer fits at that time. The first opening left is at {time}.",
+    es: "Ya no cabe a esa hora. El primer hueco que queda es a {theTime}.",
+    en: "It no longer fits at that time. The first opening left is at {theTime}.",
   },
   "reservas.error.invalidTransition": {
     es: "Esa acción ya no vale para esta reserva.",
@@ -205,8 +208,8 @@ export const reservasMessages = {
   "reservas.grid.closed": { es: "Cerrado", en: "Closed" },
   "reservas.grid.pause": { es: "Pausa", en: "Break" },
   "reservas.grid.free": { es: "+ {time}", en: "+ {time}" },
-  "reservas.grid.free.aria": { es: "Reservar a las {time} con {name}", en: "Book at {time} with {name}" },
-  "reservas.grid.free.ariaDay": { es: "Reservar el {day} a las {time}", en: "Book on {day} at {time}" },
+  "reservas.grid.free.aria": { es: "Reservar a {theTime} con {name}", en: "Book at {theTime} with {name}" },
+  "reservas.grid.free.ariaDay": { es: "Reservar el {day} a {theTime}", en: "Book on {day} at {theTime}" },
   "reservas.grid.now": { es: "Ahora, {time}", en: "Now, {time}" },
   "reservas.grid.agent": { es: "La hizo el agente", en: "Booked by the agent" },
   "reservas.grid.clash": { es: "Choca con Google · {time}", en: "Clashes with Google · {time}" },
@@ -294,6 +297,37 @@ export const reservasMessages = {
   "reservas.event.confirmed.contact": { es: "{name} confirmó la asistencia", en: "{name} confirmed they will come" },
   "reservas.event.confirmationRequested": { es: "Se pidió la confirmación por WhatsApp", en: "Confirmation requested on WhatsApp" },
   "reservas.event.reminderSent": { es: "Recordatorio enviado por WhatsApp", en: "Reminder sent on WhatsApp" },
+  // Spec 091 (5.10): the two automatic notices. An event without `data.notice` keeps the sentence above.
+  "reservas.event.notice.first": { es: "Primer aviso", en: "First notice" },
+  "reservas.event.notice.second": { es: "Segundo aviso", en: "Second notice" },
+  "reservas.event.notice.any": { es: "Aviso", en: "Notice" },
+  "reservas.event.confirmationRequested.notice": { es: "{notice}: se pidió la confirmación", en: "{notice}: confirmation requested" },
+  "reservas.event.noticeSent": { es: "{notice} enviado", en: "{notice} sent" },
+  "reservas.event.noticeSkipped": { es: "{notice} no enviado", en: "{notice} not sent" },
+  "reservas.event.noticeSkipped.booked_after": {
+    es: "{notice} no enviado: la reserva se hizo o se movió después",
+    en: "{notice} not sent: the booking was made or moved after it was due",
+  },
+  "reservas.event.noticeSkipped.under_one_hour": {
+    es: "{notice} no enviado: faltaba menos de 1 hora",
+    en: "{notice} not sent: less than 1 hour was left",
+  },
+  "reservas.event.noticeSkipped.night": {
+    es: "{notice} no enviado: caía en la franja sin avisos y a su final ya no daba tiempo",
+    en: "{notice} not sent: it fell in the quiet hours and by their end there was no time left",
+  },
+  "reservas.event.noticeSkipped.next_to_second": {
+    es: "{notice} no enviado: habría salido pegado al segundo",
+    en: "{notice} not sent: it would have gone out right next to the second one",
+  },
+  "reservas.event.noticeSkipped.asked_by_hand": {
+    es: "{notice} no enviado: el equipo ya lo había pedido a mano",
+    en: "{notice} not sent: the team had already asked by hand",
+  },
+  "reservas.event.noticeSkipped.late": {
+    es: "{notice} no enviado: su hora ya había pasado (aviso encendido o cambiado después, o envío retrasado) o llegó a la franja sin avisos",
+    en: "{notice} not sent: its time had already passed (the notice was turned on or changed later, or the send was delayed) or it reached the quiet hours",
+  },
   "reservas.event.repliedYes": { es: "{name} respondió que sí va", en: "{name} replied they will come" },
   "reservas.event.repliedNo": { es: "{name} respondió que no puede ir", en: "{name} replied they can't come" },
   "reservas.event.moved": { es: "Movida por {name}: de {from} a {to}.", en: "Moved by {name}: from {from} to {to}." },
@@ -495,10 +529,10 @@ export const reservasMessages = {
   "reservas.map.day": { es: "Día", en: "Day" },
   "reservas.map.full": { es: "Lleno", en: "Full" },
   "reservas.map.blocked": { es: "Bloq.", en: "Blocked" },
-  "reservas.map.cell.aria": { es: "{day} a las {time}: {present} de {seats} {unit}", en: "{day} at {time}: {present} of {seats} {unit}" },
-  "reservas.map.cell.ariaFull": { es: "{day} a las {time}: lleno", en: "{day} at {time}: full" },
-  "reservas.map.cell.ariaBlocked": { es: "{day} a las {time}: bloqueado, {label}", en: "{day} at {time}: blocked, {label}" },
-  "reservas.map.cell.ariaClosed": { es: "{day} a las {time}: cerrado", en: "{day} at {time}: closed" },
+  "reservas.map.cell.aria": { es: "{day} a {theTime}: {present} de {seats} {unit}", en: "{day} at {theTime}: {present} of {seats} {unit}" },
+  "reservas.map.cell.ariaFull": { es: "{day} a {theTime}: lleno", en: "{day} at {theTime}: full" },
+  "reservas.map.cell.ariaBlocked": { es: "{day} a {theTime}: bloqueado, {label}", en: "{day} at {theTime}: blocked, {label}" },
+  "reservas.map.cell.ariaClosed": { es: "{day} a {theTime}: cerrado", en: "{day} at {theTime}: closed" },
   "reservas.map.allClosed": { es: "Cerrado en estas fechas.", en: "Closed on these dates." },
   "reservas.map.noSchedule": {
     es: "Todavía no hay horario de reservas. Ponlo en Ajustes.",
@@ -515,7 +549,7 @@ export const reservasMessages = {
   // ── Aforo: the hour panel ────────────────────────────────────────────
   "reservas.hour.eyebrow": { es: "{day} · {shift}", en: "{day} · {shift}" },
   "reservas.hour.title": { es: "{time} · {present} de {seats} {unit}", en: "{time} · {present} of {seats} {unit}" },
-  "reservas.hour.meter": { es: "Ocupación a las {time}", en: "Occupancy at {time}" },
+  "reservas.hour.meter": { es: "Ocupación a {theTime}", en: "Occupancy at {theTime}" },
   "reservas.hour.open": {
     es: "Quedan {left} para reservar. Guardas {hold} para quien llega sin reserva.",
     en: "{left} left to book. You hold {hold} for walk-ins.",
@@ -535,7 +569,7 @@ export const reservasMessages = {
   "reservas.hour.block": { es: "Bloquear", en: "Block" },
   "reservas.hour.unblock": { es: "Desbloquear", en: "Unblock" },
   "reservas.hour.unblocked": { es: "Hora desbloqueada.", en: "Time unblocked." },
-  "reservas.hour.arrivals": { es: "Llegan a las {time} · {bookings}", en: "Arriving at {time} · {bookings}" },
+  "reservas.hour.arrivals": { es: "Llegan a {theTime} · {bookings}", en: "Arriving at {theTime} · {bookings}" },
   "reservas.hour.arrivals.empty": { es: "Nadie llega a esta hora.", en: "Nobody arrives at this time." },
   "reservas.hour.showAll": { es: "Ver las {count}", en: "See all {count}" },
   "reservas.hour.inside": {
@@ -553,11 +587,11 @@ export const reservasMessages = {
   "reservas.alist.strip": { es: "Ocupación por hora", en: "Occupancy by hour" },
   "reservas.alist.strip.aria": { es: "{time}: {present} de {seats}. Ver solo esta hora", en: "{time}: {present} of {seats}. Show only this time" },
   "reservas.alist.now": { es: "Ahora", en: "Now" },
-  "reservas.alist.only": { es: "Solo las {time}", en: "Only {time}" },
+  "reservas.alist.only": { es: "Solo {theTime}", en: "Only {theTime}" },
   "reservas.alist.all": { es: "Ver todo el día", en: "See the whole day" },
   "reservas.alist.group": { es: "Llegan {bookings} · {people}", en: "Arriving {bookings} · {people}" },
   "reservas.alist.blocked": { es: "Bloqueado: {label}", en: "Blocked: {label}" },
-  "reservas.alist.arrivedAt": { es: "Llegó a las {time}", en: "Arrived at {time}" },
+  "reservas.alist.arrivedAt": { es: "Llegó a {theTime}", en: "Arrived at {theTime}" },
   "reservas.alist.closedDay": { es: "Cerrado este día.", en: "Closed this day." },
   "reservas.alist.emptyDay": { es: "No hay reservas este día.", en: "No bookings this day." },
   "reservas.alist.empty": { es: "No hay reservas en estas fechas.", en: "No bookings on these dates." },
@@ -566,14 +600,14 @@ export const reservasMessages = {
   // ── Aforo: walk-ins ──────────────────────────────────────────────────
   "reservas.walkin.title": { es: "Llega alguien sin reserva", en: "Someone walks in" },
   "reservas.walkin.context": {
-    es: "Ahora · llegadas de las {time} · dentro {present} de {seats}",
-    en: "Now · arrivals at {time} · inside {present} of {seats}",
+    es: "Ahora · llegadas de {theTime} · dentro {present} de {seats}",
+    en: "Now · arrivals at {theTime} · inside {present} of {seats}",
   },
   "reservas.walkin.people": { es: "Cuántos son", en: "How many" },
   "reservas.walkin.name": { es: "Nombre", en: "Name" },
   "reservas.walkin.fits": {
-    es: "Cabe. Después quedarán {left} libres hasta las {until}.",
-    en: "It fits. Afterwards {left} will be free until {until}.",
+    es: "Cabe. Después quedarán {left} libres hasta {theTime}.",
+    en: "It fits. Afterwards {left} will be free until {theTime}.",
   },
   "reservas.walkin.noFit": {
     es: "No cabe ahora. Primer hueco para {count} {unit}: {time}.",
@@ -584,8 +618,8 @@ export const reservasMessages = {
     en: "It doesn't fit now and there is no opening left today for {count} {unit}.",
   },
   "reservas.walkin.closed": {
-    es: "Ahora no hay servicio. La próxima hora es a las {time}.",
-    en: "There is no service now. The next time is {time}.",
+    es: "Ahora no hay servicio. La próxima hora es a {theTime}.",
+    en: "There is no service now. The next time is {theTime}.",
   },
   "reservas.walkin.closedToday": {
     es: "Ahora no hay servicio y hoy no queda ninguna hora.",
@@ -595,7 +629,7 @@ export const reservasMessages = {
   "reservas.walkin.register": { es: "Registrar llegada", en: "Register arrival" },
   "reservas.walkin.waitlist": { es: "Apuntar en lista de espera", en: "Add to the waitlist" },
   "reservas.walkin.done": { es: "Llegada registrada.", en: "Arrival registered." },
-  "reservas.walkin.waitlisted": { es: "Apuntado en la lista de espera para las {time}.", en: "Added to the waitlist for {time}." },
+  "reservas.walkin.waitlisted": { es: "Apuntado en la lista de espera para {theTime}.", en: "Added to the waitlist for {theTime}." },
 
   // ── Aforo: new / change ──────────────────────────────────────────────
   "reservas.aform.new.subtitle": {
@@ -721,8 +755,8 @@ export const reservasMessages = {
   "reservas.wl.col.actions": { es: "Acciones", en: "Actions" },
   "reservas.wl.wants.earlier": { es: "Adelantar su reserva", en: "An earlier time for their booking" },
   // `booking_local` (enmienda 2026-10-22): which booking. «de hoy», «de mañana» · «del jueves 29».
-  "reservas.wl.wants.earlierRel": { es: "Adelantar su reserva de {day} a las {time}", en: "Move up their booking {day} at {time}" },
-  "reservas.wl.wants.earlierOn": { es: "Adelantar su reserva del {day} a las {time}", en: "Move up their booking on {day} at {time}" },
+  "reservas.wl.wants.earlierRel": { es: "Adelantar su reserva de {day} a {theTime}", en: "Move up their booking {day} at {theTime}" },
+  "reservas.wl.wants.earlierOn": { es: "Adelantar su reserva del {day} a {theTime}", en: "Move up their booking on {day} at {theTime}" },
   "reservas.wl.wants.until": { es: "Cualquier hueco hasta el {day}", en: "Any opening until {day}" },
   "reservas.wl.wants.any": { es: "Cualquier hueco", en: "Any opening" },
   "reservas.wl.with.any": { es: "Cualquiera", en: "Anyone" },
@@ -804,7 +838,8 @@ export const reservasMessages = {
   "reservas.settings.notice.minutes": { es: "{minutes} min", en: "{minutes} min" },
   "reservas.settings.notice.hours": { es: "{hours} h", en: "{hours} h" },
   "reservas.settings.reminders.title": { es: "Recordatorios", en: "Reminders" },
-  "reservas.settings.reminder": { es: "Recordatorio por WhatsApp 24 horas antes", en: "WhatsApp reminder 24 hours before" },
+  // Spec 091 (5.2): what a notice says; when it goes out is «Cuándo avisar».
+  "reservas.settings.reminder": { es: "Recordatorio por WhatsApp", en: "WhatsApp reminder" },
   "reservas.settings.reminder.hint": {
     es: "Lo envía el agente con la hora, el servicio y la dirección.",
     en: "The agent sends it with the time, the service and the address.",
@@ -813,6 +848,44 @@ export const reservasMessages = {
   "reservas.settings.askConfirm.hint": {
     es: "Si no responden, la reserva queda sin confirmar.",
     en: "If they don't answer, the booking stays unconfirmed.",
+  },
+  // Spec 091 (T045; 5.1, 5.6): the two notices and the quiet window (Servicios only).
+  "reservas.settings.notices.title": { es: "Cuándo avisar", en: "When to notify" },
+  "reservas.settings.notices.body": {
+    es: "Los interruptores de arriba deciden qué dice el aviso. Estos, cuándo sale.",
+    en: "The switches above decide what a notice says. These decide when it goes out.",
+  },
+  "reservas.settings.notices.first": { es: "Primer aviso", en: "First notice" },
+  "reservas.settings.notices.second": { es: "Segundo aviso", en: "Second notice" },
+  "reservas.settings.notices.range": { es: "Entre {min} y {max} horas antes de la cita.", en: "Between {min} and {max} hours before the appointment." },
+  "reservas.settings.notices.hours": { es: "{hours} h antes", en: "{hours} h before" },
+  "reservas.settings.notices.error.first": {
+    es: "El primer aviso va entre {min} y {max} horas antes.",
+    en: "The first notice goes between {min} and {max} hours before.",
+  },
+  "reservas.settings.notices.error.second": {
+    es: "El segundo aviso va entre {min} y {max} horas antes.",
+    en: "The second notice goes between {min} and {max} hours before.",
+  },
+  "reservas.settings.notices.error.secondBeforeFirst": {
+    es: "El segundo aviso tiene que salir más cerca de la cita que el primero.",
+    en: "The second notice has to go out closer to the appointment than the first.",
+  },
+  "reservas.settings.quiet.title": { es: "Sin avisos de noche", en: "No notices at night" },
+  "reservas.settings.quiet.from": { es: "Desde", en: "From" },
+  "reservas.settings.quiet.until": { es: "Hasta", en: "Until" },
+  "reservas.settings.quiet.hint": {
+    es: "Un aviso que caiga dentro de esta franja sale al final de ella, si aún falta 1 hora o más para la cita.",
+    en: "A notice that falls inside this window goes out when it ends, if the appointment is still 1 hour or more away.",
+  },
+  // `{low}` and `{high}` carry their article: «las 6:00 p. m.» (`words.theTime`).
+  "reservas.settings.quiet.error.from": {
+    es: "La franja sin avisos empieza entre {low} y {high}.",
+    en: "The quiet window starts between {low} and {high}.",
+  },
+  "reservas.settings.quiet.error.until": {
+    es: "La franja sin avisos termina entre {low} y {high}.",
+    en: "The quiet window ends between {low} and {high}.",
   },
   "reservas.settings.hours.title": { es: "Horario del negocio", en: "Business hours" },
   "reservas.settings.hours.body": {

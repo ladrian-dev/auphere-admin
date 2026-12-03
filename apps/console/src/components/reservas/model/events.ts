@@ -22,7 +22,34 @@ type Ctx = {
   /** `notify_failed.data.why` in words. */
   why: (why: string) => string;
   channel: (channel: string) => string;
+  /** Spec 091: «Primer aviso», «Segundo aviso», or «Aviso» when the event does not say which ({@link noticeWordKey}). */
+  notice: (n: Notice | null) => string;
 };
+
+type Notice = 1 | 2;
+
+/**
+ * Spec 091 (5.10): why an automatic notice did not go out — `notice_skipped.data.why`,
+ * the API's `NOTICE_SKIP_REASONS`. Anything else still reads «… no enviado».
+ */
+export const NOTICE_SKIP_REASONS = ["booked_after", "under_one_hour", "night", "next_to_second", "asked_by_hand", "late"] as const;
+type SkipReason = (typeof NOTICE_SKIP_REASONS)[number];
+
+/** `data.notice` when it names one of the two notices; an event from before 091 has none. */
+function noticeOf(d: Record<string, unknown>): Notice | null {
+  return d.notice === 1 || d.notice === 2 ? d.notice : null;
+}
+
+/** The words for a notice: «Primer aviso», «Segundo aviso», «Aviso». */
+export function noticeWordKey(n: Notice | null): MessageKey {
+  return n === 1 ? "reservas.event.notice.first" : n === 2 ? "reservas.event.notice.second" : "reservas.event.notice.any";
+}
+
+function skipped(d: Record<string, unknown>, ctx: Ctx): Line {
+  const notice = ctx.notice(noticeOf(d));
+  const why = typeof d.why === "string" && (NOTICE_SKIP_REASONS as readonly string[]).includes(d.why) ? (d.why as SkipReason) : null;
+  return { key: (why ? `reservas.event.noticeSkipped.${why}` : "reservas.event.noticeSkipped") as MessageKey, vars: { notice } };
+}
 
 function who(ev: BookingEvent, ctx: Ctx): string {
   if (ev.actor.kind === "agent") return ev.actor.name || ctx.agent;
@@ -45,10 +72,15 @@ export function eventLine(ev: BookingEvent, ctx: Ctx): Line {
       return ev.actor.kind === "person"
         ? { key: "reservas.event.confirmed.person", vars: { name } }
         : { key: "reservas.event.confirmed.contact", vars: { name: ctx.contact } };
-    case "confirmation_requested":
-      return { key: "reservas.event.confirmationRequested", vars: {} };
-    case "reminder_sent":
-      return { key: "reservas.event.reminderSent", vars: {} };
+    case "confirmation_requested": {
+      // Spec 091: the automatic one says which notice asked; one asked by hand has none.
+      const n = noticeOf(d);
+      return n ? { key: "reservas.event.confirmationRequested.notice", vars: { notice: ctx.notice(n) } } : { key: "reservas.event.confirmationRequested", vars: {} };
+    }
+    case "reminder_sent": {
+      const n = noticeOf(d);
+      return n ? { key: "reservas.event.noticeSent", vars: { notice: ctx.notice(n) } } : { key: "reservas.event.reminderSent", vars: {} };
+    }
     case "replied_yes":
       return { key: "reservas.event.repliedYes", vars: { name: ctx.contact } };
     case "replied_no":
@@ -83,8 +115,12 @@ export function eventLine(ev: BookingEvent, ctx: Ctx): Line {
         ? { key: "reservas.event.waitlistAccepted.moved", vars: { from: ctx.when(from), to: ctx.when(to) } }
         : { key: "reservas.event.waitlistAccepted", vars: {} };
     }
-    case "notified":
-      return { key: "reservas.event.notified", vars: {} };
+    case "notified": {
+      const n = noticeOf(d);
+      return n ? { key: "reservas.event.noticeSent", vars: { notice: ctx.notice(n) } } : { key: "reservas.event.notified", vars: {} };
+    }
+    case "notice_skipped":
+      return skipped(d, ctx);
     case "notify_failed":
       // Spec 086 (4.2): nowhere to write — an Instagram or Messenger contact without a phone.
       // The business has its WhatsApp; it is the contact that has no number.

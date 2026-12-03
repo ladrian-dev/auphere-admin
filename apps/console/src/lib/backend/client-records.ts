@@ -3,6 +3,8 @@ import "server-only";
 import { env } from "@/lib/env";
 import type { Principal } from "@/lib/principal";
 
+import type { ClockFormat } from "@nexus/ui/lib/clock";
+
 import { BackendError, q, tokenFor, type Call, type Job } from "../backend";
 import type { ClientRead, Network, WalletCurrency } from "./clients-v2";
 
@@ -51,6 +53,8 @@ export type ClientRowV2 = {
   name: string;
   status: string;
   timezone: string;
+  /** Spec 091 (contracts/api-fields.md): the business's effective format — the one chosen in its ficha, else its country's. Only the API decides it. */
+  clock?: ClockFormat;
   niche: string | null;
   lifecycle: Lifecycle;
   attention: Attention | null;
@@ -70,6 +74,8 @@ export type ClientDetailV2 = {
   name: string;
   status: string;
   timezone: string;
+  /** Spec 091 (contracts/api-fields.md): the business's effective format — the one chosen in its ficha, else its country's. Only the API decides it. */
+  clock?: ClockFormat;
   niche: string | null;
   info: string | null;
   website: string | null;

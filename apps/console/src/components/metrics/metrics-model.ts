@@ -1,4 +1,4 @@
-import { formatNumber, type BlockChartColumn, type Locale } from "@nexus/ui";
+import { formatDateTime, formatNumber, timeSaid, type BlockChartColumn, type ClockFormat, type ClockStyle, type Locale } from "@nexus/ui";
 
 import type { MessageKey } from "@/i18n/messages";
 import type { ClientReport, ReportCause } from "@/lib/backend/client-report";
@@ -146,12 +146,17 @@ export function dayColumns(t: T, report: Pick<ClientReport["conversations"], "se
   });
 }
 
-/** Por hora del día (13.2): 24 columnas; se rotula una de cada tres para que quepa a 360 px. */
-export function hourColumns(report: Pick<ClientReport["conversations"], "by_hour">): BlockChartColumn[] {
+/**
+ * Por hora del día (13.2): 24 columnas; se rotula una de cada tres para que quepa a
+ * 360 px. Spec 091: el título de cada columna, en el formato del negocio
+ * («3:00 p. m.–3:59 p. m.»); sin `style`, en 24 h, como antes.
+ */
+export function hourColumns(report: Pick<ClientReport["conversations"], "by_hour">, style?: ClockStyle): BlockChartColumn[] {
+  const said = (hh: number, mm: number) => (style ? timeSaid(hh, mm, style) : `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`);
   return report.by_hour.map((h) => ({
     key: String(h.hour),
     label: h.hour % 3 === 0 ? String(h.hour) : "",
-    title: `${String(h.hour).padStart(2, "0")}:00–${String(h.hour).padStart(2, "0")}:59`,
+    title: `${said(h.hour, 0)}–${said(h.hour, 59)}`,
     values: [h.without_person, h.with_person],
     // Sin `today: false`, la gráfica marca la última columna como hoy.
     today: false,
@@ -205,11 +210,11 @@ export function dayText(iso: string, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(asDate(iso));
 }
 
-export function momentText(iso: string, zone: string, locale: Locale): string {
-  const at = new Date(iso);
-  try {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: zone }).format(at);
-  } catch {
-    return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(at);
-  }
+/**
+ * Cuándo se generó el informe, en la zona del cliente y con su formato (spec 091):
+ * «3 dic 2026, 9:15 p. m.». Una zona que no existe es UTC, como en la API; sin
+ * `clock`, 24 h.
+ */
+export function momentText(iso: string, zone: string, locale: Locale, clock?: ClockFormat | null): string {
+  return formatDateTime(iso, locale, { timeZone: zone, clock });
 }

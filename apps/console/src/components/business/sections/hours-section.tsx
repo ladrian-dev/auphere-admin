@@ -3,10 +3,10 @@
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Button, ConfirmDialog, NativeSelect } from "@nexus/ui";
+import { Button, ConfirmDialog, NativeSelect, type ClockFormat } from "@nexus/ui";
 
 import { loadHoursAction, saveHoursAction } from "@/app/(console)/clients/[ref]/business/actions";
-import { useT } from "@/i18n/client";
+import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { Day, Hours, HoursBody, Layout, Location, SectionState } from "@/lib/backend/business-sections";
 
@@ -40,6 +40,7 @@ export function HoursSection({
   children,
   confirmable = false,
   onStateChange,
+  clock,
 }: {
   refId: string;
   hours: Hours;
@@ -51,8 +52,11 @@ export function HoursSection({
   /** «Es correcto» de lo leído de la web: solo en la consola del partner. */
   confirmable?: boolean;
   onStateChange?: (state: SectionState) => void;
+  /** El formato del negocio, de su ficha (spec 091). */
+  clock: ClockFormat;
 }) {
   const t = useT();
+  const locale = useLocale();
   const [hours, setHours] = React.useState(initial);
   const [draft, setDraft] = React.useState<HoursDraft>(() => draftFromHours(initial));
   const [inherit, setInherit] = React.useState(initial.inherits);
@@ -175,7 +179,7 @@ export function HoursSection({
               <ReadList
                 rows={read.map((row) => ({
                   label: readName(row),
-                  value: row.shifts.length ? <span className="tabular-nums">{shiftsText(row.shifts, t("business.hours.read.next_day"))}</span> : t("business.hours.closed"),
+                  value: row.shifts.length ? <span className="tabular-nums">{shiftsText(row.shifts, t("business.hours.read.next_day"), { clock, language: locale })}</span> : t("business.hours.closed"),
                   muted: !row.shifts.length,
                 }))}
               />
@@ -220,7 +224,7 @@ export function HoursSection({
           </fieldset>
         ) : null}
 
-        {editing ? <WeekEditor draft={shown} rows={blockRows(shown.layout)} editable={editable} review={review} onChange={change} /> : null}
+        {editing ? <WeekEditor draft={shown} rows={blockRows(shown.layout)} editable={editable} review={review} onChange={change} clock={clock} /> : null}
 
         {problem === "conflict" ? <ConflictNotice onReload={() => switchLocation(hours.location_id ?? "")} /> : null}
         {problem && problem !== "conflict" ? (

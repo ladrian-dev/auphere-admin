@@ -37,7 +37,7 @@ function data(audience: Partial<Audience> = {}, paymentReview: PaymentReview = {
 function mount(over: Partial<Audience> = {}, canWrite = true) {
   return render(
     <LocaleProvider locale="es">
-      <AgentSettingsForm refId="demo" data={data(over)} canWrite={canWrite} actor="console:owner@demo.test" />
+      <AgentSettingsForm refId="demo" data={data(over)} canWrite={canWrite} actor="console:owner@demo.test" clock="24h" />
     </LocaleProvider>,
   );
 }
@@ -144,7 +144,7 @@ describe("Ajustes del agente · Revisión de pagos (spec 025)", () => {
   function mountWith(reviewers: PaymentReview) {
     return render(
       <LocaleProvider locale="es">
-        <AgentSettingsForm refId="demo" data={data({}, reviewers)} canWrite actor="console:owner@demo.test" />
+        <AgentSettingsForm refId="demo" data={data({}, reviewers)} canWrite actor="console:owner@demo.test" clock="24h" />
       </LocaleProvider>,
     );
   }

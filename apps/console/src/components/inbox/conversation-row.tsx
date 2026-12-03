@@ -10,6 +10,7 @@ import { ChannelBadge } from "./channel-badge";
 import { ContactAvatar } from "./contact-avatar";
 import { waitingText } from "./event-text";
 import { listTime, waitingFor, type WaitingFor } from "./inbox-model";
+import { useInboxZone } from "./inbox-zone";
 
 /**
  * One conversation in the list (spec 030, R7.1–R7.2). A button: the whole
@@ -32,7 +33,8 @@ export function ConversationRow({
   const t = useT();
   const locale = useLocale();
   const last = c.last_message;
-  const when = last ? listTime(last.at, now, locale) : null;
+  const zone = useInboxZone();
+  const when = last ? listTime(last.at, now, locale, zone) : null;
   const whenText =
     when === null ? "" : when.kind === "today" ? t("inbox.time.today") : when.kind === "yesterday" ? t("inbox.time.yesterday") : when.text;
   const raw = last ? last.preview || (last.has_media ? t("inbox.row.media") : "") : "";

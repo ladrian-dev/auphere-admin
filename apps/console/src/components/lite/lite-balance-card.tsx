@@ -22,6 +22,7 @@ export function LiteBalanceCard({
   t,
   locale,
   now,
+  timeZone,
   className,
 }: {
   /** `null`: the balance could not be read. */
@@ -29,13 +30,15 @@ export function LiteBalanceCard({
   t: T;
   locale: Locale;
   now: Date;
+  /** Spec 091: the business's zone, for «this month»; unknown, UTC. */
+  timeZone?: string | null;
   className?: string;
 }) {
   const n = (v: number) => formatNumber(v, locale);
   const runway = balanceRunway(balance);
   const remaining = balance?.assigned ? balance.remaining_cents : null;
   const usedUp = remaining != null && remaining <= 0;
-  const until = !usedUp && balance?.days_left != null ? runsOutDate(balance.runs_out_on, locale, now) : null;
+  const until = !usedUp && balance?.days_left != null ? runsOutDate(balance.runs_out_on, locale, now, timeZone) : null;
   const hint =
     balance === null
       ? t("lite.usage.unreadable")

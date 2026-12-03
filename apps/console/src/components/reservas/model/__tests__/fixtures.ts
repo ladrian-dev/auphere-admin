@@ -3,6 +3,7 @@ import type {
   Booking,
   BookingDetail,
   OccupancyDay,
+  ReservasNotices,
   ReservasService,
   ReservasSettings,
   SlotOffer,
@@ -74,6 +75,7 @@ export function servicesSettings(o: Partial<ReservasSettings> = {}): ReservasSet
     mode: "services",
     capacity_kind: null,
     timezone: "America/Santiago",
+    clock: "24h",
     currency: "CLP",
     business_hours: weekHours(),
     business_hours_label: "Lunes a viernes 9:00–19:00",
@@ -89,6 +91,19 @@ export function servicesSettings(o: Partial<ReservasSettings> = {}): ReservasSet
     capacity: null,
     version: 4,
     ...o,
+  };
+}
+
+/**
+ * Spec 091 (contracts/reservas-settings.md): the two notices and the quiet
+ * window of a Servicios business, with the server's margins. Not in
+ * `servicesSettings()` by default: a test that wants them passes them.
+ */
+export function notices(o: { first?: Partial<ReservasNotices["first"]>; second?: Partial<ReservasNotices["second"]>; quiet?: Partial<ReservasNotices["quiet"]> } = {}): ReservasNotices {
+  return {
+    first: { enabled: true, hours: 24, min: 12, max: 72, ...o.first },
+    second: { enabled: true, hours: 6, min: 2, max: 12, ...o.second },
+    quiet: { from: 21, until: 8, from_min: 18, from_max: 23, until_min: 5, until_max: 11, ...o.quiet },
   };
 }
 
