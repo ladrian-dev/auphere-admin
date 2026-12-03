@@ -78,13 +78,26 @@ _BILLING_TOOLS = (
     "billing.create_account",
     "billing.update_account",
     "billing.send_reminders",
+    # Spec 089: the official figures and the global payment (migration 0247).
+    "billing.portfolio_summary",
+    "billing.collection_kpis",
+    "billing.client_balance",
+    "billing.register_global_payment",
+)
+_BILLING_READS = (
+    "billing.get_debtor_by_phone",
+    "billing.list_overdue",
+    "billing.get_account",
+    "billing.portfolio_summary",
+    "billing.collection_kpis",
+    "billing.client_balance",
 )
 
 
 @pytest.fixture(autouse=True)
 async def amigable_catalog(db_session) -> None:
     """Connector row (from YAML seeds) + billing.* tool_catalog rows —
-    what migrations 0045/0046 provide in a real deploy."""
+    what migrations 0045/0046/0058/0059/0247 provide in a real deploy."""
     from nexus_api.db.models import Connector, ToolCatalog, ToolStatus
     from nexus_api.services.connectors.seed_loader import load_all_seeds
     from nexus_api.services.connectors.seed_runner import apply_seeds
@@ -112,8 +125,7 @@ async def amigable_catalog(db_session) -> None:
                 cost_estimate={},
                 status=ToolStatus.ACTIVE,
                 connector_id=connector.id,
-                read_only=name
-                in ("billing.get_debtor_by_phone", "billing.list_overdue", "billing.get_account"),
+                read_only=name in _BILLING_READS,
                 destructive=False,
                 requires_consent=False,
                 default_mode="always",
