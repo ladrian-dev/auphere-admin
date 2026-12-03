@@ -1,6 +1,6 @@
 # Especificación: Conector Amigable Cobro v2
 
-**Rama**: `089-conector-amigable-v2` · **Creada**: 2026-12-02 · **Estado**: Aprobada (Luis, 2026-12-02)
+**Rama**: `089-conector-amigable-v2` · **Creada**: 2026-12-02 · **Estado**: Aprobada (Luis, 2026-12-02) · **Enmienda 2026-12-03, pendiente de aprobación de Luis**: el saldo de un cliente sin ceros mudos y una traza por llamada (requisitos 2.4, 2.5 y 7), en la rama `089-enmienda-saldo-y-trazas`. El requisito 7 responde a lo que pidió Luis («asegúrate que podamos ver en los logs si algo sale mal»); 2.4 y 2.5 se decidieron con criterio y están abajo, en «Tomadas con criterio».
 
 **Entrada**: reunión con Elias (Amacrux), 2026-12-01. El agente de Mouna da totales de cartera equivocados: 11.532 de pendiente frente a 10.165 en el dashboard. Tampoco sabe dar el facturado histórico. Leo, de Amigable, creó ese día un resumen oficial «para que el agente no tenga que sumar». Luis, 2026-12-02: «primero debemos hacerle las mejoras al conector, garantizar que funciona como está y por ultimo es que lo vamos a mover» (el traslado es la spec 088).
 
@@ -45,6 +45,22 @@ Tomadas con criterio (plan del 2026-12-02), pendientes de que Luis las confirme 
 - P: ¿Entran agrupar recordatorios por deudor y avisar de los barridos fallidos? → R: No. Cambian lo que reciben los deudores, y la causa del bajo volumen de recordatorios aún es una hipótesis que tiene que contestar Leo.
 - P: ¿Se marca el recorte de resultados en el runtime de todos los agentes? → R: No. Toca a todos los agentes. Las herramientas nuevas caben en el tope por diseño y dicen cuándo recortan.
 - P: ¿Se quitan las herramientas antiguas del agente? → R: No. Se conservan, y las reglas del prompt dicen cuándo usar cada una.
+
+### Session 2026-12-03 (enmienda)
+
+Luis, 2026-12-03: «pasemos a producción […] asegúrate que podamos ver en los logs si algo sale mal». Sus respuestas:
+
+- P: No hay credenciales del negocio de muestra. ¿Cómo se hace T060? → R: Leyendo a Mouna desde prod, solo lectura, con su conexión guardada.
+- P: ¿La versión de Mouna lleva el abono global? → R: Sí, desde el principio. Sustituye al supuesto de esperar a probarlo en el negocio de muestra.
+- P: ¿El traslado a amacrux? → R: Después de que Luis pruebe el conector con el cliente donde está hoy. La spec 088 queda aprobada.
+- P: ¿Qué va a `main`? → R: Todo `develop`.
+
+Hallazgo del 2026-12-03 (nota de KB `research/2026-12-03-t060-amigable-mouna`): desde nuestras dos IP de salida de AWS no se completa la conexión TCP con el servidor de Amigable, y desde fuera sí. El agente de Mouna falla en prod desde las 00:11 UTC. T060 sigue pendiente y bloquea `main` hasta que Amigable acepte esas IP. Nadie lo vio hasta que se buscó a mano, porque las llamadas a Amigable solo dejan rastro cuando fallan con excepción y no dicen el motivo de red. De ahí el requisito 7.
+
+Tomadas con criterio en la enmienda:
+
+- P: Si el resumen no trae al deudor pero el listado tiene cuentas suyas pendientes, ¿qué devuelve la consulta por teléfono? → R: Un error que dice que no sabe el saldo, no un 0. Un saldo «desconocido» cambiaría el esquema de salida que guarda el catálogo, y eso pide una migración que chocaría con la 088. El error deja al agente sin cifra, que es lo que pide el caso límite de «Amigable no responde».
+- P: ¿Cómo se busca a un cliente por teléfono o documento sin saber todavía cómo filtra Amigable (T060 no pudo contestar)? → R: Contra el ranking completo del resumen sin filtro, si trae a todos los deudores. Si no los trae, con el filtro de Amigable, como hasta ahora. Así no depende de cómo compare Amigable los formatos. Queda sin verificar contra la API real hasta T060.
 
 ## Escenarios de usuario y pruebas *(obligatorio)*
 
@@ -163,6 +179,8 @@ El agente de Mouna recibe las herramientas nuevas y reglas claras en una versió
 - **El cliente buscado no aparece en el resumen.** El agente dice que no tiene deuda pendiente registrada. No lo da por inexistente si el listado avisó de que estaba incompleto.
 - **Un abono identifica a un cliente por un nombre parcial que coincide con varios.** No se registra: el agente pregunta cuál.
 - **La herramienta de abono no está disponible para el agente** (otro partner, otra lista de herramientas). No aparece ni se menciona.
+- **El resumen no trae a un deudor que el listado sí tiene con cuentas pendientes.** La consulta por teléfono no da un saldo de 0: dice que no sabe el saldo y deja una traza.
+- **Amigable no acepta la conexión.** Como cuando no responde, pero la traza lo dice con ese nombre, para que se vea sin leer un traceback.
 
 ## Requisitos *(obligatorio)*
 
@@ -187,6 +205,8 @@ El agente de Mouna recibe las herramientas nuevas y reglas claras en una versió
 1. WHEN el agente pregunta por un cliente por nombre, teléfono o documento THEN el sistema DEBE devolver el pendiente, lo emitido, lo pagado y el número de cuentas pendientes de ese cliente, tal como los calcula Amigable.
 2. IF la búsqueda coincide con varios clientes THEN el sistema DEBE devolverlos por separado, y NO DEBE sumarlos.
 3. Las herramientas que hoy buscan a un deudor por teléfono DEBEN usar esta misma consulta en lugar de recorrer el listado.
+4. WHEN se busca a un cliente por teléfono o por documento AND el ranking del resumen sin filtro trae a todos los deudores THEN el sistema DEBE buscarlo en ese ranking: el teléfono por sus últimos dígitos y en cualquier formato, el documento exacto. IF el ranking no trae a todos los deudores THEN DEBE usar el filtro de Amigable y comparar igual lo que devuelva. *(Enmienda 2026-12-03)*
+5. IF el resumen no trae ningún deudor con un teléfono AND el listado tiene cuentas pendientes con ese teléfono THEN la consulta por teléfono NO DEBE devolver un saldo de 0: DEBE fallar diciendo que no sabe el saldo, para que el agente no dé cifra, y la traza del requisito 7 DEBE decirlo. *(Enmienda 2026-12-03)*
 
 ### Requisito 3 — Un listado que no miente
 
@@ -242,6 +262,26 @@ El agente de Mouna recibe las herramientas nuevas y reglas claras en una versió
 4. La herramienta de abono DEBE estar marcada como de escritura, y un administrador de solo lectura NO DEBE recibirla nunca.
 5. Las herramientas de consulta nuevas DEBEN estar marcadas como de solo lectura.
 
+### Requisito 7 — Una traza por llamada a Amigable *(enmienda 2026-12-03)*
+
+**Historia de usuario:** Como operador, quiero ver en los logs cuándo y por qué falla el conector de un cliente, sin reproducirlo a mano.
+
+#### Criterios de aceptación
+
+1. WHEN una herramienta `billing.*` termina, bien, con error o cortada a medias porque el turno se canceló, THEN el sistema DEBE dejar una sola línea de log con:
+   - la herramienta y el cliente (`tenant_id`);
+   - el resultado y la duración;
+   - el host de Amigable;
+   - las peticiones hechas a Amigable, por recurso y con su desenlace.
+2. WHEN la herramienta recorre el listado o lee el resumen THEN la línea DEBE llevar además lo que sirve para juzgar el resultado:
+   - las páginas leídas, las repetidas y si llegó al final;
+   - las cuentas encontradas frente a las esperadas;
+   - los deudores del ranking frente a `debtors_count`;
+   - cuántos clientes coinciden, y si un abono se repitió o quedó incierto.
+3. WHEN una petición a Amigable falla sin respuesta THEN la traza DEBE nombrar el fallo de red (conexión agotada, conexión rechazada, lectura agotada). Un error con estado HTTP DEBE llevar el estado. Así, «Amigable no contesta a este cliente desde tal hora» es una sola consulta.
+4. La traza NO DEBE llevar nombres, teléfonos, documentos, importes ni el texto de los errores de Amigable.
+5. WHEN el resultado no es el bueno (error, llamada cortada, listado incompleto, saldo desconocido, ningún cliente o varios) THEN la línea DEBE salir como aviso, no como información. Una llamada cortada NUNCA DEBE salir como buena.
+
 ### Entidades clave
 
 - **Resumen de cartera**: totales y ranking por deudor de un negocio en Amigable. Es de un cliente de Auphere y se alcanza por la conexión de ese cliente.
@@ -268,8 +308,8 @@ El agente de Mouna recibe las herramientas nuevas y reglas claras en una versió
 
 ## Supuestos
 
-- `/resumen`, `/analytics/kpis` y `/abono-global` funcionan como dicen las docs públicas de Amigable. Nadie los ha llamado todavía. **Enmienda del plan (2026-12-02):** se comprueban contra la API real en una tarea que bloquea el PR a `main` y el despliegue a Mouna (T060), no antes del plan.
+- `/resumen`, `/analytics/kpis` y `/abono-global` funcionan como dicen las docs públicas de Amigable. Nadie los ha llamado todavía. **Enmienda del plan (2026-12-02):** se comprueban contra la API real en una tarea que bloquea el PR a `main` y el despliegue a Mouna (T060), no antes del plan. **2026-12-03:** T060 se intentó desde prod y no pudo conectar (ver Clarifications); sigue pendiente.
 - Qué cuenta el resumen como pendiente lo confirma Leo o, si no contesta, la misma comprobación de T060. De eso depende la comparación del requisito 3.3; la definición vive en un solo sitio para cambiarla sin tocar nada más.
-- Hay credenciales de prueba del negocio de muestra de Amigable. Si no llegan, T060 solo lee Mouna, con el OK de Luis, y la herramienta de abono no entra en la versión de Mouna hasta probarla en el negocio de muestra.
+- ~~Hay credenciales de prueba del negocio de muestra de Amigable.~~ No las hay (2026-12-03). T060 lee Mouna desde prod con el OK de Luis, y el abono entra en su versión desde el principio por decisión de Luis.
 - Las fixtures son sintéticas: el ejemplo de las docs lleva datos reales de deudores de Mouna.
 - Las reglas del requisito 5.2 se añaden al prompt vigente de Mouna, que es propio de ese cliente, no solo a la plantilla. Para hacerlo, y para sacar las preguntas reales de sus administradores, hace falta leer el panel.

@@ -81,3 +81,50 @@ Nada introducido bloquea. Luis aceptó el riesgo de P1 por ahora (2026-12-03).
 - Fases omitidas por el modo diario: arqueología de secretos en el historial de git, CI/CD, STRIDE completo e infraestructura.
 
 > Esta auditoría es una revisión automatizada, de solo lectura y acotada al diff. No sustituye una revisión humana de seguridad ni las pruebas de aislamiento; las complementa.
+
+## Enmienda 2026-12-03 (T078)
+
+Diff de la rama `089-enmienda-saldo-y-trazas` sobre `develop` d947da25:
+
+- `trace.py`, nuevo;
+- `client.py`: `request` anota cada petición;
+- `tools.py`: la búsqueda en el ranking, el saldo sin 0 mudo y la línea por llamada;
+- las pruebas, la spec y el runbook.
+
+Modo diario, acotado al diff.
+
+**Resultado: 0 CRITICAL, 0 HIGH, 0 MEDIUM introducidos. Un LOW informativo.**
+
+### Lo que se comprobó
+
+**Traza (requisito 7.4):** la línea solo lleva:
+
+- recuentos y booleanos;
+- enumerados fijos: `outcome`, `resolved_by`, recursos y `period`;
+- nombres de clase de excepción;
+- el estado HTTP;
+- el host, que se saca con `urlsplit(base_url).hostname`: sin usuario ni contraseña, sin puerto y sin ruta, aunque un partner pusiera credenciales en `base_url` (P1).
+
+No lleva el texto de las excepciones, que puede traer el mensaje de Amigable con datos de deudores. La prueba `test_no_line_carries_personal_data` pasa seis herramientas con nombres, teléfonos, documentos e importes inventados y busca cada uno en las líneas.
+
+**Contexto de la traza:** es un `ContextVar` por llamada. Se abre en `invoke` y se cierra en un `finally` con `reset`, así que no pasa de una llamada a otra ni de un cliente a otro. Fuera de una herramienta, en el cron de recordatorios, las notas no hacen nada.
+
+**Cancelación:** `invoke` y `request` capturan `BaseException` para anotar una llamada cortada (`cancelled`), y vuelven a lanzarla siempre con `raise`. No se traga ninguna cancelación ni ninguna parada del proceso: solo se escribe la línea antes de seguir.
+
+**Mensaje de 2.5:** el `ToolError` de «no sé su saldo» es un texto fijo, sin el teléfono ni importes.
+
+**Búsqueda en el ranking (2.4):** el ranking entero se lee en memoria, pero al modelo solo le llegan las filas que coinciden, como antes. `client_balance` las recorta a 20, y el abono devuelve los candidatos sin teléfono ni documento. Una lista más larga no abre un camino nuevo para sacar datos.
+
+**Secretos y dependencias:** busqué AKIA, `sk-`, `ghp_`, claves privadas, JWT y `NEXUS_ADMIN_TOKEN` en el diff, y no hay nada. No hay dependencias nuevas. Las IP de salida de AWS no están en el repo, que es público: se quedan en la nota de KB.
+
+### LOW-1, informativo: la búsqueda por teléfono en local amplía el universo que se compara
+
+- **Qué pasa:** `_phone_matches` compara los últimos `min(len, 10)` dígitos, con un mínimo de 7. Antes se aplicaba sobre lo que devolvía el filtro de Amigable; ahora, con el ranking completo, sobre todos los deudores.
+- **Cuándo importa:** si Amigable guarda a un deudor con un teléfono corto (7 a 9 dígitos), ese deudor coincide con cualquier número que acabe igual. `get_my_debt`, la de cara al deudor, sumaría entonces su saldo al de quien pregunta.
+- **Alcance hoy:** `get_my_debt` no está en ninguna semilla ni en el agente de Mouna, y los identificadores de WhatsApp son E.164, así que comparan 10 dígitos.
+- **Qué hacer:** antes de poner `get_my_debt` de cara a deudores, exigir 10 dígitos en los dos lados o la coincidencia completa en E.164. Queda anotado; no bloquea.
+
+### Límites
+
+- Sin la API real: el camino del ranking depende de que `/resumen` sin filtro traiga a todos los deudores, y eso lo responde T060 (R1).
+- No cubre el resto del cliente HTTP compartido (`base_client.py`), que no cambia.
