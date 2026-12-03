@@ -252,7 +252,9 @@ description: "Tareas de la spec 089: conector Amigable Cobro v2"
   - las lecturas, con credenciales del negocio de muestra o, con el OK de Luis, de Mouna;
   - el abono, solo en el negocio de muestra.
 
-  Se anotan cómo compara `client_phone`, qué busca `search`, si el pendiente de `is_pending` cuadra con el resumen y la forma real de `abono-global`. También, en el host de Mouna (`api-amigablecobro.amacruxlab.com`): que `/resumen` responde y cuánto tarda el recorrido del listado. Con el despliegue a `main`, las cinco herramientas refrescadas cambian para ella antes de T063. Bloquea el PR a `main`. _Requisitos: 1.1, 1.4, 2.1, 3.3, 6.2, CE-001_
+  Se anotan cómo compara `client_phone`, qué busca `search`, si el pendiente de `is_pending` cuadra con el resumen y la forma real de `abono-global`. También, en el host de Mouna (`api-amigablecobro.amacruxlab.com`): que `/resumen` responde y cuánto tarda el recorrido del listado. Con el despliegue a `main`, las cinco herramientas refrescadas cambian para ella antes de T063. Bloquea el PR a `main`. _Requisitos: 1.1, 1.4, 2.1, 2.4, 3.3, 6.2, CE-001_
+
+  **2026-12-03:** no hay credenciales de muestra. El guion de lectura de Mouna desde prod está en la KB (`research/2026-12-03-t060-amigable-mouna/t060-mouna-prod.sh`, ensayado). No pudo conectar: desde nuestras dos IP de AWS no se completa el TCP con Amigable. Se repite cuando Amigable las acepte. Además responde si el ranking sin filtro trae a todos los deudores (R1), de lo que depende el camino rápido de 2.4.
 - [ ] T061 Corregir lo que diga T060, con su prueba primero en `apps/mcp/tests/test_amigable_cobro_v2_unit.py`: `is_pending` (D3), la rama de `search` para el teléfono (D13), o la forma de `GlobalPaymentOutput`. Si T060 no encuentra nada, se marca sin cambios. _Requisitos: 2.1, 3.3, 6.2_
 - [ ] T062 [P] Nota de KB `research/2026-12-02-conector-amigable-v2.md`: lo que dijo T060, las respuestas de Leo, y el enlace a `plan.md` y `tasks.md`. _Requisitos: —_
 - [ ] T063 [US5] Con la sesión de Luis en el panel, leer:
@@ -263,7 +265,7 @@ description: "Tareas de la spec 089: conector Amigable Cobro v2"
   - el permiso de Amigable Cobro en el agente de Mouna (`read`, `ask_before_write` o `read_write`), y anotarlo para Luis;
   - que el panel deja reactivar una versión anterior, antes de publicar nada.
 
-  Preparar la versión nueva de `agent_config` sin publicar: las 12 + las 4, y el bloque de reglas añadido al prompt vigente. Sin la herramienta de abono si T060 no la probó en el negocio de muestra; en ese caso, también sin la línea del abono en el bloque de reglas, porque una regla no nombra una herramienta que el agente no tiene. _Requisitos: 5.1, 5.2, 5.4_
+  Preparar la versión nueva de `agent_config` sin publicar: las 12 + las 4, y el bloque de reglas añadido al prompt vigente. **Con la herramienta de abono y su línea en las reglas** (Luis, 2026-12-03: no hay negocio de muestra). _Requisitos: 5.1, 5.2, 5.4_
 - [ ] T064 [US5] Aceptación en el Playground (quickstart §3) con el modelo que tenga el agente, y en cada respuesta, una llamada a herramienta antes de cada cifra. Si la versión lleva el abono: «Crisalida abonó 350 en efectivo» tiene que dar el resumen y la pregunta antes de llamar a la herramienta. El Playground no ejecuta escrituras (`dry_run`). Resultado en la nota de KB. _Requisitos: 5.3, 6.1, CE-001, CE-002, CE-003_
 - [ ] T065 [US5] Con el PR a `main` desplegado y el OK de Luis, publicar la versión. Anotar la anterior para volver atrás. _Requisitos: 5.1, 5.4_
 - [ ] T066 [US5] Una semana después:
@@ -271,6 +273,49 @@ description: "Tareas de la spec 089: conector Amigable Cobro v2"
   - los barridos de recordatorios, sin «Credenciales inválidas» (CE-005).
 
   Resultado en la nota de KB. _Requisitos: 5.3, CE-003, CE-004, CE-005_
+
+## Fase 11: Enmienda del 2026-12-03 — saldo sin ceros mudos y una traza por llamada
+
+**Objetivo:**
+- que la consulta por teléfono no dé nunca un 0 que no sabe;
+- que buscar a un cliente no dependa de cómo filtra Amigable;
+- que «el conector de este cliente falla, desde cuándo y por qué» se vea en una consulta de logs.
+
+Rama `089-enmienda-saldo-y-trazas`, desde `develop` d947da25. No cambia ningún esquema ni descripción del catálogo, así que no hay migración.
+
+- [X] T070 [P] Pruebas en rojo de 2.4 en `apps/mcp/tests/test_amigable_cobro_v2_unit.py`, con `FakeAmigableClient` (en `apps/mcp/tests/_amigable_support.py`, opciones `phone_filter="exact"` y `ranking_cap`):
+  - el teléfono en otro formato encuentra al cliente en el ranking completo, aunque el filtro de Amigable no lo encuentre;
+  - el documento se busca en el ranking completo y solo cuenta el exacto;
+  - con el ranking recortado (`len < debtors_count`), se usa el filtro de Amigable como antes.
+
+  Las dos pruebas que daban por hecho el filtro (`test_a_phone_finds_its_client_in_any_format` y `test_a_document_uses_search_and_keeps_only_the_exact_one`) pasan a decir la regla nueva. _Requisitos: 2.4_
+- [X] T071 [P] Prueba en rojo de 2.5 en el mismo archivo: el resumen no trae al deudor, el listado tiene cuentas suyas pendientes, y `get_debtor_by_phone` falla con un error que dice que no sabe el saldo, en vez de devolver 0. `get_my_debt` pasa por el mismo `_debtor_by_phone`, y su prueba unitaria necesitaría la base para el cliente del chat, así que la cubre la de `get_debtor_by_phone`. _Requisitos: 2.5_
+- [X] T072 [P] Pruebas en rojo de 7.1–7.5 en `apps/mcp/tests/test_amigable_cobro_trace_unit.py` (nuevo), con `structlog.testing.capture_logs` y `invoke`, que es lo que llama el registro:
+  - una sola línea `amigable_cobro.call` por llamada, con herramienta, `tenant_id`, resultado, duración, host y las peticiones por recurso;
+  - los hechos del listado, del resumen y de las coincidencias;
+  - un fallo de conexión (cliente real con `httpx.MockTransport` que lanza `ConnectTimeout`) sale nombrado y como aviso;
+  - un 401, con su estado;
+  - una llamada cancelada a medias (Amigable colgado) sale como `cancelled` y aviso, con la petición que esperaba, nunca como `ok`;
+  - ningún nombre, teléfono, documento ni importe de las fixtures aparece en la línea;
+  - un listado incompleto, un saldo desconocido o varias coincidencias salen como aviso. _Requisitos: 7.1, 7.2, 7.3, 7.4, 7.5_
+- [X] T073 `_resolve_clients` en `apps/mcp/src/nexus_mcp/servers/amigable_cobro/tools.py`: teléfono y documento contra el ranking sin filtro si trae a todos; si no, el filtro. El nombre sigue con `client_name`. _Requisitos: 2.4_
+- [X] T074 `_debtor_by_phone` en el mismo archivo: sin fila en el resumen y con cuentas pendientes en el listado → `ToolError` que dice que no sabe el saldo, y resultado `balance_unknown` en la traza. _Requisitos: 2.5_
+- [X] T075 La traza, en el mismo archivo y en `client.py`:
+  - `AmigableCobroClient.request` anota cada petición (recurso, desenlace, ms) en el registro de la llamada en curso;
+  - `_AmigableTool.invoke` abre ese registro, mide y escribe la línea (`info` si sale bien, `warning` si no). Captura también `asyncio.CancelledError` (resultado `cancelled`), y `request` anota la petición cortada;
+  - `walk_accounts`, `_expected_pending`, `_resolve_clients` y las herramientas añaden sus hechos.
+
+  Sin datos personales ni texto de errores de Amigable. _Requisitos: 7.1, 7.2, 7.3, 7.4, 7.5_
+- [X] T076 [P] `docs/runbooks/amigable-cobro.md` (nuevo): la línea `amigable_cobro.call` campo a campo, los resultados posibles, y las consultas de Logs Insights para un cliente (inaccesible desde cuándo, fallos por herramienta, listados incompletos, saldos desconocidos). Además, el contrato en `contracts/tools.md`. _Requisitos: 7.1, 7.3_
+- [X] T077 Verificación:
+  - `./scripts/verify.sh lint`;
+  - `apps/mcp/tests` entero;
+  - en `apps/api`, `tests/isolation` entero y todo lo que nombra el conector (`amigable`, `cobranza`, `set_test_client`): entre otras, `test_089_global_payment_once.py`, que pasa por `invoke` y `_resolve_clients`;
+  - en `apps/worker`, lo que nombra el conector o la cobranza (`test_cobranza_reminder_cron.py`, `test_readonly_tool_filter.py` y otras cuatro).
+
+  Una sola suite de pytest a la vez. _Requisitos: todos los de la enmienda_
+- [X] T078 `/cso` sobre el diff de la enmienda, mirando sobre todo que la traza no saque datos personales ni secretos. Va en `cso.md`, sección «Enmienda 2026-12-03». _Requisitos: 7.4_
+- [X] T079 Guion de commits de la enmienda en `specs/089-conector-amigable-v2/commits.md`, sección «Enmienda 2026-12-03». Luis lo ejecuta. _Requisitos: —_
 
 ## Dependencias
 
@@ -281,6 +326,7 @@ description: "Tareas de la spec 089: conector Amigable Cobro v2"
 - **US5 (Fase 8)** depende de US1–US4 y US6.
 - **Fase 9** depende de la 8.
 - **Fase 10**: T060 tras fusionar en `develop`, T061 tras T060, T063–T066 tras el PR a `main`.
+- **Fase 11** no depende de T060. Sus pruebas T070–T072 van antes de T073–T075. T060 valida después el camino de 2.4 contra la API real.
 
 ## Ejecución en paralelo
 

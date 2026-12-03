@@ -28,15 +28,15 @@ Lo que ve el modelo y lo que se pide a Amigable. Los nombres de campo son los de
 
 ### `billing.client_balance` — lectura
 
-- **Petición**: `GET /cuentas-y-cobros/resumen` con un filtro:
+- **Petición**: `GET /cuentas-y-cobros/resumen`:
 
-| Entrada | Parámetro |
+| Entrada | Cómo se busca (enmienda 2.4, 2026-12-03) |
 |---|---|
-| `name` | `client_name` (parcial) |
-| `phone` | `client_phone`; luego se filtra con `_phone_matches` |
-| `document` | `search`; luego se queda con las de `client_document` igual, normalizado |
+| `name` | Con el filtro `client_name` de Amigable (parcial). |
+| `phone` | En el ranking sin filtro, con `_phone_matches`, si trae a todos los deudores (`len(ranking) >= debtors_count`). Si no, con `client_phone`, y el resultado se filtra igual. |
+| `document` | En el ranking sin filtro, `client_document` igual una vez normalizado, si trae a todos. Si no, con `search`, y el resultado se filtra igual. |
 
-  Exactamente uno de los tres es obligatorio.
+  Exactamente uno de los tres es obligatorio. `billing.register_global_payment` busca al cliente igual.
 - **Salida**:
   - `match_count`;
   - `matches[]`: `client_name`, `client_phone`, `client_document`, `total_pending_debt`, `total_emitted`, `total_paid`, `pending_accounts_count`. Como mucho 20, cada uno por separado y nunca sumados (2.2).
@@ -70,10 +70,20 @@ Lo que ve el modelo y lo que se pide a Amigable. Los nombres de campo son los de
 | Herramienta | Cambio | Requisitos |
 |---|---|---|
 | `billing.list_overdue` | Recorre el listado entero (`_walk_accounts`), quita repetidas, filtra con `is_pending` (OVERDUE incluidas) y pagina en 20 estables. `page` numera esas páginas. Campos nuevos: `expected_pending` (del resumen, o `null` si falló), `complete` (bool o `null`) y `note`. `only_with_balance=False` devuelve todas sin repetidas. | 3.1, 3.2, 3.3 |
-| `billing.get_debtor_by_phone`, `billing.get_my_debt` | `found` y `total_balance` salen del resumen filtrado por teléfono. `debts` sale del recorrido sin repetidas. Campos nuevos: `pending_accounts_count`, `total_emitted`, `total_paid` y `accounts_complete`. Si el resumen falla, la herramienta falla. | 2.3, 3.1 |
+| `billing.get_debtor_by_phone`, `billing.get_my_debt` | `found` y `total_balance` salen de la fila del resumen de ese teléfono, buscada como en `client_balance`. `debts` sale del recorrido sin repetidas. Campos nuevos: `pending_accounts_count`, `total_emitted`, `total_paid` y `accounts_complete`. Si el resumen falla, la herramienta falla. **Enmienda 2.5:** si el resumen no trae a ese teléfono y el listado tiene cuentas suyas pendientes, la herramienta falla con «no sé su saldo ahora» en vez de dar 0. El esquema de salida no cambia. | 2.3, 2.4, 2.5, 3.1 |
 | `billing.find_client` | El recorrido sin repetidas. Campo nuevo `listing_complete`. | 3.1, 3.4 |
 | `billing.create_account` (comprobación de duplicados) | El recorrido sin repetidas. `WriteResultOutput` gana `listing_complete` (`null` en las demás escrituras). Si no hay duplicado pero el listado está incompleto: `ok=false`, «No lo encontré, pero el listado de Amigable puede estar incompleto: pregunta si ya existe; para crearla igual, confirma con force». Con `force` no se comprueba nada, como hoy. | 3.1, 3.4 |
 | `max_pages` de las de arriba | Se mantiene en la entrada por compatibilidad, con un tope de 40. | — |
+
+## Traza por llamada (enmienda, requisito 7)
+
+Cada `billing.*` que pasa por `invoke`, que es como la llama el registro, deja una línea `amigable_cobro.call`:
+
+- `info` si sale bien, `warning` si no (también si el turno se cancela con la llamada a medias: resultado `cancelled`);
+- con la herramienta, `tenant_id`, el resultado, la duración, el host, las peticiones por recurso, el fallo de red o el estado HTTP, y los hechos del recorrido y de la búsqueda;
+- sin datos personales, importes ni el texto de Amigable.
+
+Campo a campo y con las consultas, en `docs/runbooks/amigable-cobro.md`. No cambia ningún esquema ni descripción del catálogo, así que no hay migración.
 
 ## Reglas del prompt (5.2)
 
