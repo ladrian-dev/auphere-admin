@@ -6,6 +6,7 @@ import type { Palette } from "@/theme/tokens.gen";
 
 import { Divider } from "./bits";
 import { Icon, icons } from "./icon";
+import { labelValue } from "./label-value";
 import { Text } from "./text";
 
 /**
@@ -75,11 +76,11 @@ export function Row({ label, value, hint, tone = "foreground", valueTone = "fore
     <>
       <View style={styles.text}>
         <View testID={testID ? `${testID}-body` : undefined} style={[styles.body, stacked ? styles.bodyStacked : null]}>
-          <Text variant="body" tone={tone} style={styles.label}>
+          <Text variant="body" tone={tone} style={[labelValue.label, stacked ? styles.labelStacked : null]}>
             {label}
           </Text>
           {value ? (
-            <Text variant="bodyStrong" tone={valueTone} style={styles.value}>
+            <Text variant="bodyStrong" tone={valueTone} style={[styles.value, labelValue.value, stacked ? styles.valueStacked : null]}>
               {value}
             </Text>
           ) : null}
@@ -134,6 +135,8 @@ const styles = StyleSheet.create({
   text: { flex: 1, minWidth: 0, gap: 4 },
   body: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 12 },
   bodyStacked: { flexDirection: "column", alignItems: "flex-start", gap: 2 },
-  label: { flexShrink: 1, minWidth: 0 },
-  value: { fontVariant: ["tabular-nums"], flexShrink: 0 },
+  // Stacked (large text), each line takes the row: no share, and the value starts at the left under its label.
+  labelStacked: { flexGrow: 0 },
+  value: { fontVariant: ["tabular-nums"] },
+  valueStacked: { maxWidth: "100%", textAlign: "left" },
 });
