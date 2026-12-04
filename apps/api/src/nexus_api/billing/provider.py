@@ -12,6 +12,7 @@ appears anywhere else.
 
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -133,11 +134,16 @@ def verify_signature(*, payload: bytes, signature: str, secret: str) -> dict[str
     """
     import stripe
 
-    event = stripe.Webhook.construct_event(payload, signature, secret)
-    # ``.to_dict()`` and not ``dict(event)``: the SDK's Event refuses the
-    # plain-mapping conversion, and the TypeError it raises would surface here
-    # as "invalid signature" — a verification bug that reads as an attack.
-    parsed: dict[str, Any] = event.to_dict()
+    stripe.Webhook.construct_event(payload, signature, secret)
+    # Spec 093: the event handed back is the body Stripe signed, read as JSON,
+    # not the SDK's object. Since stripe 15 the SDK turns the ``*_decimal``
+    # fields of an invoice into ``Decimal``, its ``.to_dict()`` keeps them,
+    # and recording the notice in JSONB then failed with "Decimal is not JSON
+    # serializable": invoice notices answered 500 from 2026-12-03. The
+    # signature covers these exact bytes, so nothing is read before it is
+    # verified. Not ``dict(event)`` either: the SDK's Event refuses the
+    # plain-mapping conversion.
+    parsed: dict[str, Any] = json.loads(payload)
     return parsed
 
 
