@@ -1,6 +1,6 @@
 """Amigable Cobro REST client — thin wrapper over the shared HTTP base.
 
-Amigable Cobro (https://cobro-api.amigable.app/api/v1) is the
+Amigable Cobro (https://api-amigablecobro.amacruxlab.com/api/v1) is the
 debt-management platform that owns the accounts-receivable ("cuentas y
 cobros") the cobranza agent reminds about.
 
@@ -41,10 +41,13 @@ from nexus_mcp.servers.amigable_cobro.errors import (
     AmigableCobroUnavailable,
     AmigableCobroValidationError,
 )
+from nexus_mcp.servers.amigable_cobro.trace import record_request
 
 log = structlog.get_logger(__name__)
 
-DEFAULT_BASE_URL = "https://cobro-api.amigable.app/api/v1"
+#: Spec 089 (4.1): the current host. ``cobro-api.amigable.app`` stopped answering
+#: and a connection without ``endpoint_meta.base_url`` fell back to it.
+DEFAULT_BASE_URL = "https://api-amigablecobro.amacruxlab.com/api/v1"
 
 
 class AmigableCobroClient(BaseHTTPConnectorClient):
@@ -59,11 +62,14 @@ class AmigableCobroClient(BaseHTTPConnectorClient):
         base_url: str = DEFAULT_BASE_URL,
         timeout_s: float | None = None,
         max_retries: int | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if not (entity_id and token and business_uuid):
             msg = "entity_id, token and business_uuid are required"
             raise ValueError(msg)
-        super().__init__(base_url=base_url, timeout_s=timeout_s, max_retries=max_retries)
+        super().__init__(
+            base_url=base_url, timeout_s=timeout_s, max_retries=max_retries, transport=transport
+        )
         self._entity_id = entity_id
         self._token = token
         self.business_uuid = business_uuid
@@ -109,6 +115,29 @@ class AmigableCobroClient(BaseHTTPConnectorClient):
         if 400 <= status < 500:
             raise AmigableCobroValidationError(message, status_code=status)
         raise AmigableCobroUnavailable(message, status_code=status)
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any | None = None,
+        data: dict[str, Any] | None = None,
+        files: list[tuple[str, tuple[str, bytes, str]]] | None = None,
+    ) -> tuple[httpx.Response, dict[str, Any] | list[Any] | None]:
+        """The base request, noted in the trace of the call in progress
+        (spec 089, requisito 7): resource, HTTP status or network failure."""
+        try:
+            result = await super().request(
+                method, path, params=params, json=json, data=data, files=files
+            )
+        except BaseException as exc:
+            # BaseException: a request cut by a cancelled turn still counts.
+            record_request(self.base_url, method, path, exc)
+            raise
+        record_request(self.base_url, method, path, None)
+        return result
 
     # ── high-level helpers used by tools ─────────────────────────────────
 
@@ -218,6 +247,89 @@ class AmigableCobroClient(BaseHTTPConnectorClient):
         payload = {"business_uuid": self.business_uuid, **fields}
         _resp, body = await self.put(f"/cuentas-y-cobros/{transaction_id}", json=payload)
         return self._unwrap(body, context="PUT cuentas-y-cobros/{id}")
+
+    # ── spec 089: official summary, KPIs and global payment ──────────────
+
+    async def get_resumen(
+        self,
+        *,
+        client_name: str | None = None,
+        client_phone: str | None = None,
+        search: str | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """GET /cuentas-y-cobros/resumen — Amigable's own totals and debtor
+        ranking, computed like its dashboard. Returns ``(summary, ranking)``.
+
+        At most one filter: ``client_name`` (partial), ``client_phone`` or
+        ``search`` (name, document or phone). The business always comes from the
+        connection (requisito 1.5).
+        """
+        params: dict[str, Any] = {"business_uuid": self.business_uuid}
+        for key, value in (
+            ("client_name", client_name),
+            ("client_phone", client_phone),
+            ("search", search),
+        ):
+            if value:
+                params[key] = value
+        _resp, body = await self.get("/cuentas-y-cobros/resumen", params=params)
+        data = self._unwrap(body, context="GET /cuentas-y-cobros/resumen")
+        summary = data.get("summary")
+        ranking = data.get("debtors_ranking")
+        if not isinstance(summary, dict):
+            raise AmigableCobroValidationError("/cuentas-y-cobros/resumen answered without summary")
+        rows = [r for r in (ranking or []) if isinstance(r, dict)]
+        return summary, rows
+
+    async def get_kpis(self, period: str) -> dict[str, Any]:
+        """GET /analytics/kpis — emitted, collected and rate for ``period``."""
+        params = {"business_uuid": self.business_uuid, "period": period}
+        _resp, body = await self.get("/analytics/kpis", params=params)
+        return self._unwrap(body, context="GET /analytics/kpis")
+
+    async def abono_global(
+        self,
+        *,
+        amount: float,
+        payment_method: str,
+        client_name: str | None = None,
+        client_phone: str | None = None,
+        client_document: str | None = None,
+        payment_date: str | None = None,
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        """POST /cuentas-y-cobros/abono-global — one payment that Amigable spreads
+        over the client's pending accounts, oldest due date first.
+
+        **Never retried** (requisito 6.2): a timeout or a 5xx may hide a payment
+        that went through, and a retry would register it twice. A one-shot copy
+        of this client sends it with ``max_retries=0``.
+        """
+        payload: dict[str, Any] = {"business_uuid": self.business_uuid}
+        for key, value in (
+            ("client_name", client_name),
+            ("client_phone", client_phone),
+            ("client_document", client_document),
+        ):
+            if value:
+                payload[key] = value
+        payload["amount"] = amount
+        if payment_date:
+            payload["payment_date"] = payment_date
+        payload["payment_method"] = payment_method
+        if notes:
+            payload["notes"] = notes
+        once = AmigableCobroClient(
+            entity_id=self._entity_id,
+            token=self._token,
+            business_uuid=self.business_uuid,
+            base_url=self.base_url,
+            timeout_s=self.timeout_s,
+            max_retries=0,
+            transport=self._transport,
+        )
+        _resp, body = await once.post("/cuentas-y-cobros/abono-global", json=payload)
+        return self._unwrap(body, context="POST abono-global")
 
 
 __all__ = ["DEFAULT_BASE_URL", "AmigableCobroClient"]

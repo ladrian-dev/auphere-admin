@@ -1,9 +1,10 @@
 import { router, Stack } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, RefreshControl, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
+import { FlatList, Platform, RefreshControl, StyleSheet, View, type AccessibilityActionEvent } from "react-native";
 import Animated from "react-native-reanimated";
 import type { SearchBarCommands } from "react-native-screens";
 
+import { tabEndPadding, useTabBarSpace } from "@/ui/capsule-tabs";
 import type { Conversation, InboxFilter } from "@/api/endpoints";
 import { useCounts, useMe } from "@/api/hooks";
 import { useLiveStatus } from "@/api/sse";
@@ -12,21 +13,23 @@ import { avatarSource, useInboxList } from "@/api/v13-bandeja-hooks";
 import { ConversationRow } from "@/features/inbox/list/conversation-row";
 import { Filters } from "@/features/inbox/list/filters";
 import { rowActionsOf, useRowActions, type RowAction } from "@/features/inbox/list/row-actions";
+import { InboxSearchField } from "@/features/inbox/list/search-field";
 import { InboxSkeleton } from "@/features/inbox/list/skeleton";
 import { SwipeRow, type SwipeAction } from "@/features/inbox/list/swipe-row";
 import { channelName, channelOf, inboxEntries, resolvedEntries, type InboxEntry, type InboxSection } from "@/features/inbox/model";
-import { SettingsToolbar } from "@/features/tab-stack";
+import { SettingsButton, SettingsToolbar } from "@/features/tab-stack";
+import { HeaderGroup } from "@/ui/header-group";
 import { useLocale, useT, type MessageKey, type T } from "@/i18n/t";
+import { useBizClockOf } from "@/lib/biz-clock";
 import { clock } from "@/lib/format";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
-import { haptics } from "@/motion/haptics";
 import { useArrival } from "@/motion/micro";
 import { CARD_RADIUS, useTheme } from "@/theme/theme";
-import { useActions } from "@/ui/actions";
-import { Button } from "@/ui/button";
+import { useScreenGround } from "@/ui/aurora";
+import { Button, IconButton } from "@/ui/button";
 import { icons, type IconName } from "@/ui/icon";
 import { useOnline } from "@/ui/online";
-import { EmptyState, ErrorState, OfflineBanner, PartialNotice, ReconnectingIndicator } from "@/ui/states";
+import { EmptyState, ErrorState, OfflineBanner, OfflineEmpty, PartialNotice, ReconnectingIndicator } from "@/ui/states";
 import { Text } from "@/ui/text";
 
 /**
@@ -43,19 +46,26 @@ import { Text } from "@/ui/text";
 const SEARCH_DEBOUNCE_MS = 250;
 
 export default function Bandeja() {
+  const tabSpace = useTabBarSpace(); // spec 087, R5.7: room for the floating capsule
   const t = useT();
   const locale = useLocale();
   const { colors } = useTheme();
+  const ground = useScreenGround(); // spec 087, R9.3: no ground of its own over the aurora
   const online = useOnline();
   const live = useLiveStatus();
-  const actions = useActions();
   const me = useMe();
+  // Spec 091 (R6.2): the business's day and format; the phone's zone only while `/me` loads.
+  const biz = useBizClockOf(me.data?.business);
   const runAction = useRowActions(t);
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [channel, setChannel] = useState<ChannelType | null>(null);
   const [agent, setAgent] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const searchBar = useRef<SearchBarCommands>(null);
+  // Spec 087 (owner, 2026-12-01): on Android the search is a button in the Bandeja's header, beside Ajustes,
+  // that opens a field over the list; the tab bar has none. iOS keeps the system's search bar.
+  const ownSearch = Platform.OS === "android";
+  const [searchOpen, setSearchOpen] = useState(false);
   const query = useDebounced(search.trim(), SEARCH_DEBOUNCE_MS);
   const searching = query !== "";
 
@@ -83,9 +93,9 @@ export default function Bandeja() {
   const entries = useMemo(
     () =>
       searching
-        ? [...inboxEntries(items, now, { pinWaiting: false }), ...resolvedEntries(resolvedItems)]
-        : inboxEntries(items, now, { pinWaiting: filter === "all" || filter === "unread" }),
-    [searching, items, resolvedItems, now, filter],
+        ? [...inboxEntries(items, now, biz.timeZone, { pinWaiting: false }), ...resolvedEntries(resolvedItems)]
+        : inboxEntries(items, now, biz.timeZone, { pinWaiting: filter === "all" || filter === "unread" }),
+    [searching, items, resolvedItems, now, filter, biz.timeZone],
   );
   const more = searching ? list.hasNextPage || done.hasNextPage : list.hasNextPage;
   const fetchingMore = list.isFetchingNextPage || done.isFetchingNextPage;
@@ -106,30 +116,19 @@ export default function Bandeja() {
     let live = true;
     // Re-read on the minute's tick: a renewed token replaces the old one, and a photo asked with it would fail.
     // The rows only reload when the credential really changed.
-    void credentialHeaders().then((h) => {
-      if (live) setHeaders((cur) => (cur?.Authorization === h?.Authorization ? cur : h));
-    });
+    // A failed renewal keeps the initials: never an unhandled rejection (spec 087, fiabilidad).
+    void credentialHeaders()
+      .then((h) => {
+        if (live) setHeaders((cur) => (cur?.Authorization === h?.Authorization ? cur : h));
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
     };
   }, [wantsPhotos, now]);
 
-  const pickAgent = () =>
-    actions(t("inbox.filter.agent"), [
-      { label: t("inbox.filter.agent.all"), onPress: () => setAgent(null) },
-      ...agents.map((a) => ({ label: a.name, onPress: () => setAgent(a.id) })),
-    ]);
-  const agentLabel = agent ? t("app.inbox.agentFilter.value", { name: agentNames?.get(agent) ?? "" }) : t("inbox.filter.agent.all");
-  const chooseChannel = (k: ChannelType | null) => {
-    if (k !== channel) haptics.select();
-    setChannel(k);
-  };
-  const pickChannel = () =>
-    actions(t("inbox.filter.channel"), [
-      { label: t("inbox.filter.channel.all"), onPress: () => chooseChannel(null) },
-      ...kinds.map((k) => ({ label: channelName(k, t), onPress: () => chooseChannel(k) })),
-    ]);
-  const showChannel = kinds.length > 1 || channel !== null;
+  // Owner, 2026-12-01: every filter in one sheet — the channel with its logo, the agent by name.
+  const channelChoices = kinds.map((k) => ({ kind: k, name: channelName(k, t), mark: channelOf(k) }));
   const clearSearch = () => {
     searchBar.current?.clearText();
     setSearch("");
@@ -137,15 +136,28 @@ export default function Bandeja() {
 
   const header = (
     <View>
+      {ownSearch && searchOpen ? (
+        <InboxSearchField
+          value={search}
+          onChange={setSearch}
+          onClose={() => {
+            setSearch("");
+            setSearchOpen(false);
+          }}
+          t={t}
+        />
+      ) : null}
       <Filters
         filter={filter}
         onFilter={setFilter}
         counts={counts.data ?? first?.counts ?? null}
         showStates={!searching}
-        channelLabel={showChannel ? (channel ? channelName(channel, t) : t("inbox.filter.channel.all")) : null}
-        onChannel={showChannel ? pickChannel : null}
-        agentLabel={agents.length > 1 ? agentLabel : null}
-        onAgent={agents.length > 1 ? pickAgent : null}
+        channels={channelChoices}
+        channel={channel}
+        onChannel={(k) => setChannel(k as ChannelType | null)}
+        agents={agents}
+        agent={agent}
+        onAgent={setAgent}
         t={t}
       />
       <View style={styles.status}>
@@ -157,7 +169,9 @@ export default function Bandeja() {
   );
 
   const loading = list.isPending || (searching && done.isPending);
-  const empty = loading ? (
+  const empty = loading && !online ? (
+    <OfflineEmpty title={t("demo.offline.title")} body={t("demo.offline.body")} />
+  ) : loading ? (
     <InboxSkeleton label={t("inbox.list.loading")} />
   ) : list.isError && !list.data ? (
     <ErrorState body={t("inbox.error")} onRetry={() => void list.refetch()} />
@@ -228,12 +242,14 @@ export default function Bandeja() {
       if (name === next.left || name === next.right) void runAction(c, name);
     };
     const row = (
-      <View style={[styles.card, { backgroundColor: colors.card }, item.first ? styles.cardTop : null, item.last ? styles.cardBottom : null]}>
+      // Spec 087, R10.6: the group's edge drawn by its rows — sides on each, the top on the first, the bottom on the last — so it shows all round.
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }, item.first ? styles.cardTop : null, item.last ? styles.cardBottom : null]}>
         {!item.first ? <View style={[styles.separator, { backgroundColor: colors.border }]} /> : null}
         <SwipeRow left={left} right={right} enabled={online} testID={`swipe-${c.id}`}>
           <ConversationRow
             c={c}
             now={now}
+            biz={biz}
             t={t}
             locale={locale}
             pinned={item.pinned}
@@ -267,7 +283,17 @@ export default function Bandeja() {
       <SettingsToolbar />
       <Stack.Screen
         options={{
-          headerSearchBarOptions: {
+          ...(ownSearch
+            ? {
+                headerRight: () => (
+                  <HeaderGroup>
+                    <IconButton icon={icons.search} label={t("inbox.search")} onPress={() => setSearchOpen(true)} testID="header-search" />
+                    <SettingsButton label={t("app.settings.open")} />
+                  </HeaderGroup>
+                ),
+              }
+            : {}),
+          headerSearchBarOptions: ownSearch ? undefined : {
             ref: searchBar,
             placeholder: t("v13.inbox.search.placeholder"),
             onChangeText: (e) => setSearch(e.nativeEvent.text),
@@ -289,8 +315,8 @@ export default function Bandeja() {
         data={entries}
         keyExtractor={(e) => e.key}
         contentInsetAdjustmentBehavior="automatic"
-        style={{ backgroundColor: colors.background }}
-        contentContainerStyle={styles.content}
+        style={{ backgroundColor: ground }}
+        contentContainerStyle={[styles.content, tabEndPadding(tabSpace, 24)]}
         keyboardDismissMode="on-drag"
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
@@ -421,6 +447,9 @@ function useArrivals(key: string, items: readonly Conversation[], pages: number,
   return mem?.fresh ?? NONE;
 }
 
+/** The group's edge: the width of the other cards' (`Group`), so it reads the same everywhere. */
+const EDGE = StyleSheet.hairlineWidth * 2;
+
 const styles = StyleSheet.create({
   content: { paddingBottom: 24 },
   status: { paddingHorizontal: 16, gap: 8 },
@@ -429,9 +458,9 @@ const styles = StyleSheet.create({
   groupRow: { flexDirection: "row", alignItems: "baseline", paddingHorizontal: 20, paddingTop: 16, paddingBottom: 6 },
   groupText: { flex: 1, fontWeight: "600" },
   groupCount: { fontVariant: ["tabular-nums"] },
-  card: { marginHorizontal: 16, overflow: "hidden" },
-  cardTop: { borderTopLeftRadius: CARD_RADIUS, borderTopRightRadius: CARD_RADIUS },
-  cardBottom: { borderBottomLeftRadius: CARD_RADIUS, borderBottomRightRadius: CARD_RADIUS },
+  card: { marginHorizontal: 16, overflow: "hidden", borderLeftWidth: EDGE, borderRightWidth: EDGE },
+  cardTop: { borderTopLeftRadius: CARD_RADIUS, borderTopRightRadius: CARD_RADIUS, borderTopWidth: EDGE },
+  cardBottom: { borderBottomLeftRadius: CARD_RADIUS, borderBottomRightRadius: CARD_RADIUS, borderBottomWidth: EDGE },
   separator: { position: "absolute", top: 0, left: 68, right: 0, height: StyleSheet.hairlineWidth, zIndex: 1 },
   footer: { paddingHorizontal: 20, paddingVertical: 20, textAlign: "center" },
 });

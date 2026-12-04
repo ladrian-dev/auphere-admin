@@ -1,13 +1,12 @@
 import { Platform, type TextStyle } from "react-native";
 
 import { DISPLAY_FONT } from "./fonts";
-import { tokens } from "./tokens.gen";
 
 /**
  * Type, on the system font, in each platform's own scale (spec 042, R7.3,
  * R7.4, D12; contracts/ui.md §2): on iOS the sizes of the system's text
  * styles, so the app's text sits next to the system's bars and sheets as an
- * equal; on Android the console's tokens. No `letterSpacing` anywhere — the
+ * equal; on Android the approved demo's (spec 087). No `letterSpacing` anywhere — the
  * system font already carries its own. Every style scales with the phone's
  * text size (`allowFontScaling` is on by default and never turned off, 031
  * R14.4): no fixed heights around text.
@@ -68,19 +67,23 @@ const ios: Scale = {
   ...DISPLAY,
 };
 
-/** Android: the console's scale, from the tokens. */
-const t = tokens.text;
+/**
+ * Android: the demo's scale (spec 087, R9.4; amends 042 R7.3 for Android).
+ * More compact than the console's: a 15.5 body, 13.5 secondary lines and
+ * 12 small text, so rows, bubbles and cards are as low as the approved demo.
+ * Everything still scales with the phone's text size.
+ */
 const android: Scale = {
-  largeTitle: { fontSize: t["2xl"], lineHeight: t["2xl"] * 1.15, ...weight("600") },
-  title: { fontSize: t.xl, lineHeight: t.xl * 1.2, ...weight("600") },
-  headline: { fontSize: t.md, lineHeight: t.md * 1.3, ...weight("600") },
-  body: { fontSize: t.base, lineHeight: t.base * 1.45, ...weight("400") },
-  bodyStrong: { fontSize: t.base, lineHeight: t.base * 1.45, ...weight("600") },
-  callout: { fontSize: t.sm + 1, lineHeight: (t.sm + 1) * 1.4, ...weight("400") },
-  subhead: { fontSize: t.sm, lineHeight: t.sm * 1.4, ...weight("500") },
-  footnote: { fontSize: t.sm - 1, lineHeight: (t.sm - 1) * 1.4, ...weight("400") },
-  caption: { fontSize: t.xs, lineHeight: t.xs * 1.4, ...weight("500") },
-  figure: { fontSize: t["2xl"], lineHeight: t["2xl"] * 1.1, ...weight("600"), fontVariant: ["tabular-nums"] },
+  largeTitle: { fontSize: 28, lineHeight: 34, ...weight("600") },
+  title: { fontSize: 20, lineHeight: 26, ...weight("600") },
+  headline: { fontSize: 16, lineHeight: 21, ...weight("600") },
+  body: { fontSize: 15.5, lineHeight: 21, ...weight("400") },
+  bodyStrong: { fontSize: 15.5, lineHeight: 21, ...weight("600") },
+  callout: { fontSize: 14, lineHeight: 19, ...weight("400") },
+  subhead: { fontSize: 13.5, lineHeight: 18, ...weight("500") },
+  footnote: { fontSize: 13, lineHeight: 18, ...weight("400") },
+  caption: { fontSize: 12, lineHeight: 16, ...weight("500") },
+  figure: { fontSize: 24, lineHeight: 30, ...weight("600"), fontVariant: ["tabular-nums"] },
   ...DISPLAY,
 };
 

@@ -180,6 +180,10 @@ que cada cifra coincida al céntimo con la que el partner ve de ese cliente
   del cliente en la consola del partner (`/console/clients/{ref}/panel`) lee lo
   mismo. Sin bolsas, el libro de siempre. Lo fija
   `tests/integration/wallet/test_client_month_spend_from_bag.py`.
+- **Días y horas, en la zona y el formato del negocio** (spec 091): Panel, Bandeja, Reservas y sus
+  ajustes dicen día y hora en la zona del negocio y su formato (`LiteBusinessOut.clock`; la consola
+  nunca mira el país). **El dinero sigue en días UTC** a propósito (cartera, alertas e informe de
+  gasto): un cobro pertenece a un día, no a una hora local.
 - **Consola**: `/` y `/usage` son las mismas URLs para las dos personas; la
   página pinta `LitePanel` / `LiteUsage` (`components/lite/`) para un cliente.
   El CSV sale por `/api/lite/usage/export` (`proxyClientDownload`, guarda de
@@ -719,7 +723,9 @@ requisitos 1 y 2.
   Redis; el turno toma con el candado de la base todos los mensajes sin
   `turn_id` y contesta a todos de una vez (`runtime/turns.py`). Un reintento
   conserva el `turn_id`, y la reserva, el enlace de pago y la respuesta pasan
-  por `turn_effects`: no se repiten (`runtime/turn_effects.py`).
+  por `turn_effects`: no se repiten (`runtime/turn_effects.py`). El abono global
+  de Amigable Cobro toma además una clave por contenido (`claim_key`, spec 089):
+  el mismo abono pedido dos veces en un turno llega a Amigable una sola vez.
 
 ## Lo que la spec 058 cambió aquí (la pausa respeta la audiencia)
 
@@ -871,7 +877,7 @@ La app (`apps/mobile`) usa las mismas rutas y se describe en [app-movil.md](app-
 
 Módulo `reservas`, entre la Bandeja y el Consumo. Pantalla `/reservas`
 (`app/(console)/reservas/`, `components/reservas/`) en el modo del cliente:
-**Servicios** (Agenda · Lista de espera · Ajustes, agenda por profesional) o
+**Servicios** (Agenda · Lista de espera · Ajustes, agenda por profesional; los ajustes llevan los dos avisos con sus márgenes y la franja sin avisos de 21:00 a 8:00 por defecto, sin interruptor, ver [`reservas.md`](reservas.md#los-avisos-al-cliente-final-spec-091)) o
 **Aforo** (Ocupación · Lista de espera · Ajustes, mapa de ocupación y lista por
 hora con llegadas). Vista (Cuadrícula o Lista) y periodo (Día, Semana, Mes) son
 dos controles separados; los botones de cada reserva salen de `allowed`. El

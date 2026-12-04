@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from tests.conftest import future_day, make_reservas
+from tests.conftest import add_client_phone, future_day, make_reservas
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
@@ -529,7 +529,11 @@ async def test_the_hours_project_the_prompt_label(client, db_session, shop) -> N
         json={"revision": 0, "days": {"mon": [{"open": "10:00", "close": "19:00"}], **closed}},
     )
     assert r.status_code == 200, r.text
-    assert r.json()["label"] == "Abrimos lunes de 10:00 a 19:00. Cerramos martes a domingo."
+    # Spec 091: el PATCH crea la ficha con el país del mercado (CL, 12 h), así que la
+    # frase sale en su formato; la etiqueta guardada sigue en 24 h (D3).
+    assert r.json()["label"] == (
+        "Abrimos lunes de 10:00 a. m. a 7:00 p. m. Cerramos martes a domingo."
+    )
     db_session.expire_all()
     stored = await db_session.scalar(
         sa.select(Tenant.business_hours).where(Tenant.id == shop["tenant_id"])
@@ -657,3 +661,173 @@ async def test_the_api_still_takes_a_booking_without_a_phone(client, shop) -> No
     )
     assert r.status_code == 201, r.text
     assert r.json()["contact"]["phone"] is None
+
+
+# ── spec 091, historia 2: los dos avisos y la franja sin avisos ─────────────
+#
+# ``contracts/reservas-settings.md``: misma ruta, mismo ``If-Match`` y mismo 422
+# ``{code, field, message}``. Los márgenes los da el servidor.
+
+NOTICES_AT_START = {
+    "first": {"enabled": True, "hours": 24, "min": 12, "max": 72},
+    "second": {"enabled": True, "hours": 6, "min": 2, "max": 12},
+    "quiet": {
+        "from": 21,
+        "until": 8,
+        "from_min": 18,
+        "from_max": 23,
+        "until_min": 5,
+        "until_max": 11,
+    },
+}
+
+
+async def _patch(client, headers: dict[str, str], version: int, body: dict[str, Any]) -> Any:
+    return await client.patch(
+        f"{BASE}/settings", headers={**headers, "If-Match": str(version)}, json=body
+    )
+
+
+async def test_settings_bring_both_notices_and_the_quiet_window(client, shop) -> None:
+    """5.1: un cliente nuevo de Servicios, con los dos avisos encendidos."""
+    body = await _settings(client, shop)
+    assert body["notices"] == NOTICES_AT_START
+
+
+async def test_aforo_has_no_notices_and_refuses_them(client, db_session, console_world) -> None:
+    """5.13: en Aforo ``notices`` no aparece y un ``PATCH`` con ``notices`` es 422."""
+    w = console_world["a"]
+    resto = await make_reservas(
+        db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"], mode="capacity"
+    )
+    h = resto["headers"]
+    body = (await client.get(f"{BASE}/settings", headers=h())).json()
+    assert body["mode"] == "capacity"
+    assert "notices" not in body
+    r = await _patch(client, h(), body["version"], {"notices": {"first": {"enabled": False}}})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == {
+        "code": "invalid",
+        "field": "notices",
+        "message": "En Aforo los avisos se eligen con la confirmación.",
+    }
+    after = (await client.get(f"{BASE}/settings", headers=h())).json()
+    assert after["version"] == body["version"]
+
+
+async def test_a_partial_patch_changes_only_what_comes(client, shop) -> None:
+    h = shop["headers"]
+    before = await _settings(client, shop)
+    r = await _patch(
+        client,
+        h(),
+        before["version"],
+        {"notices": {"first": {"enabled": False}, "second": {"hours": 4}, "quiet": {"until": 7}}},
+    )
+    assert r.status_code == 200, r.text
+    expected = {
+        "first": {**NOTICES_AT_START["first"], "enabled": False},
+        "second": {**NOTICES_AT_START["second"], "hours": 4},
+        "quiet": {**NOTICES_AT_START["quiet"], "until": 7},
+    }
+    assert r.json()["notices"] == expected
+    assert r.json()["version"] == before["version"] + 1
+    after = await _settings(client, shop)
+    assert after["notices"] == expected
+    # Lo que no llega no cambia.
+    for key in ("confirmation", "reminder_enabled", "waitlist", "agent", "slot_step_minutes"):
+        assert after[key] == before[key], key
+
+
+async def test_a_stale_version_is_a_conflict_and_changes_nothing(client, shop) -> None:
+    h = shop["headers"]
+    version = (await _settings(client, shop))["version"]
+    ok = await _patch(client, h(), version, {"notices": {"first": {"hours": 48}}})
+    assert ok.status_code == 200, ok.text
+    stale = await _patch(client, h(), version, {"notices": {"first": {"hours": 36}}})
+    assert stale.status_code == 412, stale.text
+    assert stale.json()["detail"] == {"code": "stale", "version": version + 1}
+    assert (await _settings(client, shop))["notices"]["first"]["hours"] == 48
+
+
+@pytest.mark.parametrize(
+    ("notices", "field", "message"),
+    [
+        (
+            {"first": {"hours": 73}},
+            "notices.first.hours",
+            "El primer aviso va entre 12 y 72 horas antes.",
+        ),
+        (
+            {"second": {"hours": 1}},
+            "notices.second.hours",
+            "El segundo aviso va entre 2 y 12 horas antes.",
+        ),
+        (
+            {"first": {"hours": 12}, "second": {"hours": 12}},
+            "notices.second.hours",
+            "El segundo aviso tiene que salir más cerca de la cita que el primero.",
+        ),
+        (
+            {"quiet": {"from": 17}},
+            "notices.quiet.from",
+            # Spec 091: la tienda aún no tiene ficha, así que no tiene país: 24 h. El
+            # mensaje en 12 h lo cubre ``test_091_clock_fields.py``.
+            "La franja sin avisos empieza entre las 18:00 y las 23:00.",
+        ),
+        (
+            {"quiet": {"until": 12}},
+            "notices.quiet.until",
+            "La franja sin avisos termina entre las 05:00 y las 11:00.",
+        ),
+    ],
+)
+async def test_a_notice_out_of_its_margins_is_a_422_with_its_field(
+    client, shop, notices: dict[str, Any], field: str, message: str
+) -> None:
+    h = shop["headers"]
+    before = await _settings(client, shop)
+    r = await _patch(client, h(), before["version"], {"notices": notices})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == {"code": "invalid", "field": field, "message": message}
+    after = await _settings(client, shop)
+    assert (after["notices"], after["version"]) == (before["notices"], before["version"])
+
+
+@pytest.mark.parametrize(
+    ("notices", "loc"),
+    [
+        # 5.6: la franja no se apaga.
+        ({"quiet": {"enabled": False}}, ["body", "notices", "quiet", "enabled"]),
+        # Horas no enteras: un tipo inválido, como cualquier otro.
+        ({"first": {"hours": 24.5}}, ["body", "notices", "first", "hours"]),
+    ],
+)
+async def test_the_schema_refuses_what_does_not_exist(
+    client, shop, notices: dict[str, Any], loc: list[str]
+) -> None:
+    h = shop["headers"]
+    before = await _settings(client, shop)
+    r = await _patch(client, h(), before["version"], {"notices": notices})
+    assert r.status_code == 422, r.text
+    assert [e["loc"] for e in r.json()["detail"]] == [loc]
+    assert (await _settings(client, shop))["version"] == before["version"]
+
+
+async def test_the_app_changes_the_notices_like_today(client, db_session, shop) -> None:
+    """Aclaración 3: quien hoy cambia los ajustes desde la app (su teléfono, con
+    el módulo ``reservas``) cambia también los avisos. No hay permiso nuevo."""
+    phone = await add_client_phone(db_session, membership_id=shop["member"]["membership_id"])
+    h = phone["headers"]
+    read = await client.get(f"{BASE}/settings", headers=h())
+    assert read.status_code == 200, read.text
+    assert read.json()["notices"] == NOTICES_AT_START
+    r = await _patch(
+        client,
+        h(),
+        read.json()["version"],
+        {"notices": {"second": {"enabled": False}, "quiet": {"from": 22}}},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["notices"]["second"]["enabled"] is False
+    assert r.json()["notices"]["quiet"]["from"] == 22

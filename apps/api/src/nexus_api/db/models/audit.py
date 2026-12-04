@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import String
+from sqlalchemy import String, event
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
@@ -52,3 +52,25 @@ class AuditLog(UUIDPrimaryKey, TimestampMixin, Base):
         if secret and value == secret:
             return f"admin:{value[:8]}"
         return value
+
+
+@event.listens_for(AuditLog, "before_insert")
+def _stamp_the_routine(_mapper: Any, _connection: Any, target: AuditLog) -> None:
+    """Spec 082 (13.1 y 13.2): si esto lo pidió una rutina, la fila lo dice.
+
+    Se hace aquí y no en cada escritor porque el camino hasta la fila pasa por
+    el modelo y por una herramienta cualquiera: el escritor que se olvidara
+    dejaría una fila indistinguible de la misma acción hecha en una
+    conversación, y nada habría fallado. Un sitio, y vale para todos.
+
+    No pisa un ``origin`` que el escritor ya hubiera puesto: lo que él sabe de
+    sí mismo es más preciso que lo que se deduce del contexto.
+    """
+    from nexus_api.core.routine_context import current_routine
+
+    origin = current_routine()
+    if origin is None:
+        return
+    after = dict(target.after_json or {})
+    after.setdefault("origin", {"kind": "schedule", **origin.as_dict()})
+    target.after_json = after

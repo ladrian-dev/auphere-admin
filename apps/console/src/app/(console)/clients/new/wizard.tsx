@@ -413,7 +413,11 @@ export function NewClientWizard({ templates }: Props) {
               </section>
             ))}
 
-            {needed.some((ph) => ph.key === HOURS_KEY) ? <HoursField value={hours} onChange={setHours} /> : null}
+            {needed.some((ph) => ph.key === HOURS_KEY) ? (
+              // Spec 091: el negocio aún no existe, así que la API no ha dicho su
+              // formato; 24 h, el de un negocio sin país (`business_clock(None)`).
+              <HoursField value={hours} onChange={setHours} clock="24h" />
+            ) : null}
 
             {/* La referencia, fuera del camino: se deriva del nombre y casi
                 nadie quiere tocarla (R4.2). */}

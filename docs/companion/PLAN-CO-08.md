@@ -115,6 +115,13 @@ el centro de notificaciones del partner**. La relectura es
 el `ticket_ref` que quedó en `companion.actions.result`. Verifica
 exactamente lo que este `kind` hace de verdad.
 
+> **Spec 087 (2026-12-01) cambia esto.** Ya hay un sistema de tickets que
+> releer: el ticket del Companion aterriza en la tabla de tickets, con
+> `source = companion`, y el partner lo sigue en Soporte. Abrirlo ya no deja un
+> aviso en la campana de quien lo abrió ni manda ningún correo (D6). La
+> relectura pasa a ser `GET /console/support/tickets` y `ticket_visible`
+> comprueba que el `AU-n` está en la lista. Enmienda v2.4 de `CONTRACT-V2.md`.
+
 ### D4 · El documento de capacidades bloquea dos tickets imposibles
 
 El §5.2 dice qué autoriza cada `status` a decir. Dos de esas frases se

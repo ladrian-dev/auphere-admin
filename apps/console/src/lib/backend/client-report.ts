@@ -1,3 +1,5 @@
+import type { ClockFormat } from "@nexus/ui/lib/clock";
+
 import type { Call } from "../backend";
 import type { Money } from "./money-types";
 
@@ -36,6 +38,8 @@ export type ClientReport = {
   from: string;
   to: string;
   timezone: string;
+  /** Spec 091 (contracts/api-fields.md): the business's effective format — the one chosen in its ficha, else its country's. Only the API decides it. */
+  clock?: ClockFormat;
   since: string;
   until: string;
   generated_at: string;
@@ -90,6 +94,7 @@ export type ClientReport = {
     total: Money;
     conversations: Money;
     client_tests: Money;
+    schedules: Money;
     meta: Money;
     approx: boolean;
     per_conversation: Money | null;

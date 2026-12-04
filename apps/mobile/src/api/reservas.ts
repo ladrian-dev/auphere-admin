@@ -2,6 +2,7 @@ import { getLocales } from "expo-localization";
 
 import { API_URL, RESERVAS_DEMO, RESERVAS_DEMO_STATE } from "@/config";
 import { localeOf, t } from "@/i18n/t";
+import { clockOf, phoneZone, type ClockFormat } from "@/lib/biz-clock";
 import { addDays, openSpan, parseHHMM, wallClock, type BizNow, type LocalDate, type Minutes } from "@/lib/reservas-model";
 
 import { authedFetch } from "./client";
@@ -64,9 +65,33 @@ export type CapacityConfig = {
   editable: boolean;
 };
 
+/**
+ * Spec 091 (R5.1, contracts/reservas-settings.md): the two automatic notices
+ * of Servicios and the hours without notices, with the margins the API gives
+ * (the app copies none). In Aforo the API sends none and this is absent.
+ */
+export type Notice = { enabled: boolean; hours: number; min: number; max: number };
+export type QuietHours = { from: number; until: number; fromMin: number; fromMax: number; untilMin: number; untilMax: number };
+export type NoticeSettings = { first: Notice; second: Notice; quiet: QuietHours };
+/** Only what changes goes out (`SettingsPatchIn.notices`, `extra="forbid"`). */
+export type NoticesPatch = {
+  first?: Partial<Pick<Notice, "enabled" | "hours">>;
+  second?: Partial<Pick<Notice, "enabled" | "hours">>;
+  quiet?: Partial<Pick<QuietHours, "from" | "until">>;
+};
+
 export type ResConfig = {
   mode: Mode;
+  /**
+   * The business's zone (IANA). Spec 091 (R6.5): when the API gives none it is
+   * the phone's, and `zoneUnknown` says so — never a fixed one.
+   */
   timezone: string;
+  zoneUnknown?: true;
+  /** Spec 091 (R1.4): how the business says its hours; absent reads as 24 h. */
+  clock?: ClockFormat;
+  /** Spec 091 (R5.1): Servicios' two notices and its hours without notices. */
+  notices?: NoticeSettings;
   currency: string;
   hours: { weekday: Weekday; open: Minutes; close: Minutes }[];
   hoursLabel: string | null;
@@ -79,7 +104,7 @@ export type ResConfig = {
   version: number;
   /** Spec 064 R1, 069 R17.1: how soon the agent may give a time (minutes; 0 is none). Read as 60 when absent, the API's default. */
   agent?: { minNoticeMin: number };
-  /** Spec 069 R17.1: the WhatsApp reminder 24 hours before (`reminder_enabled`). */
+  /** Spec 069 R17.1: the WhatsApp reminder (`reminder_enabled`); spec 091 says when (`notices`). */
   reminders?: boolean;
 };
 
@@ -179,6 +204,8 @@ export type ConfigPatch = {
   /** Spec 069 R17.1. */
   agent?: { minNoticeMin: number };
   reminders?: boolean;
+  /** Spec 091 R5.1. */
+  notices?: NoticesPatch;
 };
 
 /**
@@ -274,6 +301,29 @@ function localTime(iso: string | null, tz: string): string | null {
   return Number.isNaN(d.getTime()) ? null : hhmmOut(wallClock(tz, d).minutes);
 }
 
+/**
+ * `SettingsOut.notices` (spec 091, contracts/reservas-settings.md), whole or
+ * not at all: Aforo has none, and an answer missing a part is read as none
+ * rather than with margins the app would make up.
+ */
+function noticesOf(w: Wire | null): NoticeSettings | null {
+  if (!w) return null;
+  const notice = (n: Wire | null): Notice | null =>
+    n && typeof n.enabled === "boolean" && [n.hours, n.min, n.max].every((x) => typeof x === "number")
+      ? { enabled: n.enabled, hours: num(n.hours), min: num(n.min), max: num(n.max) }
+      : null;
+  const first = notice(obj(w.first));
+  const second = notice(obj(w.second));
+  const q = obj(w.quiet);
+  const keys = ["from", "until", "from_min", "from_max", "until_min", "until_max"] as const;
+  if (!first || !second || !q || !keys.every((k) => typeof q[k] === "number")) return null;
+  return {
+    first,
+    second,
+    quiet: { from: num(q.from), until: num(q.until), fromMin: num(q.from_min), fromMax: num(q.from_max), untilMin: num(q.until_min), untilMax: num(q.until_max) },
+  };
+}
+
 export function toConfig(s: Wire, staff: Wire[] | null, services: Wire[] | null, blocks: Wire[] | null): ResConfig {
   const mode: Mode = s.mode === "capacity" ? "capacity" : "services";
   const bh = obj(s.business_hours) ?? {};
@@ -300,9 +350,15 @@ export function toConfig(s: Wire, staff: Wire[] | null, services: Wire[] | null,
     const from = time(b.from) ?? 0;
     return { id: str(b.id), date: str(b.date), from, until: time(b.until) ?? from, reason: str(b.label), shift: shifts.find((sh) => sh.from === from)?.name ?? null };
   };
+  const zone = str(s.timezone).trim();
+  const notices = noticesOf(obj(s.notices));
   return {
     mode,
-    timezone: str(s.timezone) || "America/Santiago",
+    // Spec 091 (R6.5): no zone, no fixed one — the phone's, and the screen says it does not know the business's.
+    timezone: zone || phoneZone(),
+    ...(zone ? {} : { zoneUnknown: true as const }),
+    clock: clockOf(s.clock),
+    ...(notices ? { notices } : {}),
     currency: str(s.currency) || "CLP",
     hours,
     hoursLabel: strOrNull(s.business_hours_label),
@@ -448,6 +504,19 @@ export function toWaitEntry(w: Wire): WaitEntry {
   };
 }
 
+/** `SettingsPatchIn.notices`: only the subfields that change, with the API's names (spec 091, `extra="forbid"`). */
+export function noticesOut(p: NoticesPatch): Wire {
+  const pick = <T extends object>(o: T | undefined): Partial<T> | undefined => {
+    if (!o) return undefined;
+    const out = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+    return Object.keys(out).length ? out : undefined;
+  };
+  const first = pick(p.first);
+  const second = pick(p.second);
+  const quiet = pick(p.quiet);
+  return { ...(first ? { first } : {}), ...(second ? { second } : {}), ...(quiet ? { quiet } : {}) };
+}
+
 const hhmmOut = (m: Minutes) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 // ── the HTTP source ───────────────────────────────────────────────────
@@ -495,11 +564,10 @@ function asWalkInError(e: unknown): unknown {
 export function httpSource(): ReservasSource {
   // The last configuration read: the business's zone and team, for what the API leaves to the screen.
   let last: ResConfig | null = null;
-  const tz = () => last?.timezone ?? "America/Santiago";
   const config = async (): Promise<ResConfig> => {
     const s = (await request("GET", `${BASE}/settings`)) as Wire;
     const services = s.mode !== "capacity";
-    const today = wallClock(str(s.timezone) || "America/Santiago").date;
+    const today = wallClock(str(s.timezone).trim() || phoneZone()).date;
     const [staff, catalog, blocks] = await Promise.all([
       services ? request("GET", `${BASE}/staff?archived=false`) : null,
       services ? request("GET", `${BASE}/services?archived=false`) : null,
@@ -508,17 +576,24 @@ export function httpSource(): ReservasSource {
     last = toConfig(s, staff ? objs(obj(staff)?.items) : null, catalog ? objs(obj(catalog)?.items) : null, blocks ? objs(obj(blocks)?.items) : null);
     return last;
   };
-  const bookings = async (from: LocalDate, to: LocalDate) =>
-    objs(obj(await request("GET", `${BASE}/bookings${q({ from, to })}`))?.items).map((b) => toReservation(b, tz()));
+  /** The business's zone, from its settings: read first when nothing has been yet, never a guessed one (spec 091, R6.5). */
+  const zone = async (): Promise<string> => (last ?? (await config())).timezone;
+  const bookings = async (from: LocalDate, to: LocalDate) => {
+    const [w, tz] = await Promise.all([request("GET", `${BASE}/bookings${q({ from, to })}`), zone()]);
+    return objs(obj(w)?.items).map((b) => toReservation(b, tz));
+  };
 
   return {
     config,
     range: async (from, to) => {
       const items = await bookings(from, to);
       // The list carries no «now»: the business's wall clock, read now (research D3).
-      return { items, now: { ...wallClock(tz()), readAt: Date.now() } };
+      return { items, now: { ...wallClock(await zone()), readAt: Date.now() } };
     },
-    booking: async (id) => toReservation((await request("GET", `${BASE}/bookings/${encodeURIComponent(id)}`)) as Wire, tz()),
+    booking: async (id) => {
+      const [w, tz] = await Promise.all([request("GET", `${BASE}/bookings/${encodeURIComponent(id)}`), zone()]);
+      return toReservation(w as Wire, tz);
+    },
     occupancy: async (from, to) => {
       const c = last ?? (await config());
       if (c.mode === "services") {
@@ -589,7 +664,7 @@ export function httpSource(): ReservasSource {
           },
           { "Idempotency-Key": key },
         )) as Wire,
-        tz(),
+        await zone(),
       ),
     act: async (r, action) =>
       toReservation(
@@ -599,7 +674,7 @@ export function httpSource(): ReservasSource {
           action === "cancel" ? { notify: true } : undefined,
           { "If-Match": String(r.version) },
         )) as Wire,
-        tz(),
+        await zone(),
       ),
     cancel: async (r, opts) =>
       toReservation(
@@ -609,7 +684,7 @@ export function httpSource(): ReservasSource {
           { notify: opts.notify, offer_slot: opts.offerSlot },
           { "If-Match": String(r.version) },
         )) as Wire,
-        tz(),
+        await zone(),
       ),
     cancelPreview: async (id) => toCancelPreview((await request("GET", `${BASE}/bookings/${encodeURIComponent(id)}/cancel-preview`)) as Wire),
     move: async (r, b) =>
@@ -626,24 +701,24 @@ export function httpSource(): ReservasSource {
           },
           { "If-Match": String(r.version) },
         )) as Wire,
-        tz(),
+        await zone(),
       ),
     requestConfirmation: async (r) =>
       toReservation(
         (await request("POST", `${BASE}/bookings/${encodeURIComponent(r.id)}/request-confirmation`, undefined, { "If-Match": String(r.version) })) as Wire,
-        tz(),
+        await zone(),
       ),
     offers: async () => objs(obj(await request("GET", `${BASE}/offers${q({ status: "running" })}`))?.items).map(toOffer),
     stopOffer: async (id) => toOffer((await request("POST", `${BASE}/offers/${encodeURIComponent(id)}/stop`)) as Wire),
     walkIn: async (b, key) => {
       try {
-        return toReservation((await request("POST", `${BASE}/walkins`, { party_size: b.partySize, name: b.name }, { "Idempotency-Key": key })) as Wire, tz());
+        return toReservation((await request("POST", `${BASE}/walkins`, { party_size: b.partySize, name: b.name }, { "Idempotency-Key": key })) as Wire, await zone());
       } catch (e) {
         throw asWalkInError(e);
       }
     },
     waitlist: async () => {
-      const today = wallClock(tz()).date;
+      const today = wallClock(await zone()).date;
       const w = (await request("GET", `${BASE}/waitlist${q({ from: today, to: addDays(today, 30) })}`)) as Wire;
       return objs(w.items).map(toWaitEntry);
     },
@@ -693,6 +768,7 @@ export function httpSource(): ReservasSource {
             : {}),
           ...(b.agent ? { agent: { min_notice_minutes: b.agent.minNoticeMin } } : {}),
           ...(b.reminders !== undefined ? { reminder_enabled: b.reminders } : {}),
+          ...(b.notices ? { notices: noticesOut(b.notices) } : {}),
         },
         { "If-Match": String(version) },
       );

@@ -6,6 +6,8 @@ import { useT } from "@/i18n/t";
 import { useTheme } from "@/theme/theme";
 import type { Action } from "@/ui/actions";
 import { Avatar } from "@/ui/bits";
+import { IconButton } from "@/ui/button";
+import { HeaderGroup } from "@/ui/header-group";
 import { icons, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 
@@ -145,3 +147,17 @@ const styles = StyleSheet.create({
   lineText: { flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
 });
+
+/**
+ * The conversation's buttons on Android as the demo draws them (spec 087,
+ * R6.1): the contact and «⋯» in one capsule. The title still opens the
+ * contact too.
+ */
+export function ConversationHeaderRight({ contactLabel, moreLabel, onContact, onMore }: { contactLabel: string; moreLabel: string; onContact: () => void; onMore: () => void }) {
+  return (
+    <HeaderGroup>
+      <IconButton icon={icons.person} label={contactLabel} onPress={onContact} />
+      <IconButton icon={icons.more} label={moreLabel} onPress={onMore} />
+    </HeaderGroup>
+  );
+}

@@ -1,13 +1,16 @@
 import { SLOW_FRAMES_TO_STILL, STILL_T, wavesUniform, type LiquidState } from "./liquid.gen";
 
 /**
- * When the liquid gives up (spec 069, R5.2, R22.4): the app's own budget, not
- * the web's. The console's model freezes after frames over 50 ms; on the phone
- * the liquid must hold 50 fps or stand still, so a frame over 20 ms is slow.
- * The console's constants stay untouched in `liquid.gen.ts`; only the count of
- * frames in a row (`SLOW_FRAMES_TO_STILL`, 30) is shared.
+ * When the liquid gives up (spec 069, R5.2, R22.4, as amended by spec 087 on
+ * 2026-12-01): the app's own budget, not the web's. The console's model
+ * freezes after frames over 50 ms. On the phone a frame is slow over 40 ms
+ * (below 25 fps): what is measured is the time between frames, and phones
+ * that lower their refresh rate while nothing is touched (the Honor drops to
+ * 30 Hz) showed 33 ms frames and froze the liquid after two seconds although
+ * it ran fine. The console's constants stay untouched in `liquid.gen.ts`; only
+ * the count of frames in a row (`SLOW_FRAMES_TO_STILL`, 30) is shared.
  */
-export const APP_SLOW_FRAME_MS = 20;
+export const APP_SLOW_FRAME_MS = 40;
 
 /**
  * The frames right after the liquid starts running do not count: a cold

@@ -5,6 +5,10 @@ import { composerMode, eventText, modeLine } from "@/features/inbox/model";
 import { EventLine } from "@/features/inbox/thread/bubble";
 import { ControlCard } from "@/features/inbox/thread/control";
 import { t as translate, type MessageKey } from "@/i18n/t";
+import { bizClockOf } from "@/lib/biz-clock";
+
+/** Spec 091: the phone's zone in 24 h, as these screens said before the business's clock reached them. */
+const BIZ = bizClockOf(null);
 
 /**
  * Spec 069, Fase 3 (T020, T024): the visible bugs of the Bandeja, each one red
@@ -43,9 +47,9 @@ describe("the agent's window expired (R11.5): never «responde el agente»", () 
         mode={{ kind: "agent", agent: "Recepción", personUntil: "2026-11-27T10:00:00Z" }}
         busy={false}
         online
+        biz={BIZ}
         t={t}
         onTakeOver={noop}
-        onGiveBack={noop}
         onReopen={noop}
       />,
     );
@@ -55,18 +59,18 @@ describe("the agent's window expired (R11.5): never «responde el agente»", () 
   });
 
   it("closed for everybody: the console's sentence, with the agent's name as the header says it (review H23)", async () => {
-    await render(<ControlCard mode={{ kind: "agent", agent: "Recepción", windowClosed: true }} busy={false} online t={t} onTakeOver={noop} onGiveBack={noop} onReopen={noop} />);
+    await render(<ControlCard mode={{ kind: "agent", agent: "Recepción", windowClosed: true }} busy={false} online biz={BIZ} t={t} onTakeOver={noop} onReopen={noop} />);
     expect(screen.queryByText(/^Responde /)).toBeNull();
     expect(screen.getByText("Recepción ya no puede responder: pasó el plazo desde el último mensaje del contacto. Podrá hacerlo cuando vuelva a escribir.")).toBeTruthy();
   });
 
   it("without the agent's name, the console's own sentence", async () => {
-    await render(<ControlCard mode={{ kind: "agent", agent: null, windowClosed: true }} busy={false} online t={t} onTakeOver={noop} onGiveBack={noop} onReopen={noop} />);
+    await render(<ControlCard mode={{ kind: "agent", agent: null, windowClosed: true }} busy={false} online biz={BIZ} t={t} onTakeOver={noop} onReopen={noop} />);
     expect(screen.getByText(t("inbox.composer.agent_window_closed"))).toBeTruthy();
   });
 
   it("past the agent's 24 h, with its name too", async () => {
-    await render(<ControlCard mode={{ kind: "agent", agent: "Recepción", personUntil: "2026-11-27T10:00:00Z" }} busy={false} online t={t} onTakeOver={noop} onGiveBack={noop} onReopen={noop} />);
+    await render(<ControlCard mode={{ kind: "agent", agent: "Recepción", personUntil: "2026-11-27T10:00:00Z" }} busy={false} online biz={BIZ} t={t} onTakeOver={noop} onReopen={noop} />);
     expect(screen.getByText(/^Recepción ya no puede responder: pasaron 24 horas/)).toBeTruthy();
   });
 });

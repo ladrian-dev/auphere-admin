@@ -17,6 +17,7 @@ import {
   Input,
   NativeSelect,
   Skeleton,
+  type ClockFormat,
 } from "@nexus/ui";
 
 import { createAgentAction } from "@/app/(console)/clients/[ref]/agents/actions";
@@ -50,11 +51,14 @@ export function NewAgentDialog({
   open,
   onOpenChange,
   onCreated,
+  clock,
 }: {
   refId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated: (agent: ClientAgent) => void;
+  /** Spec 091: el formato del negocio, de la API, para las horas del alta. */
+  clock: ClockFormat;
 }) {
   const t = useT();
   const [templates, setTemplates] = React.useState<SeedTemplate[] | null>(null);
@@ -208,7 +212,7 @@ export function NewAgentDialog({
                   )}
                 </Field>
               ))}
-            {needed.some((ph) => ph.key === HOURS_KEY) ? <HoursField value={hours} onChange={setHours} /> : null}
+            {needed.some((ph) => ph.key === HOURS_KEY) ? <HoursField value={hours} onChange={setHours} clock={clock} /> : null}
             <DialogFooter>
               <Button type="button" variant="ghost" onClick={() => close(false)} disabled={pending}>
                 {t("common.cancel")}

@@ -385,8 +385,8 @@ Sustituye al correo 17, que volcaba las claves del aviso (`[Auphere] model.retir
 
 | Tipo | `HEADING` es · en | `MESSAGE` es · en | Botón es · en | Ruta |
 |---|---|---|---|---|
-| `support.ticket_opened` | Hemos recibido tu consulta {ticket} · We've received your request {ticket} | Nuestro equipo de soporte ya la está revisando y te responderá lo antes posible. · Our support team is already looking into it and will get back to you as soon as possible. | Ver tus avisos · View your notifications | `/notifications` |
-| `support.capability_requested` | Hemos recibido tu solicitud {ticket} · We've received your request {ticket} | Nuestro equipo ya la está revisando y te responderá lo antes posible. · Our team is already looking into it and will get back to you as soon as possible. | Ver tus avisos · View your notifications | `/notifications` |
+| `support.ticket_opened` (**retirado por la spec 087**: solo campana, nunca correo) | Hemos recibido tu consulta {ticket} · We've received your request {ticket} | Nuestro equipo de soporte ya la está revisando y te responderá lo antes posible. · Our support team is already looking into it and will get back to you as soon as possible. | Ver tus avisos · View your notifications | `/notifications` |
+| `support.capability_requested` (**retirado por la spec 087**) | Hemos recibido tu solicitud {ticket} · We've received your request {ticket} | Nuestro equipo ya la está revisando y te responderá lo antes posible. · Our team is already looking into it and will get back to you as soon as possible. | Ver tus avisos · View your notifications | `/notifications` |
 | `client.activated`, sin saldo | {cliente} está activo, pero todavía no puede atender · {client} is active but can't reply yet | El agente ya está publicado, pero el cliente no tiene saldo asignado. Asígnale saldo para que empiece a responder. · The agent is published, but the client has no balance assigned. Assign balance so it can start replying. | Asignar saldo · Assign balance | `/usage` |
 | `client.activated`, sin WhatsApp | {cliente} está activo, pero todavía no puede atender · {client} is active but can't reply yet | El agente ya está publicado, pero falta conectar su número de WhatsApp. · The agent is published, but its WhatsApp number isn't connected yet. | Conectar WhatsApp · Connect WhatsApp | `/clients/{ref}/channels` |
 | `client.activated`, sin los dos | {cliente} está activo, pero todavía no puede atender · {client} is active but can't reply yet | El agente ya está publicado, pero faltan el número de WhatsApp y el saldo. · The agent is published, but it still needs a WhatsApp number and balance. | Abrir el cliente · Open client | `/clients/{ref}` |
@@ -441,7 +441,7 @@ Sustituye al correo 16 en sus variantes sin asunto propio («Tienes un aviso en 
 
 ### 20 · `internal_alert` → `auphere-internal-alert-es`
 
-Sustituye a los correos 3 (consulta de soporte) y 5 (petición de borrado). **Los correos 19 (conciliación con Meta) y 21 (alertas de plataforma) se retiran** (Requisito 9, tercera revisión del owner): son monitorización, quedan en el registro con nivel de error y los recogerá Datadog. Solo en español: lo lee el equipo. Misma marca, sin botón ni saludo. Quien lo lee sabe dónde mirar, y el detalle se lo dice.
+Sustituye a los correos 3 (consulta de soporte) y 5 (petición de borrado). **El 3 se retiró con la spec 087** (D6, 2026-12-01): un ticket no manda correo en ninguna dirección; el equipo lo ve en la bandeja del panel. Queda el 5. **Los correos 19 (conciliación con Meta) y 21 (alertas de plataforma) se retiran** (Requisito 9, tercera revisión del owner): son monitorización, quedan en el registro con nivel de error y los recogerá Datadog. Solo en español: lo lee el equipo. Misma marca, sin botón ni saludo. Quien lo lee sabe dónde mirar, y el detalle se lo dice.
 
 | | |
 |---|---|

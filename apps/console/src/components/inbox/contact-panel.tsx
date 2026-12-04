@@ -12,6 +12,7 @@ import { adOriginText } from "./ad-origin";
 import { ContactAvatar } from "./contact-avatar";
 import { eventText } from "./event-text";
 import { atUsername, clock, dayLabel } from "./inbox-model";
+import { useInboxZone } from "./inbox-zone";
 
 /**
  * The contact panel (spec 030, R13): what the agent understood, who the
@@ -38,11 +39,12 @@ export function ContactPanel({
 }) {
   const t = useT();
   const locale = useLocale();
+  const zone = useInboxZone();
   const username = atUsername(detail.contact.username);
   const first = detail.contact.first_message_at;
   const firstText = first
     ? (() => {
-        const d = dayLabel(first, now, locale);
+        const d = dayLabel(first, now, locale, zone);
         return d.kind === "today" ? t("inbox.time.today") : d.kind === "yesterday" ? t("inbox.time.yesterday") : d.text;
       })()
     : "—";
@@ -150,12 +152,13 @@ function Block({ children, last }: { children: React.ReactNode; last?: boolean }
 export function ActivityList({ items, now }: { items: InboxActivity[]; now: Date }) {
   const t = useT();
   const locale = useLocale();
+  const zone = useInboxZone();
   if (items.length === 0) return <p className="text-sm text-muted-foreground">{t("inbox.panel.activity.empty")}</p>;
   const text = (a: InboxActivity) => eventText(a.kind, a.actor, a.detail, t);
   return (
     <ol className="flex flex-col">
       {items.map((a, i) => {
-        const d = dayLabel(a.at, now, locale);
+        const d = dayLabel(a.at, now, locale, zone);
         const day = d.kind === "today" ? t("inbox.time.today") : d.kind === "yesterday" ? t("inbox.time.yesterday") : d.text;
         return (
           <li key={`${a.kind}-${a.at}-${i}`} className="flex gap-3">
@@ -166,7 +169,7 @@ export function ActivityList({ items, now }: { items: InboxActivity[]; now: Date
             <span className="flex min-w-0 flex-col pb-3">
               <span className="text-sm text-pretty">{text(a)}</span>
               <span className="text-xs text-muted-foreground">
-                {day} · {clock(a.at, locale)}
+                {day} · {clock(a.at, locale, zone)}
               </span>
             </span>
           </li>

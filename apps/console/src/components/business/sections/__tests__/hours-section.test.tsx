@@ -57,7 +57,7 @@ function section(props: Partial<React.ComponentProps<typeof HoursSection>> = {})
   const load = vi.fn<(b: unknown) => Promise<Saved>>(async () => ({ ok: true, data: { ...DAILY, location_id: CENTRO.id, inherits: true } }));
   const view = render(
     <LocaleProvider locale="es">
-      <HoursSection refId="barberia-cultor" hours={DAILY} locations={[CENTRO]} canWrite save={save} load={load} {...props} />
+      <HoursSection refId="barberia-cultor" hours={DAILY} locations={[CENTRO]} canWrite save={save} load={load} clock="24h" {...props} />
     </LocaleProvider>,
   );
   return { ...view, save, load };

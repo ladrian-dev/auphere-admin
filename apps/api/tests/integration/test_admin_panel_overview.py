@@ -94,6 +94,8 @@ async def test_overview_lists_open_tickets(client, console_world, admin_headers)
     assert body["tickets_open"] == 1
     assert body["open_tickets"][0]["ticket_ref"] == opened.json()["ticket_ref"]
     assert body["open_tickets"][0]["partner_id"] == str(a["partner_id"])
+    # Spec 087: the attention list carries the title, and lists what is new and unassigned.
+    assert body["open_tickets"][0]["title"] == "Sincronizar pedidos"
 
 
 async def test_overview_requires_the_admin_token(client) -> None:

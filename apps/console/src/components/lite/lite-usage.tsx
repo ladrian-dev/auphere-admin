@@ -18,10 +18,9 @@ export async function LiteUsage({ principal, searchParams }: { principal: Client
   const requested = Number(searchParams.days ?? 30);
   const days = PERIODS.has(requested) ? requested : 30;
   const api = backendFor(principal);
-  const agents = await api
-    .liteMe()
-    .then((me) => (me.agents.length > 1 ? me.agents : []))
-    .catch(() => []);
+  // Spec 091: `me` also brings the business's zone, for «this month» of the balance.
+  const me = await api.liteMe().catch(() => null);
+  const agents = me && me.agents.length > 1 ? me.agents : [];
   const agent = agents.some((a) => a.id === searchParams.agent) ? searchParams.agent : undefined;
   const [summary, spend, detail, periodSpend] = await Promise.all([
     api.liteUsageSummary().catch(() => null),
@@ -43,6 +42,7 @@ export async function LiteUsage({ principal, searchParams }: { principal: Client
       agents={agents}
       t={t}
       locale={locale}
+      timeZone={me?.business.timezone ?? null}
     />
   );
 }

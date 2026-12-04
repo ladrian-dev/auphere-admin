@@ -188,3 +188,9 @@ async def seed_customer_and_conversation(
     await db_session.commit()
     await db_session.refresh(conv)
     return c, conv
+
+
+# Spec 087: the console uploads and the e-mail spy, shared with the console suite.
+from tests.integration.console._support_world import mails, storage  # noqa: E402
+
+__all__ = ["mails", "storage"]

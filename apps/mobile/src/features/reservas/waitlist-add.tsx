@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 
 import type { JoinWaitlist, ResConfig } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
-import { hhmm, nextOpenDays, slotsOfDay, type LocalDate, type Minutes } from "@/lib/reservas-model";
+import { nextOpenDays, slotsOfDay, timeOf, timeStyle, type LocalDate, type Minutes } from "@/lib/reservas-model";
 import { haptics } from "@/motion/haptics";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
@@ -144,7 +144,7 @@ export function WaitlistAddForm({
             <View style={styles.wrap} accessibilityRole="radiogroup">
               <Chip label={t("reservas.wl.add.time.any")} on={time === null} onPress={() => setTime(null)} />
               {times.map((m) => (
-                <Chip key={m} label={hhmm(m)} on={time === m} onPress={() => setTime(m)} />
+                <Chip key={m} label={timeOf(m, timeStyle(config, locale))} on={time === m} onPress={() => setTime(m)} />
               ))}
             </View>
           </Section>

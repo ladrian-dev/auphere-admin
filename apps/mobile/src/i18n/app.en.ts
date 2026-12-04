@@ -10,6 +10,7 @@ import { v13BandejaEn } from "./v13-bandeja.en";
 import { v13ReservasEn } from "./v13-reservas.en";
 import { v13ConsumoEn } from "./v13-consumo.en";
 import { v13EntrarEn } from "./v13-entrar.en";
+import { demoEn } from "./demo.en";
 
 /** The app's own words, English. Every Spanish key must exist here (`tsc` checks it). */
 export const appEn: Record<AppKey, string> = {
@@ -21,6 +22,7 @@ export const appEn: Record<AppKey, string> = {
   ...v13ComunEn,
   ...v13InicioEn,
   ...v13BandejaEn,
+  ...demoEn,
   ...v13ReservasEn,
   ...v13ConsumoEn,
   ...v13EntrarEn,

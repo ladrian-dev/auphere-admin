@@ -79,6 +79,19 @@ BASELINE: frozenset[str] = frozenset(
         # specs/047-la-fabrica-de-agentes/plan.md §Contexto técnico y en
         # docs/licenses/pgvector.md, es el mismo de stripe, arriba. Es un sí.
         "pgvector",
+        # Spec 087 (2026-12-01). Pillow 13.0.0, licencia MIT-CMU (HPND), leída
+        # entera en el LICENSE de la etiqueta 12.3.0/13.0.0. El párrafo, citado en
+        # specs/087-tickets-de-partners/research.md R1:
+        #
+        #   "Permission to use, copy, modify and distribute this software and
+        #    its documentation for any purpose and without fee is hereby
+        #    granted, provided that the above copyright notice appears in all
+        #    copies, and that both that copyright notice and this permission
+        #    notice appear in supporting documentation [...]"
+        #
+        # Permisiva, sin reciprocidad ni límite al uso en red o multi-tenant. Es
+        # un sí. Solo se importa en services/support_tickets/images.py.
+        "pillow",
         "structlog",
         "uvicorn",
     }

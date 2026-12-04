@@ -66,8 +66,8 @@ export function OccupancyMap({ occupancy }: { occupancy: Occupancy }) {
               </th>
               {groups.flatMap((g) =>
                 g.times.map((time) => (
-                  <th key={time} scope="col" className="px-1 text-center font-normal text-muted-foreground tabular-nums">
-                    {time}
+                  <th key={time} scope="col" className="px-1 text-center font-normal whitespace-nowrap text-muted-foreground tabular-nums">
+                    {words.time(time)}
                   </th>
                 )),
               )}
@@ -94,16 +94,16 @@ export function OccupancyMap({ occupancy }: { occupancy: Occupancy }) {
                         return (
                           <td key={time} className="h-10 min-w-12 rounded-sm bg-muted/40 text-center text-muted-foreground">
                             <span aria-hidden="true">–</span>
-                            <span className="sr-only">{t("reservas.map.cell.ariaClosed", { day: label, time })}</span>
+                            <span className="sr-only">{t("reservas.map.cell.ariaClosed", { day: label, theTime: words.theTime(time) })}</span>
                           </td>
                         );
                       }
                       const level = heatLevel(slot.present, seats, hold);
                       const aria = slot.blocked
-                        ? t("reservas.map.cell.ariaBlocked", { day: label, time, label: slot.blocked.label })
+                        ? t("reservas.map.cell.ariaBlocked", { day: label, theTime: words.theTime(time), label: slot.blocked.label })
                         : level === "full"
-                          ? t("reservas.map.cell.ariaFull", { day: label, time })
-                          : t("reservas.map.cell.aria", { day: label, time, present: slot.present, seats, unit: words.unit });
+                          ? t("reservas.map.cell.ariaFull", { day: label, theTime: words.theTime(time) })
+                          : t("reservas.map.cell.aria", { day: label, theTime: words.theTime(time), present: slot.present, seats, unit: words.unit });
                       return (
                         <td key={time} className="h-10 min-w-12 p-0">
                           <button

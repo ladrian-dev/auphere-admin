@@ -1,4 +1,4 @@
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createParser } from "eventsource-parser";
 import { fetch } from "expo/fetch";
 import { useEffect, useSyncExternalStore } from "react";
@@ -135,9 +135,12 @@ export function useInboxStream(enabled: boolean): void {
     let wasDown = false;
     let running = false;
     let foreground = AppState.currentState === "active";
+    let offlineWait: (() => void) | null = null;
 
     const stop = () => {
       running = false;
+      offlineWait?.();
+      offlineWait = null;
       controller?.abort();
       controller = null;
       if (timer) clearTimeout(timer);
@@ -204,6 +207,18 @@ export function useInboxStream(enabled: boolean): void {
       if (!wasDown) {
         wasDown = true;
         downTimer = setTimeout(() => setStatus("reconnecting"), RECONNECTING_AFTER_MS);
+      }
+      // Spec 087 (batería y datos): offline there is nothing to knock on — wait for the network instead of retrying every 10 s.
+      if (!onlineManager.isOnline()) {
+        offlineWait?.();
+        offlineWait = onlineManager.subscribe((online) => {
+          if (!online || !foreground) return;
+          offlineWait?.();
+          offlineWait = null;
+          attempt = 0;
+          void connect();
+        });
+        return;
       }
       // While the line is down, the counts are what tells a stale screen apart.
       void qc.invalidateQueries({ queryKey: keys.counts });

@@ -1,3 +1,5 @@
+import { formatTime, type ClockFormat, type Locale } from "@nexus/ui";
+
 import type { AuditEntry } from "@/lib/backend";
 
 /**
@@ -6,7 +8,8 @@ import type { AuditEntry } from "@/lib/backend";
  * Two things happen here, both pure so they are tested without a browser:
  *
  * - **When, in words.** «Hoy, 09:12», «Ayer, 20:32» or «1 oct, 15:38», in
- *   the viewer's time zone.
+ *   the viewer's time zone — or, for the audit of one client (spec 091, 6.2),
+ *   in its business's zone and format: «Hoy, 9:12 a. m.».
  * - **Repeats folded.** Consecutive rows with the same person, action and
  *   client on the same day become one row with «N más como esta». Turning
  *   16 capabilities on in a row is one decision, and 16 identical lines
@@ -24,12 +27,22 @@ export function dayKey(at: string | Date, timeZone: string): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+/**
+ * The hour alone. With the business's `clock` (spec 091), in its format, said by
+ * `timeSaid` («9:12 a. m.» / «09:12»); without it — the account's own rows, in
+ * the viewer's zone — as the locale writes it.
+ */
+function hourText(d: Date, timeZone: string, locale: string, clock?: ClockFormat | null): string {
+  if (clock) return formatTime(d, (locale === "en" ? "en" : "es") satisfies Locale, { timeZone, clock });
+  return new Intl.DateTimeFormat(locale, { timeZone, hour: "2-digit", minute: "2-digit" }).format(d);
+}
+
 /** «Hoy, 09:12», «Ayer, 20:32», «1 oct, 15:38», or with the year when it is another one. */
-export function whenLabel(at: string, now: Date, timeZone: string, locale: string, words: DayWords): string {
+export function whenLabel(at: string, now: Date, timeZone: string, locale: string, words: DayWords, clock?: ClockFormat | null): string {
   const d = new Date(at);
   const key = dayKey(d, timeZone);
   const today = dayKey(now, timeZone);
-  const time = new Intl.DateTimeFormat(locale, { timeZone, hour: "2-digit", minute: "2-digit" }).format(d);
+  const time = hourText(d, timeZone, locale, clock);
   if (key === today) return `${words.today}, ${time}`;
   if (key === dayKey(new Date(now.getTime() - 86_400_000), timeZone)) return `${words.yesterday}, ${time}`;
   const sameYear = key.slice(0, 4) === today.slice(0, 4);
@@ -56,9 +69,12 @@ export function dayLabel(at: string, now: Date, timeZone: string, locale: string
   return [part("weekday"), part("day"), part("month"), sameYear ? "" : part("year")].filter(Boolean).join(" ");
 }
 
-/** Spec 073 (1.2): la hora sola, «09:12», en la zona de quien mira. */
-export function timeLabel(at: string, timeZone: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { timeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(at));
+/**
+ * Spec 073 (1.2): la hora sola, «09:12», en la zona de quien mira. Spec 091: la
+ * auditoría de un cliente la da en la zona y el formato de su negocio («9:12 a. m.»).
+ */
+export function timeLabel(at: string, timeZone: string, locale: string, clock?: ClockFormat | null): string {
+  return hourText(new Date(at), timeZone, locale, clock);
 }
 
 /** Spec 073 (1.2): las filas, juntas por día y en su orden. */

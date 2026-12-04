@@ -289,7 +289,7 @@ function CitationRow({ refId, citation }: { refId: string; citation: Citation })
           <span className="min-w-0 font-medium break-words">{citation.label}</span>
         )}
       </span>
-      {citation.excerpt ? <span className="text-xs text-pretty break-words text-muted-foreground">«{citation.excerpt}»</span> : null}
+      {citation.excerpt ? <span data-private className="text-xs text-pretty break-words text-muted-foreground">«{citation.excerpt}»</span> : null}
     </li>
   );
 }

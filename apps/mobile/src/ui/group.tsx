@@ -117,7 +117,7 @@ export function Row({ label, value, hint, tone = "foreground", valueTone = "fore
       accessibilityLabel={[label, value, hint].filter(Boolean).join(". ")}
       accessibilityHint={accessibilityHint}
       onPress={rest.onPress}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [styles.row, pressed ? { backgroundColor: colors.muted } : null]}
       testID={testID}
     >

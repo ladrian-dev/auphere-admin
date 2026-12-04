@@ -8,6 +8,7 @@ import { LiveStreamProvider } from "@/components/live/live-stream";
 import { QueryProvider } from "@/components/query-provider";
 import { ConsoleShellV1 } from "@/components/shell/console-shell-v1";
 import { ConsoleShellV2 } from "@/components/shell/console-shell-v2";
+import { SupportProvider } from "@/components/support/support-context";
 import { NAV_COLLAPSED, NAV_COOKIE, resolveConsoleVersion } from "@/components/shell/console-version";
 import { getT } from "@/i18n/server";
 import { backendFor, type ConsoleVersion } from "@/lib/backend";
@@ -39,6 +40,11 @@ const consoleVersionOf = cache(async (principal: PartnerPrincipal): Promise<Cons
  *
  * Spec 082: both frames sit inside one query cache per tab (`QueryProvider`).
  */
+/** Spec 087 (R15): the build a ticket names. Vercel sets it; empty in local. */
+function buildSha(): string | null {
+  return (process.env.VERCEL_GIT_COMMIT_SHA ?? "").slice(0, 7) || null;
+}
+
 export async function ConsoleFrame({ principal, children }: { principal: Principal; children: React.ReactNode }) {
   const { t } = await getT(principal.locale);
 
@@ -46,6 +52,8 @@ export async function ConsoleFrame({ principal, children }: { principal: Princip
     const collapsed = (await cookies()).get(NAV_COOKIE)?.value === NAV_COLLAPSED;
     return (
       <QueryProvider>
+        {/* Spec 087: Soporte, only in a partner's console (D3). */}
+        <SupportProvider userId={principal.userId} build={buildSha()} shell="v2">
         <ConsoleShellV2
           who={{ role: principal.role, modules: principal.modules }}
           user={{ name: principal.name, email: principal.email }}
@@ -57,6 +65,7 @@ export async function ConsoleFrame({ principal, children }: { principal: Princip
           {/* Spec 056 (10.1): the new frame is a partner's. */}
           <ViewerKindProvider kind="partner">{children}</ViewerKindProvider>
         </ConsoleShellV2>
+        </SupportProvider>
       </QueryProvider>
     );
   }
@@ -70,9 +79,18 @@ export async function ConsoleFrame({ principal, children }: { principal: Princip
     <QueryProvider>
       <LiveStreamProvider enabled={live}>
         {inbox ? <InboxAlerts /> : null}
-        <ConsoleShellV1 principal={principal} skipLabel={t("shell.skip")}>
-          {children}
-        </ConsoleShellV1>
+        {principal.kind === "partner" ? (
+          // Spec 087: Soporte for a partner on today's console too; never for a client's person (D3).
+          <SupportProvider userId={principal.userId} build={buildSha()} shell="v1">
+            <ConsoleShellV1 principal={principal} skipLabel={t("shell.skip")}>
+              {children}
+            </ConsoleShellV1>
+          </SupportProvider>
+        ) : (
+          <ConsoleShellV1 principal={principal} skipLabel={t("shell.skip")}>
+            {children}
+          </ConsoleShellV1>
+        )}
       </LiveStreamProvider>
     </QueryProvider>
   );

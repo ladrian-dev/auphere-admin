@@ -1,5 +1,7 @@
 import type { Reservation, ResConfig } from "@/api/reservas";
 
+import { timeSaid, type ClockFormat, type ClockLanguage } from "./clock.gen";
+
 /**
  * Reservas' pure rules (spec 044, data-model.md): what the phone works out by
  * itself about a day, always in the business's wall time — a date
@@ -17,10 +19,31 @@ export function parseHHMM(s: string): Minutes {
   return Number(h) * 60 + Number(m ?? 0);
 }
 
+/** «HH:MM» in 24 h: the wire's format, and the test ids'. What the screen shows goes through `timeOf`. */
 export function hhmm(m: Minutes): string {
   const h = Math.floor(m / 60) % 24;
   const mm = Math.round(m % 60);
   return `${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+/** How a time is said (spec 091, R1.4): the business's format from the API, the app's language for the words. */
+export type TimeStyle = { clock: ClockFormat; language: ClockLanguage };
+
+/** The style of a Reservas screen: `config.clock` (absent, 24 h) and the app's language. */
+export function timeStyle(config: { clock?: ClockFormat } | null | undefined, language: ClockLanguage): TimeStyle {
+  return { clock: config?.clock ?? "24h", language };
+}
+
+/**
+ * A time of the business's day as the screen says it (spec 091, R1.2, R1.3):
+ * «3:00 p. m.», «3:00 PM» or «15:00» — in 24 h byte for byte what `hhmm` says.
+ * Whatever the screens add up (a stay past midnight, a fraction) wraps like
+ * `hhmm`, so it never throws.
+ */
+export function timeOf(m: Minutes, style: TimeStyle): string {
+  const total = Math.floor(m / 60) * 60 + Math.round(m % 60);
+  const wrapped = ((total % 1440) + 1440) % 1440;
+  return timeSaid(Math.floor(wrapped / 60), wrapped % 60, style);
 }
 
 function utc(d: LocalDate): Date {

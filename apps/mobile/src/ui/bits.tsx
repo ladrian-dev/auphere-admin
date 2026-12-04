@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { Image, type ImageSource } from "expo-image";
 import { Pressable, StyleSheet, View } from "react-native";
+import Animated from "react-native-reanimated";
 
 import { TOUCH, useTheme } from "@/theme/theme";
 import type { Palette } from "@/theme/tokens.gen";
 
 import { ChannelBadge, type ChannelKind } from "./brand-icons";
 import { Icon, icons, type IconName } from "./icon";
+import { PressableOption, useSlidingThumb } from "./sliding-thumb";
 import { Text } from "./text";
 
 /** A small label that says a state, in words (never colour alone, WCAG 1.4.1). */
@@ -97,36 +99,79 @@ export function Meter({ value, max, tone, label }: { value: number; max: number;
   );
 }
 
-/** A choice of a few, as a native-looking segmented control (radio group for screen readers). */
+/**
+ * A choice of a few, as the demo draws it (spec 087, R9.2; amends 069 R3.5):
+ * a rounded track and a filled thumb under the chosen one, without a border.
+ * What is chosen is not told by the thumb alone: its word is in the ink and
+ * heavier. A radio group for screen readers.
+ *
+ * Owner, 2026-12-01: it moves as the tab bar does — the thumb slides to the
+ * new option and stretches a touch on the way (`useSlidingThumb`), and an
+ * option's content shrinks a touch under the finger (`PressableOption`).
+ */
 export function Segmented<T extends string | number>({
   options,
   value,
   onChange,
   label,
 }: {
-  options: { value: T; label: string }[];
+  /** An option may carry an icon before its word (the demo's Apariencia: Sistema, Claro, Oscuro). */
+  options: { value: T; label: string; icon?: IconName }[];
   value: T;
   onChange: (v: T) => void;
   label: string;
 }) {
-  const { colors, radius } = useTheme();
+  const { colors } = useTheme();
+  const [width, setWidth] = useState(0);
+  const index = Math.max(0, options.findIndex((o) => o.value === value));
+  const cell = options.length > 0 && width > 0 ? (width - SEGMENT_PAD * 2) / options.length : 0;
+  const thumb = useSlidingThumb(index, cell);
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, { backgroundColor: colors.muted, borderRadius: radius.md }]}>
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={[styles.segments, { backgroundColor: colors.segTrack }]}
+    >
+      <Animated.View
+        testID="segmented-thumb"
+        pointerEvents="none"
+        style={[
+          styles.thumb,
+          {
+            width: cell,
+            opacity: cell > 0 ? 1 : 0,
+            backgroundColor: colors.segThumb,
+            boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 8, spreadDistance: -2, color: colors.glassShadow }],
+          },
+          thumb,
+        ]}
+      />
       {options.map((o) => {
         const on = o.value === value;
         return (
-          <Pressable
+          <PressableOption
             key={String(o.value)}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
+            accessibilityLabel={o.label}
             onPress={() => onChange(o.value)}
-            style={[styles.segment, { borderRadius: radius.sm, backgroundColor: on ? colors.card : "transparent", borderColor: on ? colors.controlBorder : "transparent" }]}
+            hitSlop={SEGMENT_SLOP}
+            style={styles.segment}
           >
+            {o.icon ? <Icon name={o.icon} size={16} tone={on ? "foreground" : "mutedForeground"} /> : null}
             {/* One line: with large text a word shrinks to fit its segment rather than break in two (spec 044). */}
-            <Text variant="subhead" tone={on ? "foreground" : "mutedForeground"} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+            <Text
+              variant="subhead"
+              tone={on ? "foreground" : "mutedForeground"}
+              style={on ? styles.segmentOn : styles.segmentOff}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.6}
+            >
               {o.label}
             </Text>
-          </Pressable>
+          </PressableOption>
         );
       })}
     </View>
@@ -165,7 +210,7 @@ export function RowButton({
       accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
       accessibilityHint={accessibilityHint}
       onPress={onPress}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [styles.rowButton, pressed ? { backgroundColor: colors.muted } : null]}
       testID={testID}
     >
@@ -198,15 +243,23 @@ export function Divider() {
   return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border }} />;
 }
 
+/** The demo's 36-high segment still answers over 48 (Android's least target). */
+const SEGMENT_SLOP = { top: 6, bottom: 6 };
+/** The track's inner padding: the thumb sits this far inside it. */
+const SEGMENT_PAD = 3;
+
 const styles = StyleSheet.create({
   channel: { position: "absolute", right: -3, bottom: -3 },
   badge: { paddingHorizontal: 8, paddingVertical: 2, alignSelf: "flex-start" },
   avatar: { alignItems: "center", justifyContent: "center" },
   track: { height: 6, borderRadius: 3, overflow: "hidden" },
   fill: { height: "100%", borderRadius: 3 },
-  segments: { flexDirection: "row", padding: 2, gap: 2 },
+  segments: { flexDirection: "row", padding: SEGMENT_PAD, borderRadius: 999 },
+  thumb: { position: "absolute", top: SEGMENT_PAD, bottom: SEGMENT_PAD, left: SEGMENT_PAD, borderRadius: 999 },
   // The chosen one is told by a 3:1 edge too, not by a white card on grey alone (WCAG 1.4.11).
-  segment: { flex: 1, minHeight: 40, alignItems: "center", justifyContent: "center", paddingHorizontal: 8, borderWidth: 1 },
+  segment: { flex: 1, minHeight: 36, paddingHorizontal: 8 },
+  segmentOn: { fontWeight: "600" },
+  segmentOff: { fontWeight: "500" },
   rowButton: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: TOUCH, paddingHorizontal: 16, paddingVertical: 12 },
   rowText: { flex: 1, minWidth: 0, gap: 2 },
 });

@@ -59,13 +59,25 @@ tocar la bolsa (047, 50.3): la app lo dice, no lo ofrece.
     crecían y se recortaban (042 H25).
     La barra **no se encoge** al desplazar (`TAB_BAR_MINIMIZE = "never"`,
     spec 042, H22): encogida, iOS 26 esconde la insignia de la Bandeja.
+    **En Android** (spec 087, owner 2026-11-30: «tal cual el diseño de la
+    Demo») las pestañas son las de JS de expo-router (`expo-router/js-tabs`)
+    con la barra propia `CapsuleTabs` (`ui/capsule-tabs.tsx`): la cápsula
+    flotante de la demo, cada pestaña con su icono y su nombre, la lente (`lens`)
+    que se desliza en 240 ms (quieta con «Reducir movimiento») y la insignia de
+    la Bandeja. Sin botón de búsqueda: está en la cabecera de la Bandeja
+    (owner, 2026-12-01). Opaca, con filo y sombra: sin desenfoque
+    (069, R4.3). Así la barra deja de tomar los colores dinámicos del sistema.
   - Cada pestaña es una pila nativa (título grande en iOS, cabecera propia en
     Android) con Ajustes a la derecha. En iOS 26 la cabecera es la del sistema,
     **sin fondo propio**: pintarle uno apaga el vidrio y deja el título grande
     invisible (spec 042, D1 y H14); antes de iOS 26 y en Android lleva el fondo
     de siempre (`useHeaderOptions`, decidido con `isLiquidGlassAvailable()`).
     El botón de Ajustes es un elemento de barra nativo en iOS
-    (`SettingsToolbar`, `Stack.Toolbar`) y un `headerRight` en Android. La
+    (`SettingsToolbar`, `Stack.Toolbar`) y un `headerRight` en Android, dentro
+    de `HeaderGroup` (`ui/header-group.tsx`): un círculo con un botón o una
+    cápsula con varios, como en la demo (spec 087, R6). En Reservas, Android
+    lleva en esa cápsula «Nueva reserva», «⋯» y Ajustes, como iOS; el único
+    botón flotante que queda es el pequeño de la llegada sin reserva (R2). La
     Bandeja lleva la búsqueda nativa en la cabecera, con la colocación que
     elija el sistema; en Android, el icono, el texto y la pista de la búsqueda
     salen del tema (`headerIconColor`, `textColor`, `hintTextColor`): sin eso
@@ -430,6 +442,8 @@ Servicios o Aforo; lo elige el admin y el teléfono no lo cambia). Contrato:
   en `If-Match`; un 412 `stale` se dice en una frase y se relee.
 - **La hora es la del negocio** (D3): fechas y horas de pared de su zona
   (`settings.timezone`); «ahora» es el reloj del teléfono en esa zona.
+  Las horas se dicen en el formato del negocio (`clock.gen.ts`, copia de `packages/ui`, spec 091). Si
+  Reservas aún no conoce la zona, usa la del teléfono y lo dice.
 - **Pantallas**: `src/app/(app)/reservas/` (Día, Semana y Mes; Lista de espera
   y Ajustes de reservas apiladas) y cuatro hojas en la pila raíz,
   `src/app/reserva/{[id],nueva,llegada,bloquear}` (`useSheetOptions().reserva` y
@@ -448,7 +462,7 @@ Servicios o Aforo; lo elige el admin y el teléfono no lo cambia). Contrato:
 - **Lo que añade la 069** (Requisitos 13 a 17):
   - mover una reserva (solo huecos libres) y pedir confirmación;
   - teléfono obligatorio al reservar y al apuntar en la lista (salvo la llegada en persona, 064 R3);
-  - la antelación mínima del agente, que también filtra las horas de la app, y los recordatorios en los ajustes;
+  - la antelación mínima del agente, que también filtra las horas de la app, y los recordatorios en los ajustes (con la 091, los dos avisos y la franja sin avisos del cliente, como en la consola);
   - ofertas de la lista en curso con «Parar»;
   - los estados reales del calendario de Google de cada profesional;
   - precios en la moneda del negocio, con sus decimales;
@@ -492,8 +506,10 @@ un periodo que se está leyendo nunca enseña el anterior como si fuera él
 - **Bandeja**: con «Todas» y sin búsqueda, las que esperan a una persona van
   arriba con el motivo y «hace N min» (`waiting` de la 045 §2); al pie, qué
   conversaciones enseña.
-- **Conversación**: la tarjeta de espera dice desde cuándo y quién lo pidió; con
-  el control, «Devolver» a un toque y las respuestas guardadas como chips.
+- **Conversación**: la tarjeta de espera dice desde cuándo y quién lo pidió, y
+  solo ofrece «Atender a {nombre}» (spec 087, C5: como la demo; devolverla al
+  agente se hace después de atender); con el control, «Devolver» a un toque y
+  las respuestas guardadas como chips.
 - **Contacto**: su próxima reserva (`contact.next_booking`), que lleva a ella.
 - **Consumo**: empieza por «Te alcanza hasta el …» (`balance.runs_out_on`).
 - **Avisos**: tres de Reservas (`reservas.agent_change`,
@@ -681,3 +697,137 @@ tiene `expo-glass-effect` y no puede recibir nada por aire. `preview` hace un
 APK; `staging`, AAB para la pista interna de Play y el build de TestFlight. Lo
 que falta crear (Play Console, Firebase, claves) y los comandos están en
 [`specs/044-la-app-con-reservas/evidence/builds.md`](../specs/044-la-app-con-reservas/evidence/builds.md).
+
+## Versión 1.3.1 (spec 087, Android como la demo)
+
+`version` 1.3.1 y `runtimeVersion` que la sigue. Entra solo por las tiendas, por
+dos razones:
+
+- **Código nativo en Android.** `plugins/with-high-refresh-rate.js` escribe en
+  la `MainActivity` la petición de la frecuencia de refresco más alta. Un OTA
+  no lo lleva.
+- **D19.** La 087 rediseña Android y añade ajustes (Apariencia e Idioma), y por
+  aire solo van arreglos.
+
+Revisado el 2026-12-02 contra la 1.3.0 de las tiendas (main `44a43298`):
+
+- Sin dependencias, parches, assets ni permisos nuevos, y el plugin es el único
+  cambio nativo.
+- La API que usa la app es la misma que la de producción: la 087 no la toca, y
+  su `openapi.json` es igual en develop y en main.
+- Apariencia e Idioma se guardan en el teléfono. No añaden ningún tipo de dato:
+  el idioma ya viajaba al entrar, con el registro del teléfono. La seguridad
+  de los datos de Play y la privacidad del App Store no cambian.
+- iOS no tiene cambio nativo, pero le llegan los cambios de la 087 que no son
+  solo de Android: Ajustes, el botón de filtros de la Bandeja, Consumo, la
+  pantalla de fallo, «Sin conexión», el titular de Entrar y el oscuro de la
+  demo. Se probaron en el Honor, no en un iPhone.
+- Novedades para las dos tiendas en `apps/mobile/store/{app-store,play}/ficha.md`.
+  La de Play añade el diseño de Android.
+
+### Android como la demo: superficies y letra (spec 087, Requisito 9)
+
+En Android la cápsula de pestañas, su búsqueda y los botones de cabecera son
+de vidrio sin desenfoque (`src/ui/glass-surface.ts`: `glassFill` al 92 %,
+filo fino y, en la cápsula, `boxShadow` oscuro por fuera; nunca `elevation`,
+que se ve a través; los botones de cabecera van sin sombra porque la cabecera
+nativa la recorta). El
+control segmentado lleva carril (`segTrack`) y pastilla rellena (`segThumb`)
+sin borde, con la palabra elegida más gruesa. La letra de Android sigue la
+escala de la demo (cuerpo 15,5; secundaria 13,5; pequeña 12).
+
+La aurora de la demo (`src/ui/aurora.tsx`, dibujada con Skia en la GPU: con SVG
+costaba un fotograma de 300 ms al aparecer cada pestaña) se pinta en las cuatro pilas de
+pestañas: la cabecera no tiene fondo propio y dibuja el suelo con la parte de
+arriba de la aurora (`headerBackground` → `AuroraGround`), y cada pantalla va
+envuelta en `AuroraScreen` (`screenLayout` → `tabScreenLayout`), que sigue la
+misma luz desde la altura de la cabecera y pone encima el fundido de 18 dp
+(`HeaderFade`) en el que el contenido se deshace al subir. Las pantallas no
+pintan fondo propio dentro de ella: usan `useScreenGround()`, que fuera de la
+aurora devuelve el fondo del tema. En iOS nada de esto cambia.
+
+### Revisión del owner del 2026-12-01 (spec 087, Requisito 10)
+
+- **Barra de pestañas (Android).** Casi opaca (`barFill`), con filo claro
+  (`barRim`) y sombra amplia, para que se distinga del fondo y de un botón que
+  pase por debajo. Cada pestaña lleva su icono y su nombre debajo; la actual va
+  sobre la lente, más clara que la barra (blanca en claro, un velo claro en
+  oscuro), con el icono y el nombre en verde. La Bandeja conserva su icono de bandeja.
+  La lente ocupa toda la celda salvo 2 dp por lado; al pulsar aparece la
+  misma pastilla en la misma caja (no la onda del sistema) y al cambiar de
+  pestaña la lente se estira hacia la nueva: borde delantero en 180 ms y
+  trasero en 240 ms, sin rebote.
+- **Botones de icono.** La onda de pulsación queda dentro de su forma
+  (`foreground`, sin `borderless`). Ajustes se abre con un engranaje.
+- **Inicio.** Quien espera a una persona va justo encima de «Lo último en la
+  Bandeja», dentro de la página, y se cierra con su «X» sin atender; sigue
+  cerrada para esa espera (`pinnedKey`) y vuelve cuando espera alguien más.
+- **Bandeja.** Los grupos dibujan su borde en todo el contorno. En Android no
+  hay barra de búsqueda nativa: un botón de búsqueda en la cabecera, junto a
+  Ajustes, abre un campo encima de la lista (`InboxSearchField`); cerrarlo borra
+  lo escrito. La barra de pestañas no lleva búsqueda.
+  Los filtros son un solo botón «Filtros» con lo elegido resumido a su lado;
+  abre una hoja con Estado, Canal (con logos) y Agente, que se aplican al
+  momento, y «Quitar filtros». Una ficha elegida en el resto de la app es
+  menta (`chipOn`/`onChipOn`) con su ✓, como en la demo.
+- **Ajustes.** La persona en su tarjeta; Negocio y Rol en filas compactas. Los
+  interruptores son los de la demo en Android (`ui/toggle.tsx`; en iOS, el del
+  sistema). Apariencia (Sistema, Claro, Oscuro) e Idioma (Español, English) se
+  guardan en el teléfono (`lib/preferences.ts`): la apariencia la lee
+  `useTheme()` (sin tocar el modo noche de Android, que repintaba a destiempo)
+  y el idioma `useLocale()`. Al cambiarla, el selector se mueve al instante, el
+  tema cambia 120 ms después en un solo fotograma y un velo del fondo anterior
+  se disuelve en 240 ms (`ui/theme-fade.tsx`). «Cerrar chats
+  inactivos» es una fila que abre las cinco opciones con una frase que dice
+  para qué sirve.
+- **Reservas.** El botón de más acciones es un icono de filtros
+  (`icons.filter`) que despliega sus opciones justo debajo
+  (`DropdownButton`, `ui/dropdown.tsx`), cada una con su icono: Lista de
+  espera y Ajustes de reservas (y, con aforo, Llegada sin reserva y Bloquear).
+  En iOS es el menú del sistema con el mismo icono.
+
+### Calidad «premium» (spec 087, Requisito 11)
+
+- Una pantalla que falla muestra «Algo falló en esta pantalla» y «Reintentar»
+  (`ui/crash-screen.tsx`, exportado como `ErrorBoundary` en `app/_layout.tsx`,
+  `app/(app)/_layout.tsx` y la conversación) en lugar de cerrar la app.
+- Sin conexión y sin datos aún, Inicio, Bandeja, Consumo, la conversación y la
+  entrada dicen «Sin conexión» (`OfflineEmpty`); las consultas se pausan sin
+  red y el esqueleto esperaría para siempre.
+- Vibración sutil al cambiar de pestaña, al elegir en un desplegable y al tirar
+  para recargar; las pestañas, la búsqueda, los segmentados y los interruptores
+  marcan la pulsación dentro de su forma.
+- La línea en directo (`api/sse.ts`) espera a `onlineManager` sin conexión en
+  vez de reintentar cada 10 s.
+- Entrar: el líquido solo se congela por debajo de 25 fps (`APP_SLOW_FRAME_MS`
+  40; antes 20 lo congelaba cuando el teléfono bajaba a 30 Hz sin tocar nada) y
+  la pantalla solo se desplaza si su contenido no cabe (`useScrollWhenNeeded`,
+  también en las demás pantallas de entrada).
+- Android pide la frecuencia de refresco más alta de la pantalla
+  (`plugins/with-high-refresh-rate.js`, 120 Hz en el Honor).
+- La onda de pulsación de Android se dibuja delante del contenido, recortada a
+  la forma y con un velo translúcido (`colors.ripple`): detrás del contenido
+  Android la pintaba como un rectángulo que tapaba las esquinas redondeadas.
+- Las hojas que suben desde abajo tienen 28 dp de radio arriba (`SHEET_RADIUS`); su fondo oscuro cubre toda la
+  pantalla, también tras las esquinas, y aparece con un fundido mientras la hoja
+  sube.
+- Bandeja: una fila solo se arrastra tras 28 dp en horizontal (`SWIPE_START`) y
+  un toque que se movió más de 10 dp (un desplazamiento) no abre el chat.
+- Reservas: en el mes solo hoy va en negro, por su fecha completa; no hay
+  botón «Hoy» (a hoy se vuelve desde la tira de días o las flechas) y el título
+  del día no lleva «· hoy».
+- Los controles segmentados (y Lista/Cuadrícula) se mueven como la barra de
+  pestañas: una pastilla que se desliza y se estira un poco, sin rebote
+  (`useSlidingThumb`), y una opción que encoge bajo el dedo (`PressableOption`).
+- Consumo: primero el gasto, debajo el saldo; el saldo dice en una línea cuánto
+  dura y hasta cuándo («Para unos 4 meses · hasta el 31 mar 2027»,
+  `untilDayShort`); el ritmo de los últimos 7 días queda para el lector.
+- El modo oscuro es el de la demo (`DEMO_DARK` en `scripts/gen-tokens.mts`): sus
+  valores sustituyen a los de `tokens.css` solo en la paleta de la app, así la
+  consola web no cambia. La aurora en oscuro es casi neutra y se dibuja con
+  difuminado y un grano imperceptible para que el degradado no muestre anillos. El
+  grano va en coordenadas de la ventana y sobre el suelo pintado por Skia en la
+  cabecera, el cuerpo y el fundido, y el lienzo cubre toda la pantalla: así no
+  aparecen líneas donde se juntan.
+- Ajustes, en Android, tiene la cabecera de las pestañas: sin fondo propio, con la
+  aurora y el difuminado de lo que se desplaza bajo ella (`sheets.ts`, `AuroraScreen`).

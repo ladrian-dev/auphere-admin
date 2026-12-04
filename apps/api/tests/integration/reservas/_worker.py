@@ -28,6 +28,7 @@ from nexus_api.db.models import (
     ReservationEvent,
     ReservationOutbox,
 )
+from nexus_api.services.business.clock import BusinessClock
 from nexus_api.services.reservations import core
 
 TZ = ZoneInfo("America/Santiago")
@@ -140,10 +141,9 @@ async def add_line(db_session: AsyncSession, tenant_id: uuid.UUID) -> uuid.UUID:
     return channel.id
 
 
-WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
-
-
-def when(at: datetime) -> str:
-    """«el jueves 23 a las 20:30», en la hora del negocio."""
-    loc = at.astimezone(TZ)
-    return f"el {WEEKDAYS[loc.weekday()]} {loc.day} a las {loc.strftime('%H:%M')}"
+def when(at: datetime, *, now: datetime) -> str:
+    """Lo que dice un aviso de la cita ``at`` enviado a ``now`` (spec 091, 4.2):
+    «hoy a las…», «mañana a las…» o «el jueves 23 a las 20:30», en la hora del
+    negocio. El de las pruebas está en Santiago y no tiene ficha, así que no tiene
+    país: 24 h, como hoy."""
+    return BusinessClock.of(TZ.key, country=None).when_said(at, now=now)

@@ -36,6 +36,7 @@ from nexus_api.db.models import (
 from nexus_api.db.models.business import BusinessLocation
 from nexus_api.services.business import hours as ficha_hours
 from nexus_api.services.business import rules, services_catalog
+from nexus_api.services.business.clock import load_clock
 from nexus_api.services.business.sections import Actor as FichaActor
 from nexus_api.services.business.writes import SectionRevisionConflict
 from nexus_api.services.business_hours import (
@@ -69,7 +70,14 @@ from nexus_api.services.reservations.core import (
     transition,
 )
 from nexus_api.services.reservations.engine import capacity_fit, current_slot, first_fit
-from nexus_api.services.reservations.settings import SettingsError, apply_patch
+from nexus_api.services.reservations.settings import (
+    FIRST_NOTICE_HOURS,
+    QUIET_FROM_HOURS,
+    QUIET_UNTIL_HOURS,
+    SECOND_NOTICE_HOURS,
+    SettingsError,
+    apply_patch,
+)
 
 from .deps import LiteScope, lite_scope
 from .reservas_schemas import (
@@ -215,8 +223,10 @@ async def _hours_out(scope: LiteScope) -> HoursOut:
 
 
 async def _location_hours(scope: LiteScope) -> list[dict[str, Any]]:
-    """Las sedes vivas y su horario propio: se enseña, no se edita (5.1)."""
+    """Las sedes vivas y su horario propio: se enseña, no se edita (5.1). La frase,
+    en el formato de hora del negocio (spec 091, 1.4)."""
     locale = await ficha_hours.business_locale(scope.session)
+    clock = await load_clock(scope.session)
     rows = (
         await scope.session.scalars(
             sa.select(BusinessLocation)
@@ -231,7 +241,9 @@ async def _location_hours(scope: LiteScope) -> list[dict[str, Any]]:
             {
                 "location": {"id": loc.id, "name": loc.name},
                 "has_own_hours": own is not None,
-                "label": ficha_hours.phrase(own, locale=locale) if own is not None else None,
+                "label": ficha_hours.phrase(own, locale=locale, clock=clock)
+                if own is not None
+                else None,
             }
         )
     return out
@@ -241,15 +253,17 @@ async def _settings_out(scope: LiteScope, ctx: Ctx) -> SettingsOut:
     s = ctx.settings
     week = ctx.hours.week if ctx.hours is not None else None
     lang = "es"
+    clock = await load_clock(scope.session)
     return SettingsOut.model_validate(
         {
             "mode": s.mode,
             "capacity_kind": s.capacity_kind,
             "timezone": str(ctx.tz),
+            "clock": clock.clock,
             "currency": ctx.currency,
             "currency_set": await services_catalog.known_currency(scope.session) is not None,
             "business_hours": week_canonical(week),
-            "business_hours_label": week_label(week, lang),
+            "business_hours_label": week_label(week, lang, clock=clock),
             "hours": await _hours_out(scope),
             "location_hours": await _location_hours(scope),
             "hours_missing": week is None,
@@ -270,6 +284,32 @@ async def _settings_out(scope: LiteScope, ctx: Ctx) -> SettingsOut:
                 "schedule": s.schedule,
             }
             if s.mode == "capacity"
+            else None,
+            # Spec 091 (5.1): los avisos y la franja, con sus márgenes; solo en
+            # Servicios (en Aforo la clave no aparece).
+            "notices": {
+                "first": {
+                    "enabled": s.first_notice_enabled,
+                    "hours": s.first_notice_hours,
+                    "min": FIRST_NOTICE_HOURS[0],
+                    "max": FIRST_NOTICE_HOURS[1],
+                },
+                "second": {
+                    "enabled": s.second_notice_enabled,
+                    "hours": s.second_notice_hours,
+                    "min": SECOND_NOTICE_HOURS[0],
+                    "max": SECOND_NOTICE_HOURS[1],
+                },
+                "quiet": {
+                    "from": s.quiet_from_hour,
+                    "until": s.quiet_until_hour,
+                    "from_min": QUIET_FROM_HOURS[0],
+                    "from_max": QUIET_FROM_HOURS[1],
+                    "until_min": QUIET_UNTIL_HOURS[0],
+                    "until_max": QUIET_UNTIL_HOURS[1],
+                },
+            }
+            if s.mode == "services"
             else None,
             "version": s.version,
         }
@@ -294,7 +334,11 @@ async def patch_settings(
             status_code=412, detail={"code": "stale", "version": ctx.settings.version}
         )
     try:
-        apply_patch(ctx.settings, body.model_dump(exclude_unset=True))
+        apply_patch(
+            ctx.settings,
+            body.model_dump(exclude_unset=True),
+            clock=(await load_clock(scope.session)).clock,
+        )
     except SettingsError as exc:
         raise HTTPException(
             status_code=422, detail={"code": "invalid", "field": exc.field, "message": exc.message}

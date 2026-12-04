@@ -1,3 +1,5 @@
+import { wallTime, zoneOrUtc } from "@nexus/ui";
+
 import type { Locale } from "@/i18n/messages";
 import type { LiteBalance } from "@/lib/backend/lite";
 
@@ -40,20 +42,23 @@ const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
  * «lunes 2» from the API's local date (`YYYY-MM-DD`). The date is the
  * business's own day, so it is read as that calendar day —in UTC, never
  * shifted by the browser's zone—. Another month than this one gets its name:
- * «lunes 2» alone reads as this month's.
+ * «lunes 2» alone reads as this month's. «This month» is the business's
+ * (spec 091, 6.1): `timeZone` is its zone; unknown, UTC — never the zone of the
+ * server or the browser that paints it.
  */
-export function runsOutDate(iso: string | null, locale: Locale, now: Date): string | null {
+export function runsOutDate(iso: string | null, locale: Locale, now: Date, timeZone?: string | null): string | null {
   const m = iso ? ISO_DAY.exec(iso) : null;
   if (!m) return null;
   const [year, month] = [Number(m[1]), Number(m[2]) - 1];
   const date = new Date(Date.UTC(year, month, Number(m[3])));
   if (Number.isNaN(date.getTime())) return null;
-  const sameMonth = year === now.getFullYear() && month === now.getMonth();
+  const today = wallTime(now, zoneOrUtc(timeZone));
+  const sameMonth = year === today.year && month === today.month - 1;
   return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "es-ES", {
     weekday: "long",
     day: "numeric",
     ...(sameMonth ? {} : { month: "long" }),
-    ...(year === now.getFullYear() ? {} : { year: "numeric" }),
+    ...(year === today.year ? {} : { year: "numeric" }),
     timeZone: "UTC",
   }).format(date);
 }

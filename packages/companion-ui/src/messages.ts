@@ -404,6 +404,8 @@ export const companionMessages = {
   "companion.support.topic": { es: "Tema", en: "Topic" },
   "companion.support.opened": { es: "Ticket abierto", en: "Ticket opened" },
   "companion.support.copyRef": { es: "Copiar la referencia del ticket", en: "Copy the ticket reference" },
+  // Spec 087 (11.1): el ticket se sigue en Soporte, como cualquier otro.
+  "companion.support.follow": { es: "Seguirlo en Soporte", en: "Follow it in Support" },
   "companion.support.copied": { es: "Referencia {ref} copiada", en: "Reference {ref} copied" },
   // `sla` is an identifier; the sentence is ours (§4.4). Without an
   // expectation the ticket is a black hole.

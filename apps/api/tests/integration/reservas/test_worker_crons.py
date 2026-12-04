@@ -1,22 +1,27 @@
 """Spec 043 — ``reservations-cron`` con el reloj fijado (T014, Requisito 7).
 
-Pedir confirmación y recordar a su hora, una sola vez; liberar en Aforo la que
-sigue sin confirmar 1 h antes; pasar a ``done`` lo terminado en los dos modos;
-caducar entradas de la lista; abrir ofertas de Aforo cuando hay sitio.
+Pedir confirmación y recordar a su hora, una sola vez por reserva, por aviso y por
+hora (spec 091, T036: los dos avisos de Servicios con la franja sin avisos; Aforo,
+uno, según ``confirm_when``, con su clave de siempre, ``ask:{id}:auto``); liberar en
+Aforo la que sigue sin confirmar 1 h antes; pasar a ``done`` lo terminado en los dos modos; caducar entradas de la
+lista; abrir ofertas de Aforo cuando hay sitio.
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
+import structlog
 from nexus_worker.streams import reservations_cron
 from nexus_worker.streams.reservations_cron import process_tenant
 
+from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
     Reservation,
+    ReservationEvent,
     ReservationOffer,
     ReservationOfferCandidate,
     ReservationOutbox,
@@ -24,7 +29,7 @@ from nexus_api.db.models import (
     ReservationWaitlist,
 )
 from nexus_api.services.reservations import automation, core, waitlist
-from tests.conftest import future_day, make_reservas
+from tests.conftest import OPEN_EVERY_DAY, future_day, make_reservas
 from tests.integration.reservas._worker import (
     book,
     events,
@@ -88,75 +93,193 @@ async def _offers(tenant_id) -> list[ReservationOffer]:
         return list(rows.scalars())
 
 
-# ── pedir confirmación y recordar ───────────────────────────────────────────
+# ── pedir confirmación y recordar: los dos avisos (spec 091) ────────────────
+#
+# El salón de las pruebas nace como un cliente nuevo (``apply_defaults``): el primer
+# aviso 24 h antes, el segundo 6 h antes y la franja sin avisos de 21:00 a 8:00, en
+# la hora de Santiago.
 
 
-async def test_services_asks_for_confirmation_24h_before_and_only_once(salon) -> None:
+def _ago(at: datetime, **delta: float) -> datetime:
+    """``at`` menos ``delta`` en horas reales, como cuenta el código. Restar a una
+    hora con zona es aritmética de reloj de pared: el fin de semana en que Santiago
+    cambia la hora, la pasada caería 1 h corrida y el aviso, fuera de sus 15 min."""
+    return at.astimezone(UTC) - timedelta(**delta)
+
+
+def _key(notice: int, rid, start) -> str:
+    return automation.notice_key(notice, rid, start)
+
+
+async def _made_at(tenant_id, rid, when) -> None:
+    """La reserva se hizo a esa hora (la de las pruebas nace ahora, días antes)."""
+    async with scoped(tenant_id) as s:
+        await s.execute(sa.update(Reservation).where(Reservation.id == rid).values(created_at=when))
+
+
+async def _events_at(rid, kind: str, when) -> None:
+    """El historial lleva la hora de la base (``now()``), no la del reloj fijado:
+    se le pone la de la prueba. El historial es de solo añadir para ``nexus_app``
+    (0172), así que va por la conexión de las pruebas, sin acotar."""
+    async with get_sessionmaker()() as s, s.begin():
+        await s.execute(
+            sa.update(ReservationEvent)
+            .where(ReservationEvent.reservation_id == rid, ReservationEvent.kind == kind)
+            .values(created_at=when)
+        )
+
+
+async def _ask_by_hand(tenant_id, rid, when) -> None:
+    """El equipo pulsa «Pedir confirmación» a esa hora."""
+    async with scoped(tenant_id) as s:
+        ctx = await core.load_ctx(s, tenant_id)
+        assert ctx is not None
+        res = await core.get_booking(s, rid)
+        await core.transition(
+            s, ctx, res, "request_confirmation", actor=core.Actor("person", "Valeria"), now=when
+        )
+    await _events_at(rid, "confirmation_requested", when)
+
+
+async def _move(tenant_id, rid, *, day, at: str, when) -> None:
+    async with scoped(tenant_id) as s:
+        ctx = await core.load_ctx(s, tenant_id)
+        assert ctx is not None
+        res = await core.get_booking(s, rid)
+        await core.move_booking(
+            s,
+            ctx,
+            res,
+            day=day,
+            at=time.fromisoformat(at),
+            staff_id=None,
+            party_size=None,
+            notify=False,
+            actor=core.Actor("person", "Valeria"),
+            now=when,
+        )
+    await _events_at(rid, "moved", when)
+
+
+def _rows(rows: list[ReservationOutbox]) -> list[tuple[str, str, str, str | None]]:
+    return [(r.kind, r.dedupe_key, r.status, r.skip_reason) for r in rows]
+
+
+async def test_each_notice_goes_once_with_its_own_key(salon) -> None:
+    """5.3: una vez por reserva, por aviso y por hora; los dos avisos, por separado.
+    A la pendiente se le pide confirmación las dos veces; a la confirmada, se le
+    recuerda."""
     tid = salon["tenant_id"]
     day = future_day(3)
-    rid = await book(
-        tid, day=day, at="12:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    pending = await book(
+        tid, day=day, at="16:00", status="pending", staff=salon["marcos"], service=salon["corte"]
     )
-    start = local(day, "12:00")
+    confirmed = await book(tid, day=day, at="16:00", staff=salon["lucia"], service=salon["corte"])
+    start = local(day, "16:00")
+    first, second = _ago(start, hours=24), _ago(start, hours=6)
 
-    await _tick(tid, start - timedelta(hours=24, minutes=1))
+    await _tick(tid, _ago(first, minutes=1))
     assert await outbox(tid) == []
 
-    asked_at = start - timedelta(hours=23, minutes=59)
-    await _tick(tid, asked_at)
-    await _tick(tid, asked_at + timedelta(minutes=1))
-    await _tick(tid, asked_at + timedelta(hours=2))
-
+    for now in (first, first + timedelta(minutes=1), first + timedelta(hours=2)):
+        await _tick(tid, now)
     rows = await outbox(tid)
-    assert [(r.kind, r.dedupe_key, r.status) for r in rows] == [
-        ("ask_confirmation", f"ask:{rid}:auto", "pending")
+    assert sorted(_rows(rows)) == sorted(
+        [
+            ("ask_confirmation", _key(1, pending, start), "pending", None),
+            ("reminder", _key(1, confirmed, start), "pending", None),
+        ]
+    )
+    assert {(r.notice, r.for_starts_at, r.send_at) for r in rows} == {(1, start, first)}
+    assert (await reservation(tid, pending)).confirmation_requested_at == first
+
+    for now in (second, second + timedelta(minutes=1), second + timedelta(hours=1)):
+        await _tick(tid, now)
+    rows = await outbox(tid)
+    assert sorted(_rows(rows)) == sorted(
+        [
+            ("ask_confirmation", _key(1, pending, start), "pending", None),
+            ("reminder", _key(1, confirmed, start), "pending", None),
+            ("ask_confirmation", _key(2, pending, start), "pending", None),
+            ("reminder", _key(2, confirmed, start), "pending", None),
+        ]
+    )
+    assert {r.send_at for r in rows if r.notice == 2} == {second}
+    asks = [e for e in await events(tid, pending) if e[0] == "confirmation_requested"]
+    assert asks == [
+        ("confirmation_requested", "system", {"notice": 1}),
+        ("confirmation_requested", "system", {"notice": 2}),
     ]
-    assert rows[0].reservation_id == rid
-    res = await reservation(tid, rid)
-    assert res.status == "pending"
-    assert res.confirmation_requested_at == asked_at
-    asks = [e for e in await events(tid, rid) if e[0] == "confirmation_requested"]
-    assert len(asks) == 1
-    assert asks[0][1] == "system"
-    # La clave que el cron busca en SQL es la misma que escribe: lo ya
-    # preguntado ni se vuelve a mirar.
-    async with scoped(tid) as s:
-        for kind in ("ask_confirmation", "reminder"):
-            rendered = await s.scalar(
-                sa.select(automation._automatic_key_sql(kind)).where(Reservation.id == rid)
-            )
-            assert rendered == automation.automatic_key(kind, rid)
+    # El recordatorio no es una petición de confirmación: el historial no la apunta
+    # (el «recordatorio enviado» lo escribe el envío).
+    assert not [e for e in await events(tid, confirmed) if e[0] == "confirmation_requested"]
 
 
-async def test_services_reminds_the_confirmed_ones_and_when_confirmation_is_off(salon) -> None:
+async def test_without_confirmation_both_notices_remind(salon) -> None:
+    """5.2: sin «pedir confirmación», a la pendiente también se le recuerda."""
     tid = salon["tenant_id"]
     day = future_day(3)
-    confirmed = await book(tid, day=day, at="12:00", staff=salon["marcos"], service=salon["corte"])
     pending = await book(
-        tid, day=day, at="13:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+        tid, day=day, at="16:00", status="pending", staff=salon["marcos"], service=salon["corte"]
     )
     await _settings(tid, confirm_enabled=False)
+    start = local(day, "16:00")
 
-    now = local(day, "13:00") - timedelta(hours=23)
-    await _tick(tid, now)
-    await _tick(tid, now + timedelta(minutes=5))
+    await _tick(tid, _ago(start, hours=24))
+    await _tick(tid, _ago(start, hours=6))
 
-    rows = sorted((r.dedupe_key, r.kind) for r in await outbox(tid))
-    assert rows == sorted(
-        [(f"reminder:{confirmed}", "reminder"), (f"reminder:{pending}", "reminder")]
+    assert sorted(_rows(await outbox(tid))) == sorted(
+        [
+            ("reminder", _key(1, pending, start), "pending", None),
+            ("reminder", _key(2, pending, start), "pending", None),
+        ]
     )
-    # El recordatorio no es una petición de confirmación: el historial no la
-    # apunta (el «recordatorio enviado» lo escribe el envío).
-    assert not [e for e in await events(tid, confirmed) if e[0] == "confirmation_requested"]
     assert (await reservation(tid, pending)).confirmation_requested_at is None
 
 
-async def test_services_without_reminders_nor_confirmation_sends_nothing(salon) -> None:
+async def test_without_reminders_a_confirmed_booking_gets_nothing(salon) -> None:
+    """5.2 y 5.11: con «recordatorio» apagado, a la confirmada no se le avisa; a la
+    pendiente se le sigue pidiendo confirmación."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    confirmed = await book(tid, day=day, at="13:00", staff=salon["lucia"], service=salon["corte"])
+    pending = await book(
+        tid, day=day, at="13:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    await _settings(tid, reminder_enabled=False)
+    start = local(day, "13:00")
+
+    await _tick(tid, _ago(start, hours=24))
+    await _tick(tid, _ago(start, hours=6))
+
+    rows = await outbox(tid)
+    assert {r.reservation_id for r in rows} == {pending}
+    assert confirmed not in {r.reservation_id for r in rows}
+
+
+async def test_with_both_switches_off_there_is_no_notice(salon) -> None:
     tid = salon["tenant_id"]
     day = future_day(3)
     await book(tid, day=day, at="12:00", staff=salon["marcos"], service=salon["corte"])
+    await book(
+        tid, day=day, at="13:00", status="pending", staff=salon["lucia"], service=salon["corte"]
+    )
     await _settings(tid, confirm_enabled=False, reminder_enabled=False)
-    await _tick(tid, local(day, "12:00") - timedelta(hours=1))
+    for hhmm in ("12:00", "13:00"):
+        await _tick(tid, _ago(local(day, hhmm), hours=24))
+        await _tick(tid, _ago(local(day, hhmm), hours=6))
+    assert await outbox(tid) == []
+
+
+async def test_with_both_notices_off_there_is_no_notice(salon) -> None:
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    await book(
+        tid, day=day, at="12:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    await _settings(tid, first_notice_enabled=False, second_notice_enabled=False)
+    await _tick(tid, _ago(local(day, "12:00"), hours=24))
+    await _tick(tid, _ago(local(day, "12:00"), hours=6))
     assert await outbox(tid) == []
 
 
@@ -172,33 +295,386 @@ async def test_nobody_to_write_to_is_not_asked(salon) -> None:
         staff=salon["marcos"],
         service=salon["corte"],
     )
-    await _tick(tid, local(day, "12:00") - timedelta(hours=2))
+    await _tick(tid, _ago(local(day, "12:00"), hours=24))
+    await _tick(tid, _ago(local(day, "12:00"), hours=6))
     assert await outbox(tid) == []
 
 
-async def test_a_booking_made_inside_the_window_is_not_asked_again(salon) -> None:
-    """Quien reservó hace un rato acaba de hablar con el negocio: la pregunta
-    automática es para las reservas que ya existían cuando tocaba hacerla."""
+async def test_a_booking_made_after_a_notice_time_skips_that_notice_and_says_why(salon) -> None:
+    """5.4 y 5.10: hecha la noche anterior, el de 24 h no sale y el de 6 h sí. La
+    decisión queda en la cola (``skipped`` con su motivo, una sola vez), en el
+    historial (``notice_skipped``) y en el log, sin teléfono ni texto."""
     tid = salon["tenant_id"]
     day = future_day(3)
-    start = local(day, "12:00")
+    rid = await book(
+        tid, day=day, at="16:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    start = local(day, "16:00")
+    await _made_at(tid, rid, _ago(start, hours=19))  # las 21:00 de la víspera
+
+    with structlog.testing.capture_logs() as logs:
+        await _tick(tid, _ago(start, hours=6))
+        await _tick(tid, _ago(start, hours=5))
+
+    assert sorted(_rows(await outbox(tid))) == sorted(
+        [
+            ("ask_confirmation", _key(1, rid, start), "skipped", "booked_after"),
+            ("ask_confirmation", _key(2, rid, start), "pending", None),
+        ]
+    )
+    skipped = [e for e in await events(tid, rid) if e[0] == "notice_skipped"]
+    assert skipped == [("notice_skipped", "system", {"notice": 1, "why": "booked_after"})]
+    said = [entry for entry in logs if entry["event"] == "reservas.notice.skipped"]
+    assert said == [
+        {
+            "event": "reservas.notice.skipped",
+            "log_level": "info",
+            "tenant_id": str(tid),
+            "reservation_id": str(rid),
+            "notice": 1,
+            "why": "booked_after",
+        }
+    ]
+    assert "56911112222" not in str(logs) and "Ana" not in str(logs)
+
+
+async def test_a_booking_made_three_hours_before_gets_no_notice(salon) -> None:
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    rid = await book(
+        tid, day=day, at="16:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    start = local(day, "16:00")
+    await _made_at(tid, rid, _ago(start, hours=3))
+    await _tick(tid, _ago(start, hours=3) + timedelta(minutes=1))
+    assert sorted((r.notice, r.status, r.skip_reason) for r in await outbox(tid)) == [
+        (1, "skipped", "booked_after"),
+        (2, "skipped", "booked_after"),
+    ]
+
+
+async def test_an_early_appointment_is_decided_before_it_starts(db_session, console_world) -> None:
+    """Cita a las 7:30 en un salón que abre a las 7:00: el de 6 h caería a la 1:30
+    y, al final de la franja (8:00), la cita ya habría empezado. No sale, y el
+    historial lo dice: se decide 1 h antes de la cita, mientras la reserva sigue
+    viva."""
+    w = console_world["a"]
+    early_hours = {d: [{"from": "07:00", "to": "21:00"}] for d in OPEN_EVERY_DAY}
+    salon = await make_reservas(
+        db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"], hours=early_hours
+    )
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    rid = await book(
+        tid, day=day, at="07:30", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    start = local(day, "07:30")
+    await _tick(tid, _ago(start, hours=24))
+    await _tick(tid, _ago(start, minutes=61))
+    assert [r.notice for r in await outbox(tid)] == [1]
+    await _tick(tid, _ago(start, hours=1))
+    [second] = [r for r in await outbox(tid) if r.notice == 2]
+    assert (second.status, second.skip_reason) == ("skipped", "night")
+    assert second.send_at == local(day, "08:00")
+    assert ("notice_skipped", "system", {"notice": 2, "why": "night"}) in await events(tid, rid)
+
+
+async def test_rows_from_before_the_deploy_count_as_the_first_notice(salon) -> None:
+    """5.12: una fila ``ask:{id}:auto`` o ``reminder:{id}``, en cualquier estado,
+    cuenta como primer aviso. Una pasada sobre una base «del día del despliegue»
+    (filas de antes, ajustes migrados: el segundo aviso apagado) no encola ningún
+    ``pending``."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    await _settings(tid, second_notice_enabled=False)
+    asked = await book(
+        tid, day=day, at="12:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    reminded = await book(tid, day=day, at="13:00", staff=salon["marcos"], service=salon["corte"])
+    failed = await book(
+        tid, day=day, at="14:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    inside = await book(
+        tid, day=day, at="15:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    await _made_at(tid, inside, _ago(local(day, "15:00"), hours=10))
+    old = {
+        f"ask:{asked}:auto": ("ask_confirmation", asked, "sent", None),
+        f"reminder:{reminded}": ("reminder", reminded, "pending", None),
+        f"ask:{failed}:auto": ("ask_confirmation", failed, "skipped", "no_template"),
+    }
+    async with scoped(tid) as s:
+        for key, (kind, rid, status, why) in old.items():
+            s.add(
+                ReservationOutbox(
+                    tenant_id=tid,
+                    reservation_id=rid,
+                    kind=kind,
+                    dedupe_key=key,
+                    status=status,
+                    skip_reason=why,
+                )
+            )
+    before = {r.id for r in await outbox(tid)}
+
+    for hhmm in ("12:00", "13:00", "14:00", "15:00"):
+        await _tick(tid, _ago(local(day, hhmm), hours=24))
+    await _tick(tid, local(day, "09:00"))
+
+    new = [r for r in await outbox(tid) if r.id not in before]
+    assert [(r.reservation_id, r.status, r.skip_reason) for r in new] == [
+        (inside, "skipped", "booked_after")
+    ]
+    assert {r.dedupe_key: r.status for r in await outbox(tid) if r.id in before} == {
+        key: status for key, (_k, _r, status, _w) in old.items()
+    }
+
+
+async def test_a_new_client_still_gets_the_second_notice_after_an_old_first_one(salon) -> None:
+    """El límite aceptado de 5.12: lo que ya salió cuenta como primer aviso, y el
+    segundo, si está encendido, sale igual."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    rid = await book(tid, day=day, at="16:00", staff=salon["marcos"], service=salon["corte"])
+    async with scoped(tid) as s:
+        s.add(
+            ReservationOutbox(
+                tenant_id=tid,
+                reservation_id=rid,
+                kind="reminder",
+                dedupe_key=f"reminder:{rid}",
+                status="sent",
+            )
+        )
+    start = local(day, "16:00")
+    await _tick(tid, _ago(start, hours=24))
+    await _tick(tid, _ago(start, hours=6))
+    assert sorted(r.dedupe_key for r in await outbox(tid)) == sorted(
+        [f"reminder:{rid}", _key(2, rid, start)]
+    )
+
+
+async def test_a_request_by_hand_brakes_the_automatic_notice(salon) -> None:
+    """5.8: el equipo pidió confirmación a las 10:58; el aviso de las 11:00 no sale."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    rid = await book(
+        tid, day=day, at="17:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    start = local(day, "17:00")
+    await _tick(tid, _ago(start, hours=24))
+    await _ask_by_hand(tid, rid, local(day, "10:58"))
+
+    await _tick(tid, local(day, "11:00"))
+
+    [second] = [r for r in await outbox(tid) if r.notice == 2]
+    assert (second.status, second.skip_reason) == ("skipped", "asked_by_hand")
+    assert ("notice_skipped", "system", {"notice": 2, "why": "asked_by_hand"}) in await events(
+        tid, rid
+    )
+
+
+async def test_the_automatic_request_is_not_a_request_by_hand(salon) -> None:
+    """5.8 lee la petición **de una persona**: el primer aviso (12 h, movido a las
+    8:00) también apunta ``confirmation_requested``, del sistema, y no frena el
+    segundo de las 10:00."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    await _settings(tid, first_notice_hours=12)
+    rid = await book(
+        tid, day=day, at="16:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    await _tick(tid, local(day, "08:00"))
+    await _events_at(rid, "confirmation_requested", local(day, "08:00"))
+
+    await _tick(tid, local(day, "10:00"))
+
+    assert sorted((r.notice, r.status, r.skip_reason) for r in await outbox(tid)) == [
+        (1, "pending", None),
+        (2, "pending", None),
+    ]
+
+
+async def test_a_request_by_hand_brakes_the_notice_in_capacity_too(resto) -> None:
+    tid = resto["tenant_id"]
+    day = future_day(3)
+    rid = await book(tid, day=day, at="19:00", status="pending", party=4)
+    await _settings(tid, confirm_when="3h")
+    await _ask_by_hand(tid, rid, local(day, "15:00"))
+
+    await _tick(tid, local(day, "16:00"))
+
+    # La petición a mano tiene su propia fila (``ask:{id}:{ts}``, sin ``notice``).
+    assert _rows([r for r in await outbox(tid) if r.notice is not None]) == [
+        ("ask_confirmation", f"ask:{rid}:auto", "skipped", "asked_by_hand")
+    ]
+
+
+async def test_a_capacity_booking_made_after_its_time_is_not_asked_as_before(resto) -> None:
+    """5.13: en Aforo no hay ``booked_after``. La reserva hecha después de la hora de
+    preguntar no se pregunta, como antes de la 091: sin fila y sin historial."""
+    tid = resto["tenant_id"]
+    day = future_day(3)
+    rid = await book(tid, day=day, at="19:00", status="pending", party=4)
+    await _settings(tid, confirm_when="3h")
+    await _made_at(tid, rid, local(day, "16:30"))
+
+    await _tick(tid, local(day, "16:31"))
+    await _tick(tid, local(day, "17:00"))
+
+    assert await outbox(tid) == []
+    assert "notice_skipped" not in [k for k, _, _ in await events(tid, rid)]
+
+
+async def test_a_late_question_in_capacity_keeps_its_usual_key(resto) -> None:
+    """5.14 también en Aforo: con el cron parado, la pregunta de las 16:00 no sale a
+    las 16:16; queda ``late`` con la clave de siempre. El historial lo dice sin
+    número de aviso (Aforo tiene uno: «Aviso», 5.13)."""
+    tid = resto["tenant_id"]
+    day = future_day(3)
+    rid = await book(tid, day=day, at="19:00", status="pending", party=4)
+    await _settings(tid, confirm_when="3h")
+
+    await _tick(tid, local(day, "16:16"))
+
+    rows = await outbox(tid)
+    assert _rows(rows) == [("ask_confirmation", f"ask:{rid}:auto", "skipped", "late")]
+    assert (rows[0].notice, rows[0].send_at) == (1, local(day, "16:00"))
+    skipped = [d for k, _, d in await events(tid, rid) if k == "notice_skipped"]
+    assert skipped == [{"notice": None, "why": "late"}]
+
+
+async def test_a_moved_booking_gets_new_keys(salon) -> None:
+    """5.9 y 5.4: los avisos de la hora nueva se deciden desde cero, con claves
+    nuevas; el de la hora vieja se queda donde está (el remitente lo descarta como
+    ``stale``). Movida antes de la hora de un aviso, sale; movida después,
+    ``booked_after``: cuenta como hecha al moverla."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    early = await book(
+        tid, day=day, at="16:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    late = await book(
+        tid, day=day, at="16:00", status="pending", staff=salon["lucia"], service=salon["corte"]
+    )
+    old, new = local(day, "16:00"), local(day, "17:00")
+    await _tick(tid, _ago(old, hours=24))
+    await _move(tid, early, day=day, at="17:00", when=_ago(new, hours=24, minutes=30))
+    await _tick(tid, _ago(new, hours=24))
+    await _move(tid, late, day=day, at="17:00", when=_ago(new, hours=20))
+    await _tick(tid, _ago(new, hours=6))
+
+    keys = {r.dedupe_key: (r.status, r.skip_reason) for r in await outbox(tid)}
+    assert keys == {
+        _key(1, early, old): ("pending", None),
+        _key(1, early, new): ("pending", None),
+        _key(2, early, new): ("pending", None),
+        _key(1, late, old): ("pending", None),
+        _key(1, late, new): ("skipped", "booked_after"),
+        _key(2, late, new): ("pending", None),
+    }
+
+
+async def test_a_moved_booking_before_its_first_notice_gets_it_at_the_new_time(salon) -> None:
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    rid = await book(
+        tid, day=day, at="16:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    old, new = local(day, "16:00"), local(day, "17:00")
+    await _move(tid, rid, day=day, at="17:00", when=_ago(old, hours=48))
+    await _tick(tid, _ago(old, hours=24))
+    assert await outbox(tid) == []
+    await _tick(tid, _ago(new, hours=24))
+    assert _rows(await outbox(tid)) == [("ask_confirmation", _key(1, rid, new), "pending", None)]
+
+
+async def test_turning_on_the_second_notice_does_not_send_the_past_ones(client, salon) -> None:
+    """5.14: un ``PATCH`` que enciende el segundo aviso, y una pasada: las reservas
+    cuya hora del segundo pasó hace más de 15 min no reciben nada (``late``)."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
+    await _settings(tid, second_notice_enabled=False)
+    rid = await book(
+        tid, day=day, at="18:00", status="pending", staff=salon["marcos"], service=salon["corte"]
+    )
+    start = local(day, "18:00")
+    await _tick(tid, _ago(start, hours=24))
+
+    r = await client.patch(
+        "/console/lite/reservas/settings",
+        headers={**salon["headers"](), "If-Match": "1"},
+        json={"notices": {"second": {"enabled": True}}},
+    )
+    assert r.status_code == 200, r.text
+    await _tick(tid, local(day, "14:00"))
+
+    rows = await outbox(tid)
+    assert [r.dedupe_key for r in rows if r.status == "pending"] == [_key(1, rid, start)]
+    [second] = [r for r in rows if r.notice == 2]
+    assert (second.status, second.skip_reason, second.send_at) == (
+        "skipped",
+        "late",
+        local(day, "12:00"),
+    )
+
+
+async def test_raising_the_first_notice_does_not_send_the_past_ones(client, salon) -> None:
+    """5.14: subir el primer aviso de 24 a 72 h no manda de golpe los de las citas
+    cuya hora de 72 h ya pasó."""
+    tid = salon["tenant_id"]
+    day = future_day(3)
     rid = await book(
         tid, day=day, at="12:00", status="pending", staff=salon["marcos"], service=salon["corte"]
     )
-    async with scoped(tid) as s:
-        await s.execute(
-            sa.update(Reservation)
-            .where(Reservation.id == rid)
-            .values(created_at=start - timedelta(hours=10))
+    start = local(day, "12:00")
+    await _made_at(tid, rid, _ago(start, days=5))
+
+    r = await client.patch(
+        "/console/lite/reservas/settings",
+        headers={**salon["headers"](), "If-Match": "1"},
+        json={"notices": {"first": {"hours": 72}}},
+    )
+    assert r.status_code == 200, r.text
+    await _tick(tid, _ago(start, hours=48))
+
+    assert _rows(await outbox(tid)) == [
+        ("ask_confirmation", _key(1, rid, start), "skipped", "late")
+    ]
+
+
+async def test_each_business_uses_its_own_quiet_window(db_session, console_world) -> None:
+    """5.6: en la misma pasada, el negocio con la franja hasta las 7:00 encola a las
+    7:00 el aviso que caía a las 3:00, y el de la franja por defecto, a las 8:00."""
+    a, b = console_world["a"], console_world["b"]
+    shops = [
+        await make_reservas(db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"])
+        for w in (a, b)
+    ]
+    await _settings(shops[0]["tenant_id"], quiet_until_hour=7)
+    day = future_day(3)
+    rids = [
+        await book(
+            shop["tenant_id"], day=day, at="09:00", staff=shop["marcos"], service=shop["corte"]
         )
-    await _tick(tid, start - timedelta(hours=5))
-    assert await outbox(tid) == []
+        for shop in shops
+    ]
+    start = local(day, "09:00")
+
+    await reservations_cron.cron_pass(now=local(day, "07:00"))
+    await reservations_cron.cron_pass(now=local(day, "08:00"))
+
+    for shop, rid, send_at in zip(shops, rids, ("07:00", "08:00"), strict=True):
+        rows = {r.notice: r for r in await outbox(shop["tenant_id"])}
+        assert (rows[1].status, rows[1].skip_reason) == ("skipped", "late")
+        assert rows[2].dedupe_key == _key(2, rid, start)
+        assert (rows[2].status, rows[2].send_at) == ("pending", local(day, send_at))
 
 
 @pytest.mark.parametrize(
     ("confirm_when", "before", "after"),
     [
-        ("24h", "-24:01", "-23:59"),
+        ("24h", "-24:01", "-24:00"),
         ("same_day_12", "11:59", "12:00"),
         ("3h", "15:59", "16:00"),
     ],
@@ -206,6 +682,8 @@ async def test_a_booking_made_inside_the_window_is_not_asked_again(salon) -> Non
 async def test_capacity_asks_when_the_business_said(
     resto, confirm_when: str, before: str, after: str
 ) -> None:
+    """5.13: Aforo sigue con ``confirm_when``, un solo aviso, sin franja y con la
+    clave de antes (``ask:{id}:auto``): una por reserva, no por hora."""
     tid = resto["tenant_id"]
     day = future_day(3)
     rid = await book(tid, day=day, at="19:00", status="pending", party=4)
@@ -223,14 +701,16 @@ async def test_capacity_asks_when_the_business_said(
     await _tick(tid, at(after))
     await _tick(tid, at(after) + timedelta(minutes=1))
     rows = await outbox(tid)
-    assert [(r.kind, r.dedupe_key) for r in rows] == [("ask_confirmation", f"ask:{rid}:auto")]
+    assert _rows(rows) == [("ask_confirmation", f"ask:{rid}:auto", "pending", None)]
+    assert (rows[0].notice, rows[0].send_at, rows[0].for_starts_at) == (1, at(after), start)
 
 
 async def test_capacity_does_not_remind_confirmed_bookings(resto) -> None:
     tid = resto["tenant_id"]
     day = future_day(3)
     await book(tid, day=day, at="19:00", party=4)
-    await _tick(tid, local(day, "19:00") - timedelta(hours=2))
+    await _tick(tid, _ago(local(day, "19:00"), hours=24))
+    await _tick(tid, _ago(local(day, "19:00"), hours=2))
     assert await outbox(tid) == []
 
 
@@ -257,7 +737,7 @@ async def test_capacity_releases_the_unconfirmed_one_hour_before(resto) -> None:
     never_asked = await book(
         tid, day=day, at="19:00", status="pending", party=2, phone="+56955556666", name="Carla"
     )
-    await _tick(tid, start - timedelta(hours=23))
+    await _tick(tid, _ago(start, hours=24))
     await _mark_sent(tid, asked)
     # Lo de Carla no salió (nadie le preguntó de verdad): no se libera.
     async with scoped(tid) as s:
@@ -270,11 +750,11 @@ async def test_capacity_releases_the_unconfirmed_one_hour_before(resto) -> None:
     # Alguien espera a las 20:00 y hoy no cabe: 54 siguen dentro.
     await _join(tid, party_size=6, desired_day=day, desired_time=local(day, "20:00").time())
 
-    await _tick(tid, start - timedelta(minutes=61))
+    await _tick(tid, _ago(start, minutes=61))
     assert (await reservation(tid, asked)).status == "pending"
     assert await _offers(tid) == []
 
-    await _tick(tid, start - timedelta(minutes=59))
+    await _tick(tid, _ago(start, minutes=59))
     res = await reservation(tid, asked)
     assert res.status == "cancelled"
     assert res.cancelled_by == "system"
@@ -289,7 +769,7 @@ async def test_capacity_releases_the_unconfirmed_one_hour_before(resto) -> None:
     assert [(o.status, o.starts_at) for o in offers] == [("running", local(day, "20:00"))]
 
     # Una segunda pasada no hace nada más.
-    await _tick(tid, start - timedelta(minutes=58))
+    await _tick(tid, _ago(start, minutes=58))
     assert [k for k, _, _ in await events(tid, asked)].count("released") == 1
 
 
@@ -298,10 +778,10 @@ async def test_capacity_keeps_unconfirmed_bookings_when_release_is_off(resto) ->
     day = future_day(3)
     start = local(day, "19:00")
     rid = await book(tid, day=day, at="19:00", status="pending", party=4)
-    await _tick(tid, start - timedelta(hours=23))
+    await _tick(tid, _ago(start, hours=24))
     await _mark_sent(tid, rid)
     await _settings(tid, release_unconfirmed=False)
-    await _tick(tid, start - timedelta(minutes=30))
+    await _tick(tid, _ago(start, minutes=30))
     assert (await reservation(tid, rid)).status == "pending"
 
 
@@ -454,8 +934,8 @@ async def test_cron_pass_covers_clients_with_reservas_settings(db_session, conso
         phone="+56977778888",
     )
 
-    await reservations_cron.cron_pass(now=local(day, "08:00"))
+    await reservations_cron.cron_pass(now=_ago(local(day, "19:00"), hours=24))
 
-    assert [r.dedupe_key for r in await outbox(tid)] == [f"ask:{rid}:auto"]
+    assert [(r.dedupe_key, r.status) for r in await outbox(tid)] == [(f"ask:{rid}:auto", "pending")]
     assert await _offers(tid) == []
     assert await outbox(console_world["b"]["tenant_id"]) == []

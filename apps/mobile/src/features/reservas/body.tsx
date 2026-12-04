@@ -24,6 +24,7 @@ export function ReservasBody({
   t,
   skeleton = "list",
   partialText,
+  zoneUnknown = false,
   children,
 }: {
   state: "loading" | "error" | "ready";
@@ -38,6 +39,8 @@ export function ReservasBody({
   skeleton?: "day" | "list";
   /** What did not load, when it is not the occupancy. */
   partialText?: string;
+  /** Spec 091 (R6.5): the API gave no zone, so the hours are the phone's — said, never a fixed zone assumed. */
+  zoneUnknown?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -45,6 +48,7 @@ export function ReservasBody({
       {demo ? <DemoMark t={t} /> : null}
       {offlineSince ? <OfflineBanner since={offlineSince} /> : null}
       {state === "ready" && partial ? <PartialNotice text={partialText ?? t("reservas.partial")} /> : null}
+      {state === "ready" && zoneUnknown ? <ZoneUnknown t={t} /> : null}
       {state === "loading" && offline ? (
         <EmptyState icon={icons.warning} title={t("reservas.offline.empty")} />
       ) : state === "loading" ? (
@@ -102,6 +106,19 @@ export function DaySkeleton({ label }: { label: string }) {
           ))}
         </>
       ) : null}
+    </View>
+  );
+}
+
+/** Spec 091 (R6.5): without the business's zone the hours are the phone's, and the screen says so. */
+function ZoneUnknown({ t }: { t: T }) {
+  const { colors, radius } = useTheme();
+  return (
+    <View accessible accessibilityRole="text" style={[styles.demo, { backgroundColor: colors.infoBg, borderRadius: radius.md }]} testID="zone-unknown">
+      <Icon name={icons.clock} size={16} tone="infoText" />
+      <Text variant="caption" tone="infoText" style={styles.flex}>
+        {t("reservas.zone.unknown")}
+      </Text>
     </View>
   );
 }

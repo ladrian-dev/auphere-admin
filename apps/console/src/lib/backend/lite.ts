@@ -1,3 +1,5 @@
+import type { ClockFormat } from "@nexus/ui/lib/clock";
+
 import type { Call } from "../backend";
 import { q } from "../backend";
 import type { Notification, NotificationPage } from "./onboarding";
@@ -16,6 +18,8 @@ export type LiteBusinessHours = Record<LiteWeekday, { from: string; to: string }
 export type LiteBusiness = {
   /** IANA zone, e.g. `America/Santiago`. */
   timezone: string;
+  /** Spec 091 (contracts/api-fields.md): the business's effective format — the one chosen in its ficha, else its country's. Only the API decides it. */
+  clock?: ClockFormat;
   /** `null` when the business has no hours set. */
   hours: LiteBusinessHours | null;
   /** The hours as one sentence in the person's language, or `null`. */

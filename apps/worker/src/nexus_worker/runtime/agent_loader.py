@@ -48,9 +48,10 @@ from nexus_api.core.errors import IsolationViolation
 from nexus_api.core.respond_profiles import ANTHROPIC_MCP, ANTHROPIC_SKILLS
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
-from nexus_api.db.models import Agent, ModelProfile, Tenant
+from nexus_api.db.models import Agent, BusinessProfile, ModelProfile, Tenant
 from nexus_api.repositories import AgentConfigRepository
 from nexus_api.services.business.hours import RUNTIME_KEY, runtime_snapshot
+from nexus_api.services.business.profile import ClockFormat, business_clock
 from nexus_api.services.reception import targets_of
 
 from nexus_worker.runtime.model_resolver import ModelBinding, load_bindings
@@ -96,6 +97,13 @@ class AgentBundle:
     # IANA timezone of the business (tenants.timezone). Default UTC so
     # existing constructors keep compiling; pipeline._now_note reads this.
     timezone: str = "UTC"
+
+    # Spec 091 (research D4) — how the business says its hours: the **effective**
+    # format, ``business_clock(country, chosen=time_format)``, so the one chosen in
+    # the profile reaches the agent and not only the country's. Default «24h»: a
+    # bundle built by hand speaks as before 091. Cached with the rest of the bundle
+    # and dropped with it on ``PROMOTE_CHANNEL``.
+    clock: ClockFormat = "24h"
 
     # Per-config runtime feature flags (migration 0035). Travel with the
     # config through STAGED → ACTIVE so activation is auditable and
@@ -286,6 +294,7 @@ async def bundle_of(session: Any, tenant_id: uuid.UUID, cfg: Any) -> AgentBundle
         tenant_id=tenant_id,
         agent_id=cfg.agent_id,
         timezone=str(tenant_tz or "UTC"),
+        clock=await _clock_of(session, tenant_id),
         version=cfg.version,
         version_id=cfg.id,
         system_prompt=cfg.system_prompt_rendered,
@@ -323,6 +332,21 @@ async def bundle_of(session: Any, tenant_id: uuid.UUID, cfg: Any) -> AgentBundle
         reception_targets=await _reception_targets(session, cfg),
         **await _respond_choice(session, cfg.agent_id),
     )
+
+
+async def _clock_of(session: Any, tenant_id: uuid.UUID) -> ClockFormat:
+    """Spec 091 (research D4): the effective clock of the business — the format
+    chosen in its profile, else its country's, else «24h» as today. Same scoped
+    session: ``business_profiles`` forces RLS. No profile yet: «24h»."""
+    row = (
+        await session.execute(
+            sa.select(BusinessProfile.country, BusinessProfile.time_format).where(
+                BusinessProfile.tenant_id == tenant_id
+            )
+        )
+    ).one_or_none()
+    country, chosen = (row[0], row[1]) if row is not None else (None, None)
+    return business_clock(country, chosen=chosen)
 
 
 async def _respond_choice(session: Any, agent_id: uuid.UUID | None) -> dict[str, str | None]:

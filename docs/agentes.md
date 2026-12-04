@@ -63,6 +63,25 @@ los agentes publicados sin volver a publicarlos. La reescritura del evaluador
 textos que el turno envía sin modelo, como el mensaje de espera del número, salen
 tal como los escribió el negocio.
 
+### La hora del turno y de las herramientas (spec 091)
+
+La hora se **guarda y viaja** como `HH:MM` o instante con zona; solo cambia cómo se dice lo que
+leen el modelo y las personas, en la zona y el formato del negocio (12 h o 24 h, ver
+[`ficha-del-negocio.md`](ficha-del-negocio.md#formato-de-hora-y-una-sola-zona-spec-091)).
+
+- **La nota de «ahora»** (`runtime/turn_clock.py`) se escribe en cada turno: en 12 h dice «3:00 p. m.»
+  y lleva la frase de formato dentro de sí, así que llega a todos los agentes, también a los de
+  modo «instrucciones», sin recompilar. En 24 h es la de antes, byte a byte.
+- **Las salidas de las herramientas** (`apps/mcp/servers/reservas/said.py`): la hora va en la zona
+  del negocio y, al lado, el texto con que se dice (`*_said`); en 24 h el campo no aparece, y los
+  negocios en 24 h reciben lo de siempre. Un instante sin desfase que llega como argumento es hora
+  del negocio, nunca UTC, y un día se corta en su zona.
+- **El bloque «¿abierto ahora?»** (`agent_console_policy.py`) lee el horario en la zona del negocio
+  y dice horas y «ahora» en su formato.
+- **La revisión del constructor** (`incoherences()`) marca `contradicts_business` cuando las
+  instrucciones piden un formato («formato de 24 horas», «formato 24h», «usa a. m./p. m.») distinto
+  del del negocio. No marca cada «16:00» suelto.
+
 ## 2. El constructor
 
 Todo lo largo es un **trabajo** (`jobs`, `services/jobs.py`) que corre el worker
@@ -835,3 +854,40 @@ Mientras falte algo, el turno no dice «no hay huecos»: pasa la cita a una pers
   del agente la da por lista (`run_turn(agenda_ready=True)`), porque mide su texto y no
   la configuración del cliente.
 
+
+## 12. Rutinas: el agente a su hora (spec 082)
+
+Una rutina es **una instrucción que un agente ejecuta a la hora del negocio,
+sin que nadie le escriba**. El partner la deja puesta y lee la respuesta en la
+consola. No es un agente nuevo ni un modo: es el mismo agente publicado,
+haciendo lo que ya sabe, cuando no hay nadie al otro lado.
+
+- **Qué puede usar**: lo que el agente ya tiene, nunca más. Una rutina
+  **hereda el permiso de cada conexión tal cual**; no amplía ninguno. De su
+  techo se cae lo que no tiene sentido sin conversación, y se dice cuál:
+  la herramienta que necesita un `conversation_id` (en el canal se lo pone el
+  servidor; aquí no hay ninguno y pedírselo al modelo es pedirle que se lo
+  invente), la que dejaría al modelo elegir a un cliente final, y —de momento—
+  la que pide aprobación, porque hoy la pregunta sale por el canal del dueño
+  del negocio y va atada a una conversación. Cada una retenida viaja en
+  `withheld` con su porqué, y de ahí sale el estado `partial` de la ejecución:
+  un informe al que le falta una parte y no lo dice es peor que no tenerlo.
+- **De qué bolsa sale**: de la del cliente, como una conversación, porque el
+  agente es suyo y el trabajo es para él. El asiento es `debit_schedule` y la
+  partida de Consumo se llama **Rutinas**, aparte de Conversaciones. **No suma
+  al tope del agente**: ese tope habla de lo que gasta atendiendo, y poner una
+  rutina cara no puede dejar al agente sin responder a sus clientes de
+  madrugada.
+- **Qué no puede hacer**: hablar con un cliente final. Ninguna ruta, ningún
+  campo y ninguna herramienta de la rutina nombra a uno. Lo que escribe queda
+  en `audit_log` marcado con la rutina y con la persona que la dejó puesta,
+  distinguible de la misma acción hecha en una conversación.
+- **Cuándo no corre**: si su agente no atiende se para sola con el motivo
+  escrito, y vuelve con él sin que nadie la reanude; si la bolsa está vacía, lo
+  dice; si se pasó la hora de gracia no se ejecuta tarde y la hora saltada
+  queda escrita; si falla tres ejecuciones seguidas se pausa. Una pausa que
+  puso una persona no la deshace el sistema.
+- **Dónde**: `services/schedules/` (el servicio, el cálculo de la próxima y las
+  ejecuciones), `runtime/schedule_turn.py` (la elección de herramientas y el
+  bucle), `jobs/handlers/schedule_run.py` (el trabajo) y
+  `streams/schedule_dispatch_cron.py` (el barrido por vencimiento).

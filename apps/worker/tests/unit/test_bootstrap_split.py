@@ -87,6 +87,8 @@ ALL_EXPECTED = {
     "workflow-pack-cron",
     # Spec 003
     "teammate-task-expiry-cron",
+    # Spec 087: los tickets. En ``SCHEDULER_TASK_NAMES``, su ``_spawn`` y aquí.
+    "support-ticket-lifecycle",
     # Spec 043 (Reservas): confirmaciones, liberar, terminar, caducar; el
     # avance de las ofertas de la lista; los avisos al cliente final. En los
     # tres sitios: ``SCHEDULER_TASK_NAMES``, ``_spawn`` y aquí.
@@ -113,6 +115,9 @@ ALL_EXPECTED = {
     "bag-refill-cron",
     "bag-alerts-cron",
     "ledger-reconciliation-cron",
+    # Spec 082 (requisitos 3.2 y 3.8): el barrido que dispara las rutinas
+    # vencidas, cada 30 s. En ``SCHEDULER_TASK_NAMES``, ``_spawn`` y aquí.
+    "schedule-dispatch-cron",
     # Spec 071 (2.3): cada hora, los avisos de condición que ya no pasan se resuelven.
     "attention-resolve-cron",
     # Spec 047, 51.7 (enmienda del 2026-11-10): las sugerencias semanales ya no

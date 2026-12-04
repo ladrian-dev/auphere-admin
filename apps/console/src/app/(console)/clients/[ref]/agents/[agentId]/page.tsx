@@ -214,7 +214,12 @@ export default async function AgentScreenPage({
           : undefined
       }
       advanced={advanced}
-      performance={{ performance: ok(performance), conversations: conversations ? ok(conversations) : undefined }}
+      performance={{
+        performance: ok(performance),
+        conversations: conversations ? ok(conversations) : undefined,
+        // Spec 091 (6.2): the conversations' hours in the business's zone and format; unread, unknown.
+        zone: { timeZone: client?.timezone ?? null, clock: client?.clock ?? null },
+      }}
       improvements={{ data: ok(improvements) }}
       // Spec 047 (historia 21): los Conectores se leen al montar su sección: el
       // catálogo pregunta al proveedor y no frena el resto de la pantalla.

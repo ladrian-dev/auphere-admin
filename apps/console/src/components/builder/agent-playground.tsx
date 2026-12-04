@@ -179,7 +179,7 @@ export function AgentPlayground({
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums" data-slot="playground-clock">
               <Clock aria-hidden="true" className="size-3" />
               <span className="sr-only">{t("builder.pg.time")}: </span>
-              {simTimeShort(session.now, session.timezone, locale)}
+              {simTimeShort(session.now, session.timezone, locale, session.clock)}
             </span>
           ) : null}
           {showOptions ? (
@@ -395,7 +395,7 @@ function SimPanel({
         </p>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-medium tabular-nums" data-slot="playground-now">
-            {simTimeLabel(session.now, session.timezone, locale)}
+            {simTimeLabel(session.now, session.timezone, locale, session.clock)}
           </p>
           {canSetTime && !editing ? (
             <Button

@@ -23,7 +23,8 @@ import { MoveForm } from "@/features/reservas/move-reservation";
 import { NewReservationForm, type NewPrefill, type SlotQuery } from "@/features/reservas/new-reservation";
 import { errorText } from "@/features/reservas/screen";
 import { useLocale, useT, type Locale, type T } from "@/i18n/t";
-import { addDays, hhmm, wallClock, weekStart, type LocalDate } from "@/lib/reservas-model";
+import { oneFullStop } from "@/lib/biz-clock";
+import { addDays, timeOf, timeStyle, wallClock, weekStart, type LocalDate } from "@/lib/reservas-model";
 import { haptics } from "@/motion/haptics";
 import { glassAvailable } from "@/theme/glass";
 import { useTheme } from "@/theme/theme";
@@ -91,7 +92,7 @@ export default function NuevaRoute() {
   };
   const initialDate = params.date || today || "";
   const whenOf = (date: LocalDate, start: number, tday: LocalDate, l: Locale, tt: T) =>
-    tt("reservas.dayAt", { day: relativeDay(date, tday, l, tt).toLocaleLowerCase(l), time: hhmm(start) });
+    tt("reservas.dayAt", { day: relativeDay(date, tday, l, tt).toLocaleLowerCase(l), time: timeOf(start, timeStyle(config.data, l)) });
 
   return (
     <KeyboardAwareScrollView
@@ -132,7 +133,7 @@ export default function NuevaRoute() {
                     announceArrival(r.id, r.date);
                     // Both sheets go: the reservation's is out of date now.
                     guard.leaveBoth();
-                    toast.show({ text: t("reservas.move.done", { when: whenOf(r.date, r.start, today, locale, t) }), tone: "ok" });
+                    toast.show({ text: oneFullStop(t("reservas.move.done", { when: whenOf(r.date, r.start, today, locale, t) })), tone: "ok" });
                   },
                   onError: (e) => {
                     haptics.warning();

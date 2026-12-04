@@ -109,8 +109,8 @@ function useWants() {
       if (!at) return t("reservas.wl.wants.earlier");
       const near = diffDays(today, at.date);
       return near === 0 || near === 1
-        ? t("reservas.wl.wants.earlierRel", { day: words.day(at.date), time: at.start })
-        : t("reservas.wl.wants.earlierOn", { day: weekdayDay(at.date, locale), time: at.start });
+        ? t("reservas.wl.wants.earlierRel", { day: words.day(at.date), theTime: words.theTime(at.start) })
+        : t("reservas.wl.wants.earlierOn", { day: weekdayDay(at.date, locale), theTime: words.theTime(at.start) });
     }
     if (w.desired.until) return t("reservas.wl.wants.until", { day: words.day(w.desired.until) });
     if (w.desired.date) return words.dayTitle(w.desired.date);
@@ -226,7 +226,7 @@ export function OfferCard({ offer }: { offer: SlotOffer }) {
     <li className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-4">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-medium">{t("reservas.when.span", { day: words.dayTitle(slot.local.date), from: slot.local.start, to: slot.local.end })}</p>
+          <p className="font-medium">{t("reservas.when.span", { day: words.dayTitle(slot.local.date), from: words.time(slot.local.start), to: words.time(slot.local.end) })}</p>
           <p className="truncate text-sm text-muted-foreground">
             {offer.cancelled_by_name
               ? t("reservas.wl.offer.sub", { service: slot.service?.name ?? "", staff: slot.staff?.name ?? "", name: offer.cancelled_by_name })
@@ -308,7 +308,9 @@ function CapacityWaitlist() {
                 </TableCell>
                 <TableCell className="tabular-nums">{words.people(w.party_size)}</TableCell>
                 <TableCell className="tabular-nums">
-                  {w.desired.date ? `${words.dayTitle(w.desired.date)} · ${w.desired.time ?? ""}` : t("reservas.wl.wants.any")}
+                  {w.desired.date
+                    ? [words.dayTitle(w.desired.date), w.desired.time ? words.time(w.desired.time) : null].filter(Boolean).join(" · ")
+                    : t("reservas.wl.wants.any")}
                 </TableCell>
                 <TableCell>
                   <WaitlistStatus entry={w} onOffer={() => void write(() => offerWaitlistAction({ id: w.id }), { success: t("reservas.wl.offer.done") })} />

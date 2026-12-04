@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import * as React from "react";
 
-import { Button, StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, cn } from "@nexus/ui";
+import { Button, StatusBadge, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, ZoneNote, cn, zoneOrUtc, type ClockFormat } from "@nexus/ui";
 
 import { actorName, dayLabel, groupByDay, initials, splitActor, timeLabel } from "@/components/audit/audit-model";
 import { moreLikeThisQuery } from "@/components/audit/audit-query";
@@ -34,6 +34,13 @@ type Props = {
   categories: Record<string, string>;
   /** Spec 073 (1.3): el correo de quien mira, para decir «tú». */
   me?: string;
+  /**
+   * Spec 091 (6.2, 6.4, 6.5): la auditoría de UN cliente (filtrada por él) va en la
+   * zona y el formato de su negocio, ya en el servidor. `timezone: null` es que no
+   * se pudo leer: UTC, y lo dice. Sin `business`, lo de toda la cuenta del partner,
+   * en la zona de quien mira, como siempre.
+   */
+  business?: { timezone: string | null; clock: ClockFormat | null } | null;
 };
 
 /**
@@ -47,15 +54,17 @@ type Props = {
  * (49.1, «{n} más como esta» en una fila hija). La consola las volvía a juntar
  * encima y salía «2 más como esta1 más como esta».
  */
-export function AuditTable({ first, query, people, categories, me }: Props) {
+export function AuditTable({ first, query, people, categories, me, business }: Props) {
   const t = useT();
   const locale = useLocale();
-  const timeZone = useTimeZone();
+  const viewerZone = useTimeZone();
+  const timeZone = business ? zoneOrUtc(business.timezone) : viewerZone;
+  const clock = business ? (business.clock ?? "24h") : null;
   const [items, setItems] = React.useState<AuditEntry[]>(first.items);
   const [cursor, setCursor] = React.useState<string | null>(first.next_cursor);
   const [state, setState] = React.useState<"idle" | "loading" | "error">("idle");
   // Spec 073 (1.2): el día va en su fila de grupo; cada fila, solo la hora.
-  const when = React.useCallback((at: string) => timeLabel(at, timeZone, locale), [timeZone, locale]);
+  const when = React.useCallback((at: string) => timeLabel(at, timeZone, locale, clock), [timeZone, locale, clock]);
   const day = (at: string) => {
     const label = dayLabel(at, new Date(), timeZone, locale, { today: t("hu.audit.today"), yesterday: t("hu.audit.yesterday") });
     return label.charAt(0).toUpperCase() + label.slice(1);
@@ -79,6 +88,7 @@ export function AuditTable({ first, query, people, categories, me }: Props) {
 
   return (
     <div className="overflow-hidden rounded-lg bg-card ring-1 ring-foreground/10" data-slot="audit-card">
+      {business ? <ZoneNote timeZone={business.timezone} language={locale} className="flex px-4 pt-3" /> : null}
       {/* Spec 073 (1.1): tabla fija. «Qué pasó» toma lo que queda y lo demás se corta
           con su texto entero en `title`: a 1280 px no se desplaza de lado. */}
       {/* Fija solo desde 1280 px, cuando están las seis columnas: por debajo, las filas de

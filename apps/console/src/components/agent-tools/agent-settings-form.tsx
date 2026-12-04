@@ -34,7 +34,9 @@ import {
   SelectTrigger,
   SelectValue,
   Textarea,
+  TimeField,
   formatDateTime,
+  type ClockFormat,
 } from "@nexus/ui";
 
 import { saveAgentSettingsAction } from "@/app/(console)/clients/[ref]/agent/actions";
@@ -63,15 +65,19 @@ import { buildConsolePolicySchema, groupSlotsByDay } from "./settings-schema";
 /** What the form hands over: the settings plus the two lists that live next to them. */
 type SettingsPart = { settings: ConsolePolicy; audience: AudienceIn; paymentReview?: PaymentReview };
 
-/** `agentId`: spec 030 — one of the client's agents; `undefined` is the principal. */
-type Props = { refId: string; data: AgentSettingsOut; canWrite: boolean; actor: string; agentId?: string };
+/**
+ * `agentId`: spec 030 — one of the client's agents; `undefined` is the principal.
+ * `clock`: spec 091 — the business's format, from the API; the schedule's hours
+ * are written and read in it.
+ */
+type Props = { refId: string; data: AgentSettingsOut; canWrite: boolean; actor: string; agentId?: string; clock: ClockFormat };
 
 /**
  * Structured editor of `policies.console` (CP-11 / CP-31). react-hook-form +
  * the same Zod schema the Server Action uses. Read-only roles see the form
  * disabled with a hint. Save → draft toast with a "publish" link.
  */
-export function AgentSettingsForm({ refId, data, canWrite, actor, agentId }: Props) {
+export function AgentSettingsForm({ refId, data, canWrite, actor, agentId, clock }: Props) {
   const t = useT();
   const locale = useLocale();
   const router = useRouter();
@@ -424,7 +430,7 @@ export function AgentSettingsForm({ refId, data, canWrite, actor, agentId }: Pro
                     ) : null}
                   </div>
                   {slots.map(({ index }) => (
-                    <SlotRow key={weekly.fields[index]?.id ?? index} index={index} day={day} canWrite={canWrite} onRemove={() => weekly.remove(index)} />
+                    <SlotRow key={weekly.fields[index]?.id ?? index} index={index} day={day} canWrite={canWrite} clock={clock} onRemove={() => weekly.remove(index)} />
                   ))}
                 </li>
               ))}
@@ -665,8 +671,10 @@ function toggle(list: EscalationTrigger[], item: EscalationTrigger, on: boolean)
   return ESCALATION_TRIGGERS.filter((x) => set.has(x));
 }
 
-function SlotRow({ index, day, canWrite, onRemove }: { index: number; day: Weekday; canWrite: boolean; onRemove: () => void }) {
+function SlotRow({ index, day, canWrite, clock, onRemove }: { index: number; day: Weekday; canWrite: boolean; clock: ClockFormat; onRemove: () => void }) {
   const t = useT();
+  const language = useLocale();
+  const width = clock === "12h" ? "w-36" : "w-32";
   const dayLabel = t(`agentSettings.day.${day}`);
   return (
     <div className="flex flex-wrap items-start gap-2">
@@ -676,7 +684,17 @@ function SlotRow({ index, day, canWrite, onRemove }: { index: number; day: Weekd
           <FormItem className="min-w-0">
             <FormLabel className="sr-only">{`${dayLabel} · ${t("agentSettings.schedule.open")}`}</FormLabel>
             <FormControl>
-              <Input type="time" step={60} className="w-32 font-mono tabular-nums" {...field} />
+              <TimeField
+                value={field.value}
+                onValueChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                ref={field.ref}
+                disabled={field.disabled}
+                clock={clock}
+                language={language}
+                className={width}
+              />
             </FormControl>
             <FormMessage />
           </FormItem>
@@ -691,7 +709,17 @@ function SlotRow({ index, day, canWrite, onRemove }: { index: number; day: Weekd
           <FormItem className="min-w-0">
             <FormLabel className="sr-only">{`${dayLabel} · ${t("agentSettings.schedule.close")}`}</FormLabel>
             <FormControl>
-              <Input type="time" step={60} className="w-32 font-mono tabular-nums" {...field} />
+              <TimeField
+                value={field.value}
+                onValueChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                ref={field.ref}
+                disabled={field.disabled}
+                clock={clock}
+                language={language}
+                className={width}
+              />
             </FormControl>
             <FormMessage />
           </FormItem>

@@ -1,3 +1,5 @@
+import { timeSaid, type ClockStyle } from "@nexus/ui/lib/clock";
+
 import { WEEKDAYS, type Weekday } from "@/lib/backend/reservas";
 
 /**
@@ -118,9 +120,52 @@ export function toMinutes(time: string): number {
   return Number(h) * 60 + Number(m);
 }
 
+/** Minutes of the day → `HH:MM`, the wire format (to show it, {@link minutesLabel}). */
 export function fromMinutes(minutes: number): string {
   const m = ((minutes % 1440) + 1440) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/**
+ * How an hour of the business is read (spec 091, requisito 1.4): its format
+ * (`clock`, which only the API decides) and the console's words for it
+ * («p. m.» or «PM»). The hours themselves stay `HH:MM`: values, comparisons and
+ * the API never see this.
+ */
+export type TimeStyle = ClockStyle;
+
+const SAID_RE = /^([01]\d|2[0-3]):([0-5]\d)$|^24:00$/;
+
+/**
+ * `"15:00"` → «3:00 p. m.» (12 h) or «15:00» (24 h); «24:00», a day's close, is
+ * midnight. What is not an hour comes back as it came. Without a `clock` (an
+ * API from before 091), 24 h, as it always read.
+ */
+export function timeLabel(time: string, style: TimeStyle): string {
+  if (!SAID_RE.test(time)) return time;
+  const clock = style.clock === "12h" ? "12h" : "24h";
+  return timeSaid(Number(time.slice(0, 2)), Number(time.slice(3)), { clock, language: style.language });
+}
+
+/**
+ * Whether the hour reads as «la 1» (spec 091, contracts/clock.md): only the 1
+ * — 1:xx a. m. or p. m. — in 12 h. In 24 h it is always «las», «a las 13:00».
+ */
+export function isOneOClock(time: string, style: Pick<TimeStyle, "clock">): boolean {
+  return style.clock === "12h" && SAID_RE.test(time) && Number(time.slice(0, 2)) % 12 === 1;
+}
+
+/**
+ * Spec 091: an hour in 12 h ends in «a. m.» or «p. m.», and that period is also
+ * the sentence's — «… es a la 1:30 p. m.», never «p. m..». English «PM» has none.
+ */
+export function onePeriod(text: string): string {
+  return text.replace(/([ap]\. m\.)\./g, "$1");
+}
+
+/** Minutes of the day, read: the grid's rows and its «now». */
+export function minutesLabel(minutes: number, style: TimeStyle): string {
+  return timeLabel(fromMinutes(minutes), style);
 }
 
 /** «45 min», «1 h», «1 h 30 min» — the same in Spanish and English. */
@@ -212,7 +257,7 @@ export function relativeDay(day: string, today: string, locale: Locale, words: R
   return shortDay(day, locale);
 }
 
-/** An instant (ISO, UTC) as a local day and hour of the business. */
+/** An instant (ISO, UTC) as a local day and `HH:MM` of the business; read the hour with {@link timeLabel}. */
 export function instantLocal(iso: string, timeZone: string): { date: string; time: string } {
   const clock = localClock(new Date(iso), timeZone);
   return { date: clock.date, time: fromMinutes(clock.minutes) };

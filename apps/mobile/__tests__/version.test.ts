@@ -8,7 +8,9 @@ import { join } from "node:path";
  * Play's internal track. Spec 047 (T171, 50.8): Agentes, Negocio and the
  * corrections are new screens and new data, so they come as 1.2.0 through the
  * stores; over the air only fixes. Spec 069 (Requisito 22.1): the new design and its
- * native modules (SVG, Skia) come as 1.3.0, through the stores only.
+ * native modules (SVG, Skia) come as 1.3.0, through the stores only. Spec 087: Android
+ * like the demo brings native code (`plugins/with-high-refresh-rate.js`, the
+ * MainActivity), so it comes as 1.3.1, through the stores only.
  */
 const ROOT = join(__dirname, "..");
 const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
@@ -18,12 +20,12 @@ const eas = JSON.parse(read("eas.json")) as {
 };
 
 describe("the app's version (R19.1)", () => {
-  it("is 1.3.0 in the app config and in package.json (spec 069, R22.1)", () => {
-    expect(read("app.config.ts")).toMatch(/version: "1\.3\.0"/);
-    expect((JSON.parse(read("package.json")) as { version: string }).version).toBe("1.3.0");
+  it("is 1.3.1 in the app config and in package.json (spec 087, native code in the MainActivity)", () => {
+    expect(read("app.config.ts")).toMatch(/version: "1\.3\.1"/);
+    expect((JSON.parse(read("package.json")) as { version: string }).version).toBe("1.3.1");
   });
 
-  it("the native runtime follows the version, so an older install gets nothing of 1.3.0 over the air", () => {
+  it("the native runtime follows the version, so an older install gets nothing of 1.3.1 over the air", () => {
     expect(read("app.config.ts")).toMatch(/runtimeVersion: \{ policy: "appVersion" \}/);
   });
 });

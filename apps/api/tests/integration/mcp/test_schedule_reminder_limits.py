@@ -228,8 +228,14 @@ async def test_no_policy_reaches_beyond_a_year(db_session, two_tenants, mcp_regi
     assert await _reminders(a) == []
 
 
-async def test_a_run_at_without_offset_counts_as_utc(db_session, two_tenants, mcp_registry):
-    """The LLM sometimes drops the offset; that must not crash the check."""
+async def test_a_run_at_without_offset_counts_in_the_business_zone(
+    db_session, two_tenants, mcp_registry
+):
+    """The LLM sometimes drops the offset; that must not crash the check.
+
+    Spec 091 (3.4): without an offset it is the business's local time. This
+    tenant is in UTC, so it lands on the same instant; Caracas is covered in
+    ``apps/mcp/tests/test_091_tool_times.py``."""
     a = two_tenants["a"]
     await seed_reminder_policy(db_session, tenant_id=a, templates=[TEMPLATE])
     cust, conv = await _customer_conversation(db_session, a)

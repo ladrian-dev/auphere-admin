@@ -54,7 +54,7 @@ export function Fab({
       onPress={onPress}
       testID={testID}
       hitSlop={4}
-      android_ripple={{ color: colors.primaryDeep, foreground: true }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [
         styles.center,
         styles.shadow,
@@ -64,7 +64,8 @@ export function Fab({
           borderRadius: radius,
           backgroundColor: pressed && Platform.OS === "ios" ? colors.primaryDeep : colors.primary,
           paddingHorizontal: showLabel ? 16 : 0,
-          shadowColor: colors.foreground,
+          // Dark in both themes: the text colour would draw a light halo in dark (spec 087).
+          shadowColor: colors.brandGround,
         },
       ]}
     >

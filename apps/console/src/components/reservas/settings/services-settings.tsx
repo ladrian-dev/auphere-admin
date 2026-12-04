@@ -35,10 +35,10 @@ import { useDiscardGuard } from "@/components/use-discard-guard";
 import type { MessageKey } from "@/i18n/messages";
 import { amountInput, minorDigits, parseAmount } from "@/lib/amount";
 import type { Price, PriceKind } from "@/lib/backend/business-sections";
-import type { ReservasService, ServicePatch, StaffMember, WeekHours } from "@/lib/backend/reservas";
+import type { ReservasNotices, ReservasNoticesPatch, ReservasService, ServicePatch, StaffMember, WeekHours } from "@/lib/backend/reservas";
 import { CATEGORY_MAX, NAME_MAX } from "@/lib/business-rules";
 
-import { useReservas } from "../context";
+import { useReservas, useWords } from "../context";
 import { formatMinutes } from "../model/dates";
 import { sameWeek, weekInvalidDays } from "../model/hours";
 import { useIdempotencyKey } from "../model/idempotency";
@@ -90,6 +90,10 @@ export function ServicesSettings() {
   );
 }
 
+/**
+ * Recordatorios (spec 043; spec 091, requisito 5): the two switches of today
+ * decide *what* a notice says (5.2); «Cuándo avisar», *when* it goes out.
+ */
 function Reminders() {
   const { t, settings } = useReservas();
   const { patch, busy } = useSettingsPatch();
@@ -111,7 +115,182 @@ function Reminders() {
         disabled={busy}
         onChange={(on) => void patch({ confirmation: { enabled: on } })}
       />
+      {settings.notices ? <WhenToNotify notices={settings.notices} /> : null}
     </Section>
+  );
+}
+
+type NoticeName = "first" | "second";
+type QuietEnd = "from" | "until";
+const NOTICE_FIELDS = new Set(["notices.first.hours", "notices.second.hours", "notices.quiet.from", "notices.quiet.until"]);
+/** The 422s this group says next to their field; any other refusal is a toast. */
+const inlineNoticeField = (field: string) => NOTICE_FIELDS.has(field);
+
+/** `min`…`max`, keeping a stored value off the range in its place so the dropdown never drops it. */
+function hourRange(min: number, max: number, current: number): number[] {
+  const out: number[] = [];
+  for (let h = min; h <= max; h += 1) out.push(h);
+  return out.includes(current) ? out : [...out, current].sort((x, y) => x - y);
+}
+
+/**
+ * What was just chosen in a dropdown shows at once, until the new read arrives
+ * (`over` is the value it was chosen over); a refusal puts back what is stored
+ * (the pattern of `AgentNoticeSettings`).
+ */
+function useChosen(current: number) {
+  const [chosen, setChosen] = React.useState<{ value: number; over: number } | null>(null);
+  return {
+    shown: chosen && chosen.over === current ? chosen.value : current,
+    choose: (value: number) => setChosen({ value, over: current }),
+    drop: () => setChosen(null),
+  };
+}
+
+/**
+ * «Cuándo avisar» (spec 091, T045; requisitos 5.1 and 5.6): the first and the
+ * second notice, each with its switch and its hours between the server's `min`
+ * and `max`, and the quiet window — no switch, it cannot be turned off — with
+ * its hours in the business's format. Each change saves at once; a 422 is said
+ * next to the field the API names.
+ */
+function WhenToNotify({ notices }: { notices: ReservasNotices }) {
+  const { t } = useReservas();
+  const words = useWords();
+  const { patch, busy, refused } = useSettingsPatch({ inline: inlineNoticeField });
+  // What the last save sent: a 422 on `notices.second.hours` says one of two things.
+  const [sent, setSent] = React.useState<ReservasNoticesPatch>({});
+  const first = useChosen(notices.first.hours);
+  const second = useChosen(notices.second.hours);
+  const from = useChosen(notices.quiet.from);
+  const until = useChosen(notices.quiet.until);
+  const chosen = { first, second, from, until };
+  const hourOf = (h: number) => `${String(h).padStart(2, "0")}:00`;
+
+  const save = (body: ReservasNoticesPatch, undo?: () => void) => {
+    setSent(body);
+    void patch({ notices: body }).then((ok) => {
+      if (!ok) undo?.();
+    });
+  };
+
+  /** The sentence of a refusal, from its field and what was sent — never the API's text. */
+  const errorFor = (field: string): string | null => {
+    if (refused !== field) return null;
+    switch (field) {
+      case "notices.first.hours":
+        return t("reservas.settings.notices.error.first", { min: notices.first.min, max: notices.first.max });
+      case "notices.second.hours": {
+        // The same field says two things: out of its range, or not closer than the first.
+        const f = sent.first?.hours ?? notices.first.hours;
+        const s = sent.second?.hours ?? notices.second.hours;
+        const inRange = s >= notices.second.min && s <= notices.second.max;
+        return inRange && s >= f
+          ? t("reservas.settings.notices.error.secondBeforeFirst")
+          : t("reservas.settings.notices.error.second", { min: notices.second.min, max: notices.second.max });
+      }
+      case "notices.quiet.from":
+        return t("reservas.settings.quiet.error.from", { low: words.theTime(hourOf(notices.quiet.from_min)), high: words.theTime(hourOf(notices.quiet.from_max)) });
+      case "notices.quiet.until":
+        return t("reservas.settings.quiet.error.until", { low: words.theTime(hourOf(notices.quiet.until_min)), high: words.theTime(hourOf(notices.quiet.until_max)) });
+      default:
+        return null;
+    }
+  };
+
+  const notice = (name: NoticeName) => {
+    const n = notices[name];
+    const pick = chosen[name];
+    const id = `reservas-notice-${name}`;
+    const error = errorFor(`notices.${name}.hours`);
+    return (
+      <SwitchRow
+        key={name}
+        id={id}
+        label={t(`reservas.settings.notices.${name}`)}
+        hint={t("reservas.settings.notices.range", { min: n.min, max: n.max })}
+        checked={n.enabled}
+        disabled={busy}
+        onChange={(on) => save({ [name]: { enabled: on } })}
+        error={error}
+        control={
+          <NativeSelect
+            aria-labelledby={`${id}-label`}
+            aria-describedby={[error ? `${id}-error` : null, `${id}-hint`].filter(Boolean).join(" ")}
+            aria-invalid={error ? true : undefined}
+            value={pick.shown}
+            // Not `disabled`: it would drop the focus of the select it is on.
+            aria-disabled={busy || undefined}
+            onChange={(e) => {
+              if (busy) return;
+              const hours = Number(e.target.value);
+              pick.choose(hours);
+              save({ [name]: { hours } }, pick.drop);
+            }}
+            wrapperClassName="w-32"
+          >
+            {hourRange(n.min, n.max, n.hours).map((h) => (
+              <option key={h} value={h}>
+                {t("reservas.settings.notices.hours", { hours: h })}
+              </option>
+            ))}
+          </NativeSelect>
+        }
+      />
+    );
+  };
+
+  const end = (name: QuietEnd) => {
+    const q = notices.quiet;
+    const pick = chosen[name];
+    const [min, max] = name === "from" ? [q.from_min, q.from_max] : [q.until_min, q.until_max];
+    return (
+      <Field label={t(`reservas.settings.quiet.${name}`)} error={errorFor(`notices.quiet.${name}`)}>
+        {(a11y) => (
+          <NativeSelect
+            {...a11y}
+            value={pick.shown}
+            aria-disabled={busy || undefined}
+            onChange={(e) => {
+              if (busy) return;
+              const hour = Number(e.target.value);
+              pick.choose(hour);
+              save({ quiet: { [name]: hour } }, pick.drop);
+            }}
+            wrapperClassName="w-full"
+          >
+            {hourRange(min, max, q[name]).map((h) => (
+              <option key={h} value={h}>
+                {words.time(hourOf(h))}
+              </option>
+            ))}
+          </NativeSelect>
+        )}
+      </Field>
+    );
+  };
+
+  return (
+    <div className="min-w-0 border-t border-border pt-4">
+      <fieldset className="grid min-w-0 gap-4" aria-describedby="reservas-notices-body">
+        <legend className="mb-1 text-sm font-medium text-balance">{t("reservas.settings.notices.title")}</legend>
+        <p id="reservas-notices-body" className="text-xs text-pretty text-muted-foreground">
+          {t("reservas.settings.notices.body")}
+        </p>
+        {notice("first")}
+        {notice("second")}
+        <fieldset className="grid min-w-0 gap-2" aria-describedby="reservas-quiet-hint">
+          <legend className="mb-2 text-sm font-medium text-balance">{t("reservas.settings.quiet.title")}</legend>
+          <div className="grid min-w-0 grid-cols-2 gap-4">
+            {end("from")}
+            {end("until")}
+          </div>
+          <p id="reservas-quiet-hint" className="text-xs text-pretty text-muted-foreground">
+            {t("reservas.settings.quiet.hint")}
+          </p>
+        </fieldset>
+      </fieldset>
+    </div>
   );
 }
 

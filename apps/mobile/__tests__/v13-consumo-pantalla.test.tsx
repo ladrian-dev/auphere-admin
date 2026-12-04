@@ -55,18 +55,18 @@ function element(p: P) {
 
 describe("how long the balance lasts (R18.1)", () => {
   it.each([
-    [11, "Para unos 11 días, al ritmo de los últimos 7 días."],
-    [125, "Para unos 4 meses, al ritmo de los últimos 7 días."],
-    [1.2, "Para 1 día, al ritmo de los últimos 7 días."],
-    [0.5, "Para menos de un día, al ritmo de los últimos 7 días."],
-  ])("%s days left: «%s»", async (days, line) => {
+    [11, "Para unos 11 días"],
+    [125, "Para unos 4 meses"],
+    [1.2, "Para 1 día"],
+    [0.5, "Para menos de un día"],
+  ])("%s days left: «%s · hasta el …»", async (days, lasts) => {
     await render(element({ summary: summary({ balance: { assigned: true, remaining_cents: 3013, cap_cents: 5000, days_left: days, month_days_left: 24, currency: "USD" } }) }));
-    expect(screen.getByText(line)).toBeTruthy();
+    expect(screen.getByText(new RegExp(`^${lasts} · hasta el `))).toBeTruthy();
   });
 
   it("the date it runs out and the month it covers stay (spec 044, R13.1; 042)", async () => {
     await render(element({}));
-    expect(screen.getByText("Te alcanza hasta el lunes 19")).toBeTruthy();
+    expect(screen.getByText("Para unos 11 días · hasta el lunes 19")).toBeTruthy();
     expect(screen.getByRole("progressbar", { name: "Días del mes que cubre el saldo" })).toBeTruthy();
   });
 
@@ -81,10 +81,19 @@ describe("how long the balance lasts (R18.1)", () => {
   });
 });
 
+describe("the order (owner, 2026-12-01)", () => {
+  it("the spend comes first, the balance under it", async () => {
+    await render(element({}));
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf("usage-chart")).toBeGreaterThan(-1);
+    expect(tree.indexOf("usage-chart")).toBeLessThan(tree.indexOf("usage-balance"));
+  });
+});
+
 describe("whom to ask, as text (R18.2)", () => {
   it.each<Locale>(["es", "en"])("«Pídeselo a {partner}» and nothing to press or follow (%s)", async (locale) => {
     await render(element({ locale }));
-    expect(screen.getByText(locale === "es" ? "¿Necesitas más saldo? Pídeselo a Amacrux." : "Need more balance? Ask Amacrux.")).toBeTruthy();
+    expect(screen.getByText(locale === "es" ? "¿Más saldo? Pídeselo a Amacrux." : "Need more balance? Ask Amacrux.")).toBeTruthy();
     for (const word of [/recargar/i, /comprar/i, /top[- ]?up/i, /\bbuy\b/i]) {
       expect(screen.queryAllByText(word)).toHaveLength(0);
       expect(screen.queryByRole("button", { name: word })).toBeNull();

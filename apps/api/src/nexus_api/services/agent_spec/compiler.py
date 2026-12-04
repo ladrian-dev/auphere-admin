@@ -28,11 +28,14 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from nexus_api.core.guardrails.untrusted import neutralise_tags
 from nexus_api.services.agent_spec.schema import AgentSpec, CustomTrigger
 from nexus_api.services.business.compilation import Facts, compile_prompt, render_facts
+
+if TYPE_CHECKING:
+    from nexus_api.services.business.profile import ClockFormat
 
 #: Las familias con variante propia. Cualquier otra usa la de por defecto.
 FAMILIES: Final = ("default", "anthropic")
@@ -345,7 +348,10 @@ _NOT_A_TIME_AFTER: Final = re.compile(
 #: Una frase del horario: un punto entre dígitos («10.30») no la corta.
 _HOURS_SENTENCE: Final = re.compile(r"[!?;\n]+|\.(?!\d)")
 #: Una hora de la ficha («10:00»), sin los dígitos de una fecha, una dirección o un teléfono.
-_CLOCK: Final = re.compile(r"(?<![\d/])(\d{1,2})[:.](\d{2})(?!\d)")
+#: Spec 091: en un negocio de 12 h la ficha la dice con su marca («5:30 p. m.», «5:30 PM»).
+_CLOCK: Final = re.compile(
+    r"(?<![\d/])(\d{1,2})[:.](\d{2})(?!\d)(?:\s?(?P<mark>[ap])\.?\s?m\.?(?!\w))?", re.I
+)
 #: El horario propio de una sede, en su línea de la ficha (``load_facts``).
 _PLACE_HOURS: Final = re.compile(r"Horario propio:\s*(.*)$")
 #: Un importe con la gramática de la ficha y de quien escribe: grupos de tres dígitos son
@@ -667,10 +673,25 @@ def _quote(text: str, limit: int = 90) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
 
 
+def _clock_hours(text: str) -> set[int]:
+    """Las horas de reloj de un texto de la ficha, en 24 h: «17:30» y «5:30 p. m.»
+    son las 17; «12:00 a. m.», las 0 (spec 091)."""
+    hours: set[int] = set()
+    for match in _CLOCK.finditer(text):
+        hour, mark = int(match.group(1)), (match.group("mark") or "").lower()
+        if mark == "a":
+            hour = 0 if hour == 12 else hour
+        elif mark == "p":
+            hour = hour if hour == 12 else hour + 12
+        hours.add(hour)
+    return hours
+
+
 def _hours_in(text: str) -> set[int]:
-    """Las horas de un texto de horario de la ficha: las de sus «10:00»; si no tiene
-    ninguna (una frase de antes), sus números de una o dos cifras."""
-    clock = {int(h) for h, _m in _CLOCK.findall(text)}
+    """Las horas de un texto de horario de la ficha: las de sus «10:00» (o «10:00
+    a. m.»); si no tiene ninguna (una frase de antes), sus números de una o dos
+    cifras."""
+    clock = _clock_hours(text)
     return clock or {int(n) for n in re.findall(r"(?<!\d)\d{1,2}(?!\d)", text)}
 
 
@@ -684,7 +705,7 @@ def _ficha_hours(facts: Facts) -> set[int] | None:
             texts.append(own.group(1))
     hours: set[int] = set().union(*(_hours_in(t) for t in texts)) if texts else set()
     for line in facts.special_dates:
-        hours |= {int(h) for h, _m in _CLOCK.findall(line)}
+        hours |= _clock_hours(line)
     return hours if texts or hours else None
 
 
@@ -722,6 +743,95 @@ def _hours_said(text: str, known: set[int] | None) -> str | None:
             if known is None or not all(_same_hour(h, known) for h in said):
                 return match.group(0).strip()
     return None
+
+
+# ── el formato de hora que piden las instrucciones (spec 091, 3.6) ──────────
+
+#: «formato de 24 horas», «formato 24h», «reloj de 24 horas», «formato horario de 12
+#: horas»; en inglés, «24-hour format», «12h clock». Sin «formato» o «reloj» no es una
+#: instrucción de formato: «las 24 horas», «24 horas de antelación», «horario de 24 horas».
+_FORMAT_NUMBER: Final = re.compile(
+    r"\b(?:formato|reloj)(?:\s+horario)?\s+(?:de\s+)?(?P<es>12|24)\s*(?:h|hs|horas)\b"
+    r"|\b(?P<en>12|24)[\s-]?(?:h|hr|hour)s?\s+(?:format|clock)\b",
+    re.I,
+)
+#: «usa a. m. y p. m.», «con am/pm», «use AM/PM»: la pareja, detrás de un verbo que
+#: la pide. «pregunta si es a. m. o p. m.» no pide un formato.
+_FORMAT_MARKS: Final = re.compile(
+    r"\b(?:usa|usar|uses|use|utiliza|utilizar|utilices|emplea|emplear|escribe|escribir|"
+    r"escribas|pon|poner|di|decir|digas|con|formato|format|write|say|with)\b"
+    r"[^.\n;:!?]{0,25}?"
+    r"(?<![\w.])a\.?\s?m\.?\s*(?:/|\by\b|\bo\b|\bni\b|\band\b|\bor\b)\s*p\.?\s?m\.?(?!\w)",
+    re.I,
+)
+#: «No uses el …», «Nunca uses …», «Don't use the …»: la instrucción pide el otro.
+_FORMAT_NEGATION: Final = re.compile(
+    r"\b(?:no|nunca|jam[aá]s|never|not|don'?t)\s+(?:[\w']+\s+){0,3}$", re.I
+)
+#: El final de una frase. El punto de «a. m.» no lo es: detrás va minúscula.
+_FORMAT_SENTENCE_END: Final = re.compile(r"[!?;\n]+|\.(?=\s+[A-ZÁÉÍÓÚÜÑ¿¡«\"]|\s*$)")
+#: Hasta dónde se cita una frase larga a cada lado de la instrucción.
+_FORMAT_CONTEXT: Final = 60
+
+
+def _cite(text: str, start: int, end: int) -> str:
+    """La frase de ``text`` que contiene ``[start, end)``, entera y en una línea. Si es
+    muy larga, la instrucción con algo de contexto a cada lado y «…»."""
+    left, right = 0, len(text)
+    for boundary in _FORMAT_SENTENCE_END.finditer(text):
+        if boundary.end() <= start:
+            left = boundary.end()
+        elif boundary.start() >= end:
+            right = boundary.start()
+            break
+    if right - left > 3 * _FORMAT_CONTEXT:
+        lo, hi = max(left, start - _FORMAT_CONTEXT), min(right, end + _FORMAT_CONTEXT)
+        lo = lo if lo == left else text.find(" ", lo, start) + 1 or lo
+        cut = text.rfind(" ", end, hi)
+        hi = hi if hi == right or cut < 0 else cut
+        quoted = " ".join(text[lo:hi].split())
+        return ("…" if lo > left else "") + quoted + ("…" if hi < right else "")
+    return " ".join(text[left:right].split())
+
+
+def format_asked(text: str, clock: ClockFormat) -> str | None:
+    """La frase de ``text`` que impone un formato de hora distinto de ``clock`` (el
+    efectivo del negocio), o ``None``. Solo cuentan las instrucciones explícitas de
+    formato (research D6): una hora suelta («16:00») no lo es.
+
+    Una instrucción negada («No uses el formato de 24 horas») pide el otro formato.
+    La usan ``incoherences`` y el paso de despliegue ``scripts/recompile_12h.py``."""
+    found: list[tuple[int, int, ClockFormat]] = []
+    for match in _FORMAT_NUMBER.finditer(text):
+        number = match.group("es") or match.group("en")
+        found.append((match.start(), match.end(), "12h" if number == "12" else "24h"))
+    for match in _FORMAT_MARKS.finditer(text):
+        found.append((match.start(), match.end(), "12h"))
+    for start, end, asked in sorted(found):
+        if _FORMAT_NEGATION.search(text[:start]):
+            asked = "24h" if asked == "12h" else "12h"
+        if asked != clock:
+            return _cite(text, start, end)
+    return None
+
+
+def _format_detail(cited: str, clock: ClockFormat) -> str:
+    """«formato de hora «…»; en este negocio, «3:00 p. m.»». Con las palabras de la
+    revisión, en español, como las demás incoherencias."""
+    from nexus_api.services.business.clock import time_said
+
+    return f"formato de hora «{cited}»; en este negocio, «{time_said(15, 0, clock=clock, language='es')}»"
+
+
+def format_requests(spec: AgentSpec, clock: ClockFormat) -> list[tuple[str, str]]:
+    """Los textos del partner que imponen otro formato de hora que ``clock`` (3.6):
+    ``(puntero, frase)``. Lo usa ``scripts/recompile_12h.py --dry-run``."""
+    found: list[tuple[str, str]] = []
+    for pointer, text in _texts(spec):
+        cited = format_asked(text, clock)
+        if cited is not None:
+            found.append((pointer, cited))
+    return found
 
 
 def _value(raw: str) -> Decimal:
@@ -769,6 +879,12 @@ def incoherences(
                 found.append(
                     Incoherence("contradicts_business", pointer, f"horario «{said_hours}»")
                 )
+            # Spec 091 (3.6, research D6): un formato de hora distinto del del negocio.
+            cited = format_asked(text, facts.clock)
+            if cited is not None:
+                found.append(
+                    Incoherence("contradicts_business", pointer, _format_detail(cited, facts.clock))
+                )
             for match in _PRICE.finditer(text):
                 if _amount_of(match) not in prices:
                     found.append(
@@ -813,6 +929,8 @@ __all__ = [
     "compile_spec",
     "family_of",
     "forbids_agenda",
+    "format_asked",
+    "format_requests",
     "incoherences",
     "promises_in",
     "uncovered_promises",

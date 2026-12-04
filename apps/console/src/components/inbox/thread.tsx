@@ -8,6 +8,7 @@ import type { InboxThreadItem } from "@/lib/backend/inbox";
 
 import { escalatedText, eventText } from "./event-text";
 import { clock, dayLabel, withDaySeparators } from "./inbox-model";
+import { useInboxZone } from "./inbox-zone";
 import type { LoadCommentPost } from "./comment-post";
 import { MessageBubble } from "./message-bubble";
 
@@ -44,6 +45,7 @@ export function Thread({
 }) {
   const t = useT();
   const locale = useLocale();
+  const zone = useInboxZone();
   const ref = React.useRef<HTMLDivElement>(null);
   const atBottom = React.useRef(true);
   const lastId = items[items.length - 1]?.id;
@@ -53,7 +55,7 @@ export function Thread({
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [lastId]);
 
-  const rows = withDaySeparators(items);
+  const rows = withDaySeparators(items, zone);
   return (
     <div
       ref={ref}
@@ -77,7 +79,7 @@ export function Thread({
       ) : null}
       {rows.map((row) => {
         if (row.kind === "day") {
-          const d = dayLabel(row.at, now, locale);
+          const d = dayLabel(row.at, now, locale, zone);
           return (
             <p key={row.key} className="self-center py-1 text-xs font-medium text-muted-foreground">
               {d.kind === "today" ? t("inbox.time.today") : d.kind === "yesterday" ? t("inbox.time.yesterday") : d.text}
@@ -86,7 +88,7 @@ export function Thread({
         }
         const item = row.item;
         return item.type === "event" ? (
-          <EventLine key={row.key} item={item} time={clock(item.at, locale)} />
+          <EventLine key={row.key} item={item} time={clock(item.at, locale, zone)} />
         ) : (
           <MessageBubble
             key={row.key}

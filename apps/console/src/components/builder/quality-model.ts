@@ -1,3 +1,5 @@
+import { timeSaid, wallTime as wallClock, type ClockFormat, type ClockLanguage } from "@nexus/ui/lib/clock";
+
 import type { MessageKey } from "@/i18n/messages";
 import { TEST_STOPS, type AgentTest, type ReviewFix, type TestStatus, type TestStop, type TestTurn } from "@/lib/backend/agent-quality-types";
 import type { AgentModel } from "@/lib/backend/models";
@@ -43,36 +45,41 @@ export async function waitForJob<J extends Job>(
   }
 }
 
-/** «mar, 27 oct, 11:20» en la zona del negocio. */
-export function simTimeLabel(now: string, timezone: string, locale: string): string {
+/**
+ * La hora simulada en la zona del negocio y en su formato (spec 091, 1.4): el
+ * `clock` de la sesión, que decide la API. Sin él (una API de antes de la 091),
+ * 24 h, que es como se leía.
+ */
+type SimClock = { at: Date; zone: string; language: ClockLanguage; said: string };
+
+function simClock(now: string, timezone: string, locale: string, clock: ClockFormat): SimClock | null {
   const at = new Date(now);
-  if (Number.isNaN(at.getTime())) return now;
+  if (Number.isNaN(at.getTime())) return null;
+  let zone = timezone;
   try {
-    return new Intl.DateTimeFormat(locale, {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: timezone,
-    }).format(at);
+    new Intl.DateTimeFormat(locale, { timeZone: zone });
   } catch {
-    return at.toISOString();
+    zone = "UTC";
   }
+  const language: ClockLanguage = locale.toLowerCase().startsWith("en") ? "en" : "es";
+  const wall = wallClock(at, zone);
+  return { at, zone, language, said: timeSaid(wall.hour, wall.minute, { clock: clock === "12h" ? "12h" : "24h", language }) };
 }
 
-/** «Mar 11:20» en la zona del negocio: la hora del chat de prueba, como el prototipo. */
-export function simTimeShort(now: string, timezone: string, locale: string): string {
-  const at = new Date(now);
-  if (Number.isNaN(at.getTime())) return now;
-  try {
-    const parts = new Intl.DateTimeFormat(locale, { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: timezone }).formatToParts(at);
-    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-    const day = get("weekday").replace(/\.$/, "");
-    return `${day.charAt(0).toUpperCase()}${day.slice(1)} ${get("hour")}:${get("minute")}`;
-  } catch {
-    return at.toISOString();
-  }
+/** «mar, 27 oct, 11:20 a. m.» o «mar, 27 oct, 11:20», en la zona del negocio. */
+export function simTimeLabel(now: string, timezone: string, locale: string, clock: ClockFormat = "24h"): string {
+  const sim = simClock(now, timezone, locale, clock);
+  if (!sim) return now;
+  const day = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: sim.zone }).format(sim.at);
+  return `${day}, ${sim.said}`;
+}
+
+/** «Mar 11:20 a. m.» o «Mar 11:20» en la zona del negocio: la hora del chat de prueba, como el prototipo. */
+export function simTimeShort(now: string, timezone: string, locale: string, clock: ClockFormat = "24h"): string {
+  const sim = simClock(now, timezone, locale, clock);
+  if (!sim) return now;
+  const day = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: sim.zone }).format(sim.at).replace(/\.$/, "");
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)} ${sim.said}`;
 }
 
 /**

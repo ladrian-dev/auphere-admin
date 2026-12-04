@@ -3,9 +3,9 @@
 import { Plus, X } from "lucide-react";
 import * as React from "react";
 
-import { Button, Input } from "@nexus/ui";
+import { Button, TimeField, type ClockFormat } from "@nexus/ui";
 
-import { useT } from "@/i18n/client";
+import { useLocale, useT } from "@/i18n/client";
 
 import { DAYS, dayName, summarise, type Hours, type Day } from "./hours";
 
@@ -22,9 +22,14 @@ import { DAYS, dayName, summarise, type Hours, type Day } from "./hours";
  *   lado que ya no significan nada es una fila que se contradice.
  * - **No hay campo «Sábados».** Existía porque el horario era texto libre y
  *   los sábados no cabían en la cadena. Aquí el sábado es un día más.
+ *
+ * Spec 091 (2.2): las horas se escriben a mano («3pm», «15:00») y se leen en
+ * el formato del negocio (`clock`, de la API).
  */
-export function HoursField({ value, onChange }: { value: Hours; onChange: (h: Hours) => void }) {
+export function HoursField({ value, onChange, clock }: { value: Hours; onChange: (h: Hours) => void; clock: ClockFormat }) {
   const t = useT();
+  const language = useLocale();
+  const time = { clock, language, hideLabel: true, className: clock === "12h" ? "w-32" : "w-28" } as const;
   const [resumido, setResumido] = React.useState(false);
 
   function set(day: Day, slot: Hours[Day]) {
@@ -40,22 +45,20 @@ export function HoursField({ value, onChange }: { value: Hours; onChange: (h: Ho
       <legend className="text-sm font-medium">{t("wizard.hours.legend")}</legend>
 
       {resumido ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="w-32 shrink-0 text-sm">{t("wizard.hours.everyDay")}</span>
-          <Input
-            type="time"
+        <div className="flex flex-wrap items-start gap-2">
+          <span className="w-32 shrink-0 pt-2 text-sm">{t("wizard.hours.everyDay")}</span>
+          <TimeField
+            {...time}
             value={primero.from}
-            aria-label={t("wizard.hours.opens")}
-            className="w-32"
-            onChange={(e) => onChange(summarise(value, { ...primero, from: e.target.value }))}
+            label={t("wizard.hours.opens")}
+            onValueChange={(from) => onChange(summarise(value, { ...primero, from }))}
           />
-          <span className="text-sm text-muted-foreground">{t("wizard.hours.to")}</span>
-          <Input
-            type="time"
+          <span className="pt-2 text-sm text-muted-foreground">{t("wizard.hours.to")}</span>
+          <TimeField
+            {...time}
             value={primero.to}
-            aria-label={t("wizard.hours.closes")}
-            className="w-32"
-            onChange={(e) => onChange(summarise(value, { ...primero, to: e.target.value }))}
+            label={t("wizard.hours.closes")}
+            onValueChange={(to) => onChange(summarise(value, { ...primero, to }))}
           />
         </div>
       ) : (
@@ -64,24 +67,22 @@ export function HoursField({ value, onChange }: { value: Hours; onChange: (h: Ho
             const slot = value[day];
             const nombre = dayName(day);
             return (
-              <div key={day} className="flex min-w-0 flex-wrap items-center gap-2">
-                <span className="w-24 shrink-0 text-sm">{nombre}</span>
+              <div key={day} className="flex min-w-0 flex-wrap items-start gap-2">
+                <span className="w-24 shrink-0 pt-2 text-sm">{nombre}</span>
                 {slot ? (
                   <>
-                    <Input
-                      type="time"
+                    <TimeField
+                      {...time}
                       value={slot.from}
-                      aria-label={t("wizard.hours.dayOpens", { day: nombre })}
-                      className="w-32"
-                      onChange={(e) => set(day, { ...slot, from: e.target.value })}
+                      label={t("wizard.hours.dayOpens", { day: nombre })}
+                      onValueChange={(from) => set(day, { ...slot, from })}
                     />
-                    <span className="text-sm text-muted-foreground">{t("wizard.hours.to")}</span>
-                    <Input
-                      type="time"
+                    <span className="pt-2 text-sm text-muted-foreground">{t("wizard.hours.to")}</span>
+                    <TimeField
+                      {...time}
                       value={slot.to}
-                      aria-label={t("wizard.hours.dayCloses", { day: nombre })}
-                      className="w-32"
-                      onChange={(e) => set(day, { ...slot, to: e.target.value })}
+                      label={t("wizard.hours.dayCloses", { day: nombre })}
+                      onValueChange={(to) => set(day, { ...slot, to })}
                     />
                     <Button
                       size="icon-sm"
@@ -94,7 +95,7 @@ export function HoursField({ value, onChange }: { value: Hours; onChange: (h: Ho
                   </>
                 ) : (
                   <>
-                    <span className="text-sm text-muted-foreground">{t("wizard.hours.closed")}</span>
+                    <span className="pt-2 text-sm text-muted-foreground">{t("wizard.hours.closed")}</span>
                     <Button
                       size="icon-sm"
                       variant="outline"

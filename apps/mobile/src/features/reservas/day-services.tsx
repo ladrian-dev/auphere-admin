@@ -4,7 +4,7 @@ import Animated from "react-native-reanimated";
 
 import type { Reservation, ResConfig } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
-import { daySummary, isClosed, isPast, nextOpenDays, addDays, type LocalDate, type WallTime } from "@/lib/reservas-model";
+import { daySummary, isClosed, isPast, nextOpenDays, addDays, timeOf, timeStyle, type LocalDate, type TimeStyle, type WallTime } from "@/lib/reservas-model";
 import { useArrival } from "@/motion/micro";
 import { CARD_RADIUS, useTheme } from "@/theme/theme";
 import { Chip } from "@/ui/chip";
@@ -13,7 +13,7 @@ import { ConflictPill, pillOf } from "@/ui/pill";
 import { EmptyState } from "@/ui/states";
 import { Text } from "@/ui/text";
 
-import { dayShort, durationShort, firstName, hhmm, nameOf, spoken } from "./format";
+import { dayShort, durationShort, firstName, nameOf, spoken } from "./format";
 import { StatePill } from "./res-pill";
 
 /**
@@ -103,11 +103,11 @@ export function DayServices({
           <ListCard>
             {day.map((r, i) => (
               <Fragment key={r.id}>
-                {i === nowIndex ? <NowLine now={now} t={t} /> : null}
+                {i === nowIndex ? <NowLine now={now} style={timeStyle(config, locale)} t={t} /> : null}
                 <ServicesRow r={r} past={isPast(r, now)} first={i === 0 && i !== nowIndex} config={config} t={t} locale={locale} onOpen={onOpen} arrives={r.id === arrivedId} />
               </Fragment>
             ))}
-            {nowIndex === -1 ? <NowLine now={now} t={t} /> : null}
+            {nowIndex === -1 ? <NowLine now={now} style={timeStyle(config, locale)} t={t} /> : null}
           </ListCard>
         </>
       )}
@@ -131,14 +131,14 @@ export function ListCard({ children }: { children: React.ReactNode }) {
   return <View style={styles.list}>{children}</View>;
 }
 
-/** «Ahora · 10:54», in the brand's green: red is for errors (design §4.5). */
-export function NowLine({ now, t }: { now: WallTime; t: T }) {
+/** «Ahora · 10:54», in the brand's green: red is for errors (design §4.5). In the business's format (spec 091). */
+export function NowLine({ now, style, t }: { now: WallTime; style: TimeStyle; t: T }) {
   const { colors } = useTheme();
   return (
     <View style={styles.now} accessibilityRole="text">
       <View style={[styles.nowDot, { backgroundColor: colors.highlight }]} />
       <Text variant="caption" tone="highlightInk">
-        {t("reservas.now", { time: hhmm(now.minutes) })}
+        {t("reservas.now", { time: timeOf(now.minutes, style) })}
       </Text>
       <View style={[styles.nowRule, { backgroundColor: colors.highlight }]} />
     </View>
@@ -150,6 +150,7 @@ export function ServicesRow({
   past,
   config,
   t,
+  locale,
   onOpen,
   arrives = false,
 }: {
@@ -159,15 +160,16 @@ export function ServicesRow({
   first?: boolean;
   config: ResConfig;
   t: T;
-  /** Kept for the callers of spec 044. */
-  locale?: Locale;
+  /** The app's language: the words of a 12 h time (spec 091). */
+  locale: Locale;
   onOpen: (r: Reservation) => void;
   arrives?: boolean;
 }) {
   const { colors } = useTheme();
   const arrival = useArrival();
   const look = pillOf(r, "services", null, t);
-  const label = `${spoken(r, look.label, t, "")}${r.conflict ? `, ${t("reservas.state.conflict")}` : ""}${past ? `, ${t("reservas.row.past")}` : ""}`;
+  const style = timeStyle(config, locale);
+  const label = `${spoken(r, look.label, t, "", style)}${r.conflict ? `, ${t("reservas.state.conflict")}` : ""}${past ? `, ${t("reservas.row.past")}` : ""}`;
   const cancelled = r.state === "cancelled";
   const pending = r.state === "pending";
   const ink = past || cancelled ? "mutedForeground" : "foreground";
@@ -177,7 +179,7 @@ export function ServicesRow({
         accessibilityRole="button"
         accessibilityLabel={label}
         onPress={() => onOpen(r)}
-        android_ripple={{ color: colors.muted }}
+        android_ripple={{ color: colors.ripple, foreground: true }}
         testID={`res-${r.id}`}
         style={({ pressed }) => [
           styles.card,
@@ -190,7 +192,7 @@ export function ServicesRow({
       >
         <View style={styles.time}>
           <Text variant="bodyStrong" tone={pending && !past ? "warningText" : ink} style={styles.num} numberOfLines={1}>
-            {hhmm(r.start)}
+            {timeOf(r.start, style)}
           </Text>
           <Text variant="caption" tone="mutedForeground" numberOfLines={1}>
             {durationShort(r.service ? r.service.durationMin : r.end - r.start, t)}

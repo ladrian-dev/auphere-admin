@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Button, Callout, StatusBadge, Tabs, TabsContent, TabsList, TabsTrigger } from "@nexus/ui";
+import { Button, Callout, StatusBadge, Tabs, TabsContent, TabsList, TabsTrigger, type ZonedFormat } from "@nexus/ui";
 
 import { SlidingLens } from "@/components/shell/sliding-lens";
 import { agentAgendaAction } from "@/app/(console)/clients/[ref]/agents/agenda-actions";
@@ -115,7 +115,12 @@ export type AgentChannelConfigView = { page: ChannelPage; history: ChannelChange
  * pudieron leer— y las conversaciones con solo metadatos (`undefined` si esta
  * persona no puede leerlas; `null` si no llegaron).
  */
-export type AgentPerformanceView = { performance: AgentPerformance | null; conversations?: AgentConversationPage | null };
+export type AgentPerformanceView = {
+  performance: AgentPerformance | null;
+  conversations?: AgentConversationPage | null;
+  /** Spec 091 (6.2): the business's zone and clock, for the conversations' hours. */
+  zone?: ZonedFormat;
+};
 /** Spec 047 (historias 31 y 32): las sugerencias y las correcciones de comportamiento; `null` si no llegaron. */
 export type AgentImprovementsView = { data: Improvements | null };
 /**
@@ -800,6 +805,7 @@ export function AgentBuilder({
                 agentId={draft.agent_id}
                 performance={performance.performance}
                 conversations={performance.conversations}
+                zone={performance.zone}
                 cap={advanced?.cap ?? null}
                 suggestions={improvementsPanel}
                 actions={qualityActions.performance}

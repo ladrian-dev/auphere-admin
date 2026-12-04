@@ -5,7 +5,8 @@ import { firstName, nameOf } from "@/features/reservas/format";
 import type { Locale, T } from "@/i18n/t";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { trendDelta } from "@/lib/panel-model";
-import { arrivingNextHour, daySummary, hhmm, insideAt, upcoming } from "@/lib/reservas-model";
+import { dateSaid, localDay } from "@/lib/biz-clock";
+import { arrivingNextHour, daySummary, insideAt, timeOf, timeStyle, upcoming } from "@/lib/reservas-model";
 import { CARD_RADIUS, RADII, useTheme } from "@/theme/theme";
 import type { Palette } from "@/theme/tokens.gen";
 import { Icon, icons, type IconName } from "@/ui/icon";
@@ -35,7 +36,6 @@ export type TileSpec = {
   subTone?: keyof Palette;
   extra?: string;
   extraTone?: keyof Palette;
-  highlight?: boolean;
   onPress: () => void;
 };
 
@@ -74,23 +74,21 @@ function Tile({ tile }: { tile: TileSpec }) {
       accessibilityRole="button"
       accessibilityLabel={spoken}
       onPress={tile.onPress}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       testID={`tile-${tile.key}`}
       style={({ pressed }) => [
         styles.tile,
         {
           backgroundColor: pressed ? colors.muted : colors.card,
-          borderColor: tile.highlight ? colors.highlight : colors.border,
+          borderColor: colors.border,
         },
       ]}
     >
-      {/* The mint ground sits on the card's own white, so it reads the same in light and dark. */}
-      {tile.highlight ? <View testID="tile-highlight" pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.highlightSoft }]} /> : null}
-      {tile.highlight ? <View pointerEvents="none" style={[styles.dot, { backgroundColor: colors.highlight }]} /> : null}
       <View style={styles.kicker}>
         <Icon name={tile.icon} size={15} tone="mutedForeground" />
         {/* Half a phone wide, with large text a long word («Conversaciones») may not fit: it breaks with a hyphen, never bare. */}
-        <Text variant="subhead" tone="mutedForeground" style={styles.flex} android_hyphenationFrequency="normal">
+        {/* Spec 087, R7.2: the demo's 13 pt label, so «Conversaciones» fits half a phone wide; larger text still breaks it with a hyphen. */}
+        <Text variant="footnote" tone="mutedForeground" style={[styles.flex, styles.kickerText]} android_hyphenationFrequency="normal">
           {tile.kicker}
         </Text>
       </View>
@@ -134,15 +132,17 @@ export function homeTiles(p: {
   t: T;
   locale: Locale;
   now: Date;
+  /** Spec 091 (R6.1): the business's zone, where its month starts. */
+  timeZone: string;
   onReservas?: () => void;
   onInbox?: () => void;
   onUsage: () => void;
 }): TileSpec[] {
-  const { home, modules, today, counts, contact, t, locale, now } = p;
+  const { home, modules, today, counts, contact, t, locale, now, timeZone } = p;
   const n = (v: number) => formatNumber(v, locale);
   const out: TileSpec[] = [];
 
-  if (today && p.onReservas) out.push(todayTile(today, t, p.onReservas));
+  if (today && p.onReservas) out.push(todayTile(today, t, locale, p.onReservas));
 
   const conv = home.conversations ?? null;
   if (conv && modules.includes("inbox") && p.onInbox) {
@@ -211,7 +211,9 @@ export function homeTiles(p: {
 
   const spend = home.spend_month ?? null;
   if (spend && hasUsage) {
-    const month = now.toLocaleDateString(locale, { month: "long" });
+    // The business's month (spec 091, R6.1): at 9:30 p. m. of 30 November in Caracas it is still November.
+    const day = localDay(now, timeZone);
+    const month = day ? dateSaid(day, locale, { month: "long" }) : "";
     out.push({
       key: "month",
       icon: icons.money,
@@ -231,8 +233,9 @@ export function askLine(contact: { kind: "partner" | "auphere"; name: string } |
   return contact.kind === "auphere" ? t("lite.attention.ask.auphere") : t("lite.attention.ask.partner", { name: contact.name });
 }
 
-function todayTile(today: TodayReservas, t: T, onPress: () => void): TileSpec {
-  const base = { key: "today" as const, icon: icons.calendar, kicker: t("v13.home.tile.today"), highlight: true, onPress };
+function todayTile(today: TodayReservas, t: T, locale: Locale, onPress: () => void): TileSpec {
+  // Spec 087, R7.1 (owner, 2026-11-19): Hoy is a tile like the others, without the mint frame of 069.
+  const base = { key: "today" as const, icon: icons.calendar, kicker: t("v13.home.tile.today"), onPress };
   if (today.state === "loading") return { ...base, value: null, sub: t("reservas.loading") };
   if (today.state === "error") return { ...base, value: "—", sub: t("reservas.error") };
   const { config, items, now, waitlist } = today;
@@ -258,7 +261,7 @@ function todayTile(today: TodayReservas, t: T, onPress: () => void): TileSpec {
     unit: sum.total === 1 ? t("v13.home.tile.today.unit.one") : t("v13.home.tile.today.unit"),
     // An empty day is not «no more»: that would say some were (review H16).
     sub: next
-      ? t("v13.home.tile.today.next", { time: hhmm(next.start), name: firstName(nameOf(next, t)) })
+      ? t("v13.home.tile.today.next", { time: timeOf(next.start, timeStyle(config, locale)), name: firstName(nameOf(next, t)) })
       : sum.total === 0
         ? t("v13.home.tile.today.empty")
         : t("v13.home.tile.today.none"),
@@ -280,6 +283,6 @@ const styles = StyleSheet.create({
   },
   kicker: { flexDirection: "row", alignItems: "center", gap: 6, paddingRight: 10 },
   flex: { flex: 1, minWidth: 0 },
-  dot: { position: "absolute", top: 12, right: 12, width: 8, height: 8, borderRadius: 4 },
+  kickerText: { fontWeight: "500" },
   placeholder: { height: 30, width: "60%", borderRadius: RADII.sm, marginVertical: 2 },
 });

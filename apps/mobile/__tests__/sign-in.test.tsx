@@ -4,6 +4,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 
 import { createPkce } from "@/auth/pkce";
 import { googleUrl, readCallback, outcomeOfError } from "@/auth/sign-in";
+// The screen is required cold in its first test: under a busy machine that took over 5 s.
+jest.setTimeout(20_000);
 
 /**
  * Spec 031 (T118, R1 enmendado el 2026-10-20): the app's own way in — email
@@ -100,6 +102,21 @@ describe("«Entrar»", () => {
     expect(password.props.secureTextEntry).toBe(true);
     expect(screen.queryByText(/partner/i)).toBeNull();
     expect(screen.queryByText(/consola de partners/i)).toBeNull();
+  });
+
+  it("says the approved headline (spec 087, R3.1)", async () => {
+    await render(<SignIn />);
+    expect(screen.getByText("Ningún cliente sin respuesta")).toBeTruthy();
+    expect(screen.queryByText("Tus clientes, siempre accesibles")).toBeNull();
+  });
+
+  it("once the content scrolls, the status bar gets the brand's ground behind it (spec 087, R3.2)", async () => {
+    await render(<SignIn />);
+    expect(screen.queryByTestId("status-scrim")).toBeNull();
+    await fireEvent.scroll(screen.getByTestId("entry-scroll"), { nativeEvent: { contentOffset: { y: 120, x: 0 }, contentSize: { height: 1200, width: 400 }, layoutMeasurement: { height: 800, width: 400 } } });
+    expect(screen.getByTestId("status-scrim")).toBeTruthy();
+    await fireEvent.scroll(screen.getByTestId("entry-scroll"), { nativeEvent: { contentOffset: { y: 0, x: 0 }, contentSize: { height: 1200, width: 400 }, layoutMeasurement: { height: 800, width: 400 } } });
+    expect(screen.queryByTestId("status-scrim")).toBeNull();
   });
 
   it("shows and hides the password", async () => {

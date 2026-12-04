@@ -2,6 +2,7 @@ import Animated, { type SharedValue } from "react-native-reanimated";
 
 import type { SavedReply } from "@/api/endpoints";
 import type { T } from "@/i18n/t";
+import type { BizClock } from "@/lib/biz-clock";
 import { useMotion } from "@/motion/use-motion";
 import { FloatingSurface } from "@/ui/floating-surface";
 
@@ -40,6 +41,7 @@ export function ThreadFoot({
   onClearance,
   bottomInset = 0,
   contactName,
+  biz,
 }: {
   mode: ComposerMode;
   busy: boolean;
@@ -61,6 +63,8 @@ export function ThreadFoot({
   bottomInset?: number;
   /** Who waits, for «Atender a {nombre}». */
   contactName?: string | null;
+  /** Spec 091 (R6.2): the business's zone and format, for the times the strip says. */
+  biz: Pick<BizClock, "timeZone" | "clock">;
 }) {
   const motion = useMotion();
   const choreo = takeOverMotion(motion.reduced);
@@ -93,9 +97,9 @@ export function ThreadFoot({
             mode={mode}
             busy={busy}
             online={online}
+            biz={biz}
             t={t}
             onTakeOver={onTakeOver}
-            onGiveBack={onGiveBack}
             onReopen={onReopen}
             onReadMore={onReadMore}
             contactName={mode.kind === "waiting" ? contactName : null}

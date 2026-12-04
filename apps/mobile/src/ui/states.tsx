@@ -83,6 +83,14 @@ export function EmptyState({
   );
 }
 
+/**
+ * Offline with nothing read yet (spec 087, fiabilidad): says so instead of a
+ * skeleton that would wait forever — queries pause offline, they do not fail.
+ */
+export function OfflineEmpty({ title, body }: { title: string; body: string }) {
+  return <EmptyState icon={icons.offline} title={title} body={body} />;
+}
+
 export function ErrorState({ title, body, onRetry }: { title?: string; body?: string; onRetry?: () => void }) {
   const t = useT();
   const { colors } = useTheme();

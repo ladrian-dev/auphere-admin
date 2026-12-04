@@ -2,7 +2,7 @@
 export const v13EntrarEs = {
   // ── Entrar (R5) ──────────────────────────────────────────────────
   "v13.entrar.brand": "Auphere",
-  "v13.entrar.headline": "Tus clientes, siempre accesibles",
+  "v13.entrar.headline": "Ningún cliente sin respuesta",
   "v13.entrar.error.email": "Escribe el correo con el que entras a Auphere.",
   "v13.entrar.error.password": "Escribe tu contraseña.",
   "v13.entrar.offline.title": "Sin conexión",

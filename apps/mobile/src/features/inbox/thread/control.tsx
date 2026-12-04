@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { useLocale, type T } from "@/i18n/t";
+import { useLocale, type Locale, type T } from "@/i18n/t";
+import { dateOf, dateSaid, instantTime, wallOf, type BizClock } from "@/lib/biz-clock";
 import { useNowMs } from "@/lib/use-now";
 import { Button } from "@/ui/button";
 import { Icon, icons } from "@/ui/icon";
@@ -17,17 +18,18 @@ const REASON_LINES = 2;
  * spec 042 R2.3, R2.4, R2.9; spec 044 R11.1, R11.3). Content only — the
  * surface is `ThreadFoot`'s.
  * Waiting: why, said BEFORE the action, in two lines, with «Leer más» when it
- * does not fit; then «Tomar el control» under the thumb and «Devolver al
- * agente». When the agent or another person answers: who, and the same
- * action. Resolved: it says so, and «Reabrir».
+ * does not fit; then «Atender a {nombre}» under the thumb, and nothing else
+ * (spec 087, C5: as the demo; giving it back is the composer's, once taken).
+ * When the agent or another person answers: who, and the same action.
+ * Resolved: it says so, and «Reabrir».
  */
 export function ControlCard({
   mode,
   busy,
   online,
+  biz,
   t,
   onTakeOver,
-  onGiveBack,
   onReopen,
   onReadMore,
   contactName,
@@ -35,9 +37,10 @@ export function ControlCard({
   mode: Exclude<ComposerMode, { kind: "mine" }>;
   busy: boolean;
   online: boolean;
+  /** Spec 091 (R6.2): until when a person can answer, on the business's clock. */
+  biz: Pick<BizClock, "timeZone" | "clock">;
   t: T;
   onTakeOver: () => void;
-  onGiveBack: () => void;
   onReopen: () => void;
   onReadMore?: () => void;
   /** Spec 069 (R11.2): who waits, so the action says «Atender a {nombre}» (their first name). */
@@ -46,7 +49,6 @@ export function ControlCard({
   const [overflows, setOverflows] = useState(false);
   const now = useNowMs();
   const locale = useLocale();
-  const off = busy || !online;
 
   if (mode.kind === "resolved") {
     return (
@@ -122,7 +124,6 @@ export function ControlCard({
           onPress={onTakeOver}
           testID="take-over"
         />
-        <Button label={t("inbox.composer.giveBack")} variant="ghost" full disabled={off} onPress={onGiveBack} />
       </View>
     );
   }
@@ -133,8 +134,8 @@ export function ControlCard({
     mode.kind === "agent"
       ? mode.personUntil
         ? mode.agent
-          ? t("v13.conv.window.personOnly", { agent: mode.agent, until: untilLabel(mode.personUntil, locale) })
-          : t("inbox.composer.agent_person_only", { until: untilLabel(mode.personUntil, locale) })
+          ? t("v13.conv.window.personOnly", { agent: mode.agent, until: untilLabel(mode.personUntil, locale, biz) })
+          : t("inbox.composer.agent_person_only", { until: untilLabel(mode.personUntil, locale, biz) })
         : mode.windowClosed
           ? // Named as the header names it (review H23); the console's words without a name.
             mode.agent
@@ -163,9 +164,15 @@ export function firstName(name: string | null | undefined): string | null {
   return word ?? null;
 }
 
-/** «el jueves 27 de noviembre, 10:00»: until when a person can still answer (the console's `untilLabel`). */
-export function untilLabel(at: string, locale: string): string {
-  return new Date(at).toLocaleString(locale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+/**
+ * «viernes, 27 de noviembre, 10:00» (or «10:00 a. m.»): until when a person can
+ * still answer (the console's `untilLabel`), on the business's calendar and
+ * clock (spec 091, R6.2).
+ */
+export function untilLabel(at: string, locale: Locale, biz: Pick<BizClock, "timeZone" | "clock">): string {
+  const w = wallOf(at, biz.timeZone);
+  if (!w) return "";
+  return `${dateSaid(dateOf(w), locale, { weekday: "long", day: "numeric", month: "long" })}, ${instantTime(at, biz, locale)}`;
 }
 
 const styles = StyleSheet.create({

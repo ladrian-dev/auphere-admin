@@ -3,7 +3,7 @@ import { CreditCard } from "lucide-react";
 import { DescriptionList, Section, StatusBadge } from "@nexus/ui";
 
 import { backend } from "@/lib/backend";
-import { cardLabel, formatCents, fullDateTime } from "@/lib/format";
+import { cardLabel, formatCents, fullDateTime, utcDateTime } from "@/lib/format";
 
 import { ChargingForm } from "./charging-form";
 import { CreditLimitForm } from "./credit-limit-form";
@@ -119,7 +119,8 @@ export default async function BillingCard({
                 <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                   <span>
                     {c.kind === "postpaid" ? `Consumo de ${c.period}` : "Recarga automática"}
-                    <span className="text-muted-foreground"> · {fullDateTime(c.created_at)}</span>
+                    {/* Spec 091 (6.2): a partner's charge sums its clients, so UTC, labelled. */}
+                    <span className="text-muted-foreground"> · {utcDateTime(c.created_at)}</span>
                     {c.failure_code ? (
                       <span className="text-status-danger-text"> · {c.failure_code}</span>
                     ) : null}

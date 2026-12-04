@@ -43,6 +43,7 @@ from nexus_mcp import MCPRegistry, ToolError, build_default_registry
 from nexus_mcp.base import OutputModel, make_envelope
 from nexus_mcp.servers.composio_proxy.proxy import ComposioProxyTool
 from nexus_mcp.servers.reservas.names import AMBIGUOUS_SERVICE, UNKNOWN_SERVICE, matches
+from nexus_mcp.servers.reservas.said import said
 from nexus_mcp.servers.reservas.schemas import (
     FIRST_FREE_TOP,
     HHMM,
@@ -314,7 +315,12 @@ def _find_slots(world: World, args: dict[str, Any]) -> dict[str, Any]:
     if svc is not None and not svc.bookable:
         return _real(FindSlotsOutput(date=day, closed=True, why_closed="not_bookable"))
     slots = world.slots(day, svc.duration_min if svc else None)
-    return _real(FindSlotsOutput(date=day, closed=False, slots=[SlotOut(time=t) for t in slots]))
+    clock = world.business_clock()
+    return _real(
+        FindSlotsOutput(
+            date=day, closed=False, slots=[SlotOut(time=t, said=said(clock, t)) for t in slots]
+        )
+    )
 
 
 #: La ventana de la agenda simulada: la de un negocio con los ajustes por defecto.
@@ -334,11 +340,14 @@ def _first_free(world: World, args: dict[str, Any]) -> dict[str, Any]:
         return _real(FindSlotsOutput(date=None, closed=True, why_closed="not_bookable"))
     first = world.local_now().date()
     last = first + timedelta(days=_SIMULATED_DAYS_AHEAD)
+    clock = world.business_clock()
     found: list[SlotOut] = []
     day = first
     while True:
         for t in world.slots(day, svc.duration_min if svc else None):
-            found.append(SlotOut(date=day, weekday=WEEKDAYS[day.weekday()], time=t))
+            found.append(
+                SlotOut(date=day, weekday=WEEKDAYS[day.weekday()], time=t, said=said(clock, t))
+            )
         if len(found) >= FIRST_FREE_TOP or day == last:
             break
         day += timedelta(days=1)
@@ -384,15 +393,21 @@ def _start(booking: SimBooking) -> datetime:
 
 
 def _brief(world: World, booking: SimBooking) -> BookingBrief:
-    """La cita como la cuenta ``reservas`` (``tools._brief``): día y horas locales."""
+    """La cita como la cuenta ``reservas`` (``tools._brief``): día y horas locales y
+    cómo se dicen en el formato del negocio; el instante UTC se queda en el mundo
+    (spec 091, 3.3)."""
     local = _start(booking).astimezone(world.tz)
+    start = local.strftime("%H:%M")
+    end = (local + timedelta(minutes=booking.duration_min)).strftime("%H:%M")
+    clock = world.business_clock()
     return BookingBrief(
         id=uuid.UUID(booking.id),
         status=booking.status,
         date=local.date(),
-        start=local.strftime("%H:%M"),
-        end=(local + timedelta(minutes=booking.duration_min)).strftime("%H:%M"),
-        starts_at=_start(booking),
+        start=start,
+        end=end,
+        start_said=said(clock, start),
+        end_said=said(clock, end),
         party_size=1,
         service_name=booking.service_name,
     )

@@ -55,6 +55,7 @@ from nexus_api.schemas.tenant import (
     TenantOut,
     TenantUpdateIn,
 )
+from nexus_api.services.business.clock import load_clock
 from nexus_api.services.channel_routing import channel_agent_enabled, channel_role
 from nexus_api.services.tenant_lifecycle import TenantDeleteBlocked, hard_delete_tenant
 
@@ -212,6 +213,15 @@ async def create_tenant(
     return TenantOut.model_validate(tenant)
 
 
+async def _detail(session: AsyncSession, tenant: Tenant) -> TenantOut:
+    """One tenant with its effective time format (spec 091, D7). ``session`` is
+    scoped to that tenant (``scoped_session_from_path``): its business profile
+    lives behind RLS."""
+    out = TenantOut.model_validate(tenant)
+    out.clock = (await load_clock(session)).clock
+    return out
+
+
 @router.get(
     "/tenants/{tenant_id}",
     response_model=TenantOut,
@@ -219,15 +229,17 @@ async def create_tenant(
 )
 async def get_tenant(
     tenant_id: uuid.UUID,
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(scoped_session_from_path),
 ) -> TenantOut:
+    # Spec 091: the session is the tenant's (its business profile is behind RLS);
+    # an unknown id is the same 404 ``scoped_session_from_path`` answers.
     repo = TenantRepository(session)
     tenant = await repo.get(tenant_id)
     if tenant is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"tenant {tenant_id} not found"
         )
-    return TenantOut.model_validate(tenant)
+    return await _detail(session, tenant)
 
 
 @router.put(
@@ -255,7 +267,7 @@ async def update_tenant(
     if not payload:
         # Nothing to change. 200 with current state — the wizard's edit form
         # may submit unchanged values; treating as no-op simplifies the UI.
-        return TenantOut.model_validate(tenant)
+        return await _detail(session, tenant)
 
     if "name" in payload:
         tenant.name = payload["name"]
@@ -274,24 +286,26 @@ async def update_tenant(
     if "market" in payload:
         tenant.market = payload["market"]
     if "timezone" in payload:
-        tenant.timezone = payload["timezone"]
-        # The worker caches the tenant's timezone on the AgentBundle (it is
-        # what renders "today" into every turn) and that cache is invalidated
-        # only by the promote channel. Without this publish the agent would
-        # keep resolving "hoy" in the OLD timezone until the next promote or
-        # restart — silently, which is the failure mode this whole change
-        # exists to remove.
-        from nexus_api.api.admin.agent_configs import PROMOTE_CHANNEL
-        from nexus_api.core.redis_client import get_redis
+        # Spec 091 (7.1, research D9): the one writer of a business's zone. It
+        # writes the tenant AND its business profile, moves its routines,
+        # recompiles its live agents and, only after commit, tells the worker to
+        # drop the zone and clock cached on its AgentBundle. Writing only the
+        # tenant here is what left the ficha on another zone.
+        from nexus_api.services.business import profile_edits
+        from nexus_api.services.business.sections import Actor
 
         try:
-            await get_redis().publish(PROMOTE_CHANNEL, str(tenant_id))
-        except Exception as exc:  # stale-cache risk only, never fail the write
-            log.warning(
-                "tenant.timezone_invalidate_failed",
-                tenant_id=str(tenant_id),
-                error=str(exc),
+            await profile_edits.set_business_zone(
+                session,
+                tenant_id,
+                payload["timezone"],
+                actor=Actor(kind="operator", id=f"admin:{actor[:8]}", origin="admin"),
             )
+        except profile_edits.InvalidField as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": exc.code, "field": exc.field},
+            ) from exc
     if "owner_email" in payload:
         tenant.owner_email = payload["owner_email"]
     if "owner_phone" in payload:
@@ -320,7 +334,7 @@ async def update_tenant(
         # response carries the new timestamp instead of triggering a lazy
         # load after the dependency closes its transaction.
         await session.refresh(tenant)
-    return TenantOut.model_validate(tenant)
+    return await _detail(session, tenant)
 
 
 @router.delete(

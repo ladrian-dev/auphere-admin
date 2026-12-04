@@ -1,3 +1,5 @@
+import { wallTime, zoneOrUtc } from "@nexus/ui";
+
 import type { MessageKey } from "@/i18n/messages";
 import type {
   AgentsSummary,
@@ -148,13 +150,33 @@ function clampPct(n: number): number {
   return Math.min(100, Math.max(0, n));
 }
 
-/** «1–25 oct»: del día 1 del periodo a hoy (en UTC, como lo cuenta la API), sin pasar del fin de mes. */
-export function periodLabel(start: string, end: string, now: Date, locale: string): string {
+/**
+ * «1–25 oct»: del día 1 del periodo a hoy, sin pasar del fin de mes. `start` y
+ * `end` son días de calendario (`YYYY-MM-DD`) y se pintan tal cual. «Hoy» es el
+ * de `timeZone` (spec 091): la zona en la que la API cortó el periodo — la del
+ * negocio para lo de un cliente; UTC, por defecto, para lo del partner.
+ */
+export function periodLabel(start: string, end: string, now: Date, locale: string, timeZone: string = "UTC"): string {
   const from = new Date(`${start}T00:00:00Z`);
   const last = new Date(`${end}T00:00:00Z`);
-  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const wall = wallTime(now, zoneOrUtc(timeZone));
+  const today = new Date(Date.UTC(wall.year, wall.month - 1, wall.day));
   const to = today > last ? last : today < from ? from : today;
   return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" }).formatRange(from, to);
+}
+
+/**
+ * «1–3 dic (UTC)»: el mes del gasto del partner, del día 1 a hoy. Es la suma de
+ * todos sus clientes y la API lo corta en UTC (`usage_lines.month_bounds`), así
+ * que se dice en UTC y rotulado (spec 091, 6.1), no en la zona del navegador ni
+ * del servidor que lo pinta.
+ */
+export function partnerMonthLabel(now: Date, locale: string): string {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  const first = `${year}-${String(month + 1).padStart(2, "0")}-01`;
+  const last = new Date(Date.UTC(year, month + 1, 0)).toISOString().slice(0, 10);
+  return `${periodLabel(first, last, now, locale, "UTC")} (UTC)`;
 }
 
 /** Cuánto lleva gastado de su tope, en %. */

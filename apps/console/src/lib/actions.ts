@@ -14,6 +14,8 @@ export type ActionResult<T = null> =
        *  never for a person (principle III). */
       code?: string | null;
       info?: Record<string, unknown>;
+      /** Spec 087 (R15): the API's request id, for the ticket's context. */
+      requestId?: string | null;
     };
 
 export async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -21,7 +23,7 @@ export async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
     return { ok: true, data: await fn() };
   } catch (err) {
     if (err instanceof BackendError) {
-      return { ok: false, status: err.status, message: err.detail, code: err.code, info: err.info };
+      return { ok: false, status: err.status, message: err.detail, code: err.code, info: err.info, requestId: err.requestId };
     }
     throw err;
   }

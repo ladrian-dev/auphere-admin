@@ -1,3 +1,5 @@
+import type { ClockFormat } from "@nexus/ui/lib/clock";
+
 import type { Call } from "../backend";
 
 /**
@@ -51,13 +53,31 @@ export type Basics = SectionMeta & {
   timezone: string;
   price_currency: string | null;
   eu_only: boolean;
+  /** Spec 091 (contracts/api-fields.md): the business's effective format — the one chosen in its ficha, else its country's. Only the API decides it. */
+  clock: ClockFormat;
+  /** The format's example, «3:00 p. m.» or «15:00», as the agent says it. */
+  clock_example: string;
+  /**
+   * Spec 091 (1.5, 1.6): the format chosen in the ficha; `"country"` follows the
+   * country. Without the field (an API before T076), the ficha does not offer it.
+   */
+  time_format?: TimeFormatChoice;
+  /** The country's format, for «Según el país (12 h)»; without it, «Según el país». */
+  country_clock?: ClockFormat;
   /**
    * `null` mientras se identifica; sin el campo (una API de antes de la fase 27),
    * la consola no habla del sector.
    */
   sector?: Sector | null;
 };
-export type BasicsBody = Partial<Omit<Basics, keyof SectionMeta | "sector">> & { sector?: SectorBody; confirm_price_change?: boolean };
+/** «Formato de hora» in the ficha (spec 091): the country's, or one chosen. */
+export const TIME_FORMATS = ["country", "12h", "24h"] as const;
+export type TimeFormatChoice = (typeof TIME_FORMATS)[number];
+/** What is read only stays out: the API decides `clock`, its example and the country's format. */
+export type BasicsBody = Partial<Omit<Basics, keyof SectionMeta | "sector" | "clock" | "clock_example" | "country_clock">> & {
+  sector?: SectorBody;
+  confirm_price_change?: boolean;
+};
 
 /** Las cuatro políticas del negocio (requisito 8.1), tal cual entran en el prompt. */
 export const POLICY_KEYS = ["cancellation", "payments", "deposit", "no_show"] as const;

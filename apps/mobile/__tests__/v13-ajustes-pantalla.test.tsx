@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { Alert, Linking } from "react-native";
 
 import type { AutocloseState } from "@/api/v13-ajustes-hooks";
@@ -19,6 +19,13 @@ let mockAutoclose: AutocloseState = { state: "off" };
 const mockSetNotices = jest.fn(async (kinds: string[], quiet?: boolean) => ({ kinds, ...(quiet === undefined ? {} : { quiet_outside_hours: quiet }) }));
 const mockSignOut = jest.fn();
 const mockOpen = jest.fn();
+type MockSheet = { title?: string; message?: string; actions: { label: string; onPress: () => void; checked?: boolean; leading?: unknown }[] };
+let mockSheet: MockSheet | null = null;
+jest.mock("@/ui/actions", () => ({
+  useActions: () => (title: string | undefined, actions: MockSheet["actions"], message?: string) => {
+    mockSheet = { title, message, actions };
+  },
+}));
 jest.mock("@/push/provider", () => ({ usePush: () => ({ permission: "granted", enable: jest.fn() }) }));
 jest.mock("@/auth/session", () => ({ useSession: () => ({ signOut: mockSignOut }) }));
 jest.mock("@/api/hooks", () => ({
@@ -130,20 +137,22 @@ describe("the urgent notice asks before going off (R19.2, Historia 8 escenario 1
   });
 });
 
-describe("the Bandeja's inactivity close (R17.2)", () => {
-  it("the choices of the web, the stored one ticked; choosing one saves it", async () => {
+describe("the Bandeja's inactivity close (R17.2; spec 087, R10.4)", () => {
+  it("one row with what is chosen; it opens the web's choices, the stored one ticked, under what it is for — choosing one saves it", async () => {
     const save = jest.fn(async () => undefined);
     mockAutoclose = { state: "ready", hours: 72, status: "idle", save };
+    mockSheet = null;
     await render(<Ajustes />);
     const section = screen.getByTestId("settings-inbox");
     expect(within(section).getByRole("header", { name: "Bandeja" })).toBeTruthy();
-    expect(within(section).getByText("Cerrar las conversaciones sin mensajes")).toBeTruthy();
-    const radios = within(section).getAllByRole("radio");
-    expect(radios.map((r) => r.props.accessibilityLabel)).toEqual(["Nunca", "Tras 24 horas", "Tras 3 días", "Tras 7 días", "Tras 30 días"]);
-    expect(within(section).getByRole("radio", { name: "Tras 3 días" }).props.accessibilityState).toMatchObject({ checked: true });
-    await fireEvent.press(within(section).getByRole("radio", { name: "Tras 7 días" }));
+    await fireEvent.press(within(section).getByRole("button", { name: "Cerrar chats inactivos: Tras 3 días" }));
+    expect(mockSheet!.title).toBe("Cerrar chats inactivos");
+    expect(mockSheet!.message).toMatch(/^Para que la Bandeja no se llene de chats viejos/);
+    expect(mockSheet!.actions.map((a) => a.label)).toEqual(["Nunca", "Tras 24 horas", "Tras 3 días", "Tras 7 días", "Tras 30 días"]);
+    expect(mockSheet!.actions.map((a) => Boolean(a.checked))).toEqual([false, false, true, false, false]);
+    mockSheet!.actions[3]!.onPress();
     expect(save).toHaveBeenCalledWith(168);
-    await fireEvent.press(within(section).getByRole("radio", { name: "Nunca" }));
+    mockSheet!.actions[0]!.onPress();
     expect(save).toHaveBeenCalledWith(null);
   });
 
@@ -165,21 +174,62 @@ describe("the Bandeja's inactivity close (R17.2)", () => {
     expect(retry).toHaveBeenCalled();
   });
 
-  it("offline nothing can be chosen", async () => {
+  it("offline it cannot be opened", async () => {
     mockOnline = false;
-    const save = jest.fn();
-    mockAutoclose = { state: "ready", hours: 24, status: "idle", save };
+    mockSheet = null;
+    mockAutoclose = { state: "ready", hours: 24, status: "idle", save: jest.fn() };
     await render(<Ajustes />);
-    const radio = within(screen.getByTestId("settings-inbox")).getByRole("radio", { name: "Tras 3 días" });
-    expect(radio.props.accessibilityState).toMatchObject({ disabled: true });
-    await fireEvent.press(radio);
-    expect(save).not.toHaveBeenCalled();
+    const row = within(screen.getByTestId("settings-inbox")).getByRole("button", { name: "Cerrar chats inactivos: Tras 24 horas" });
+    expect(row.props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(row);
+    expect(mockSheet).toBeNull();
   });
 
   it("without the Bandeja there is no such section", async () => {
     mockNav = ["panel", "usage"];
     await render(<Ajustes />);
     expect(screen.queryByTestId("settings-inbox")).toBeNull();
+  });
+});
+
+describe("appearance and language (spec 087, R10.3)", () => {
+  const prefs = require("@/lib/preferences") as typeof import("@/lib/preferences");
+  afterEach(() => prefs.resetPreferences());
+
+  it("Sistema, Claro and Oscuro: the choice shows at once, the theme follows under a cover, and Sistema is explained", async () => {
+    const { renderHook } = require("@testing-library/react-native") as typeof import("@testing-library/react-native");
+    await render(<Ajustes />);
+    const group = screen.getByTestId("settings-appearance");
+    expect(within(group).getByRole("radio", { name: "Sistema" }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(within(group).getByText("Sistema sigue a tu teléfono, también cuando cambia de noche.")).toBeTruthy();
+    await fireEvent.press(within(group).getByRole("radio", { name: "Oscuro" }));
+    expect(within(screen.getByTestId("settings-appearance")).getByRole("radio", { name: "Oscuro" }).props.accessibilityState).toMatchObject({ checked: true });
+    const watch = await renderHook(() => prefs.usePreferences());
+    // Owner, 2026-12-01: the theme follows a beat later, never touching Android's night mode.
+    await waitFor(() => expect(watch.result.current.appearance).toBe("dark"));
+  });
+
+  it("Idioma opens Español and English; choosing English turns the app to English", async () => {
+    mockSheet = null;
+    await render(<Ajustes />);
+    await fireEvent.press(screen.getByRole("button", { name: "Idioma: 🇪🇸 Español" }));
+    expect(mockSheet!.actions.map((a) => [a.label, Boolean(a.checked)])).toEqual([
+      ["Español", true],
+      ["English", false],
+    ]);
+    // Each with its flag (owner, 2026-12-01): Spain and the United States.
+    expect(mockSheet!.actions.every((a) => (a as { leading?: unknown }).leading)).toBe(true);
+    const { act } = require("@testing-library/react-native") as typeof import("@testing-library/react-native");
+    await act(async () => mockSheet!.actions[1]!.onPress());
+    expect(screen.getByRole("button", { name: "Language: 🇺🇸 English" })).toBeTruthy();
+  });
+});
+
+describe("the account (spec 087, R10.3)", () => {
+  it("the person on a card of their own; the business and the role as compact rows", async () => {
+    await render(<Ajustes />);
+    expect(within(screen.getByTestId("settings-account")).queryByText("Flor y Encanto")).toBeNull();
+    expect(within(screen.getByTestId("settings-account-rows")).getByLabelText("Negocio: Flor y Encanto")).toBeTruthy();
   });
 });
 

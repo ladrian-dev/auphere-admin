@@ -5,7 +5,7 @@ import Animated from "react-native-reanimated";
 
 import type { ThreadItem } from "@/api/endpoints";
 import type { Locale, MessageKey, T } from "@/i18n/t";
-import { clock } from "@/lib/format";
+import { instantTime, oneFullStop, type BizClock } from "@/lib/biz-clock";
 import { useMotion } from "@/motion/use-motion";
 import { slopFor, useTheme } from "@/theme/theme";
 import type { Palette } from "@/theme/tokens.gen";
@@ -61,12 +61,15 @@ const LOOK: Record<"contact" | "agent" | "mine" | "team" | "failed", Look> = {
 };
 export const MessageBubble = memo(function MessageBubble({
   item,
+  biz,
   t,
   locale,
   onOpen,
   onCorrect,
 }: {
   item: ThreadItem;
+  /** Spec 091 (R6.2): the business's zone and format — the time is the business's, not the phone's. */
+  biz: Pick<BizClock, "timeZone" | "clock">;
   t: T;
   locale: Locale;
   onOpen: (messageId: string, mime: string | null) => void;
@@ -88,9 +91,13 @@ export const MessageBubble = memo(function MessageBubble({
       : delivery && DELIVERY[delivery]
         ? t(DELIVERY[delivery])
         : null;
-  const spoken = [who ?? t("inbox.who.contact"), item.text, media ? t(`inbox.media.${media.kind ?? "document"}` as "inbox.media.document") : null, clock(item.at, locale), status]
-    .filter(Boolean)
-    .join(". ");
+  const time = instantTime(item.at, biz, locale);
+  // «9:15 p. m.» before the next part keeps one stop (spec 091).
+  const spoken = oneFullStop(
+    [who ?? t("inbox.who.contact"), item.text, media ? t(`inbox.media.${media.kind ?? "document"}` as "inbox.media.document") : null, time, status]
+      .filter(Boolean)
+      .join(". "),
+  );
   const correctable = out && item.author?.kind === "agent" && !!item.text && !!onCorrect;
   const agent = out && item.author?.kind === "agent";
   const mine = out && isMe(item.author);
@@ -143,7 +150,7 @@ export const MessageBubble = memo(function MessageBubble({
         ) : null}
         <View style={styles.meta}>
           <Text variant="caption" tone={look.meta}>
-            {clock(item.at, locale)}
+            {time}
           </Text>
           {out && status ? (
             <Text variant="caption" tone={delivery === "failed" ? "dangerText" : look.meta}>
@@ -172,7 +179,7 @@ function CorrectLink({ label, spoken, onPress }: { label: string; spoken: string
       onPress={onPress}
       // 32 tall: to 44 pt on iOS and 48 dp on Android (R3.3, review H21).
       hitSlop={{ ...slopFor(32), left: 4, right: 4 }}
-      android_ripple={{ color: colors.muted }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [styles.correct, { borderRadius: radius.full, backgroundColor: pressed ? colors.muted : "transparent" }]}
       testID="correct-answer"
     >
@@ -210,7 +217,7 @@ function MediaChip({
       accessibilityRole="button"
       accessibilityLabel={t("inbox.media.open", { name: label })}
       onPress={() => onOpen(id, kind === "document" ? "application/pdf" : null)}
-      android_ripple={{ color: colors.scrim }}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={{ borderRadius: radius.md, overflow: "hidden" }}
     >
       {({ pressed }) => (

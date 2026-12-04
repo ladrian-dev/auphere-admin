@@ -16,7 +16,7 @@ el vocabulario es el del contrato (``specs/043-reservas/contracts/lite-api.md``)
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import (
@@ -94,7 +94,22 @@ EVENT_KINDS: tuple[str, ...] = (
     "notified",
     "notify_failed",
     "released",
+    # Spec 091 (0249): un aviso automático que se decidió no enviar.
+    "notice_skipped",
 )
+#: Spec 091 (``data-model.md`` §2): por qué no sale un aviso automático. Van en
+#: ``reservation_outbox.skip_reason`` y en el evento ``notice_skipped``.
+NOTICE_SKIP_REASONS: tuple[str, ...] = (
+    "booked_after",
+    "under_one_hour",
+    "night",
+    "next_to_second",
+    "asked_by_hand",
+    "late",
+)
+#: Spec 091 (research D11, paso 7): un aviso que no salió en este tiempo desde su
+#: ``send_at`` ya no sale (``late``).
+LATE_AFTER = timedelta(minutes=15)
 
 
 def _in(values: tuple[str, ...]) -> str:
@@ -121,6 +136,23 @@ class ReservationSettings(Base):
         CheckConstraint(
             f"confirm_when IN ({_in(CONFIRM_WHEN)})", name="ck_reservation_settings_confirm_when"
         ),
+        # Spec 091 (0249): los márgenes de los dos avisos y de la franja sin avisos.
+        CheckConstraint(
+            "first_notice_hours BETWEEN 12 AND 72", name="ck_reservation_settings_first_hours"
+        ),
+        CheckConstraint(
+            "second_notice_hours BETWEEN 2 AND 12", name="ck_reservation_settings_second_hours"
+        ),
+        CheckConstraint(
+            "second_notice_hours < first_notice_hours",
+            name="ck_reservation_settings_second_before_first",
+        ),
+        CheckConstraint(
+            "quiet_from_hour BETWEEN 18 AND 23", name="ck_reservation_settings_quiet_from"
+        ),
+        CheckConstraint(
+            "quiet_until_hour BETWEEN 5 AND 11", name="ck_reservation_settings_quiet_until"
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -135,6 +167,28 @@ class ReservationSettings(Base):
     confirm_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     confirm_when: Mapped[str] = mapped_column(String(16), nullable=False, default="24h")
     release_unconfirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    #: Spec 091 (0249): cuándo sale cada aviso, en horas antes de la cita. Qué dice
+    #: lo siguen decidiendo ``confirm_enabled`` y ``reminder_enabled``.
+    first_notice_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    first_notice_hours: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=24, server_default=text("24")
+    )
+    second_notice_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    second_notice_hours: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=6, server_default=text("6")
+    )
+    #: La franja sin avisos, en horas en punto de la zona del negocio. Siempre cruza
+    #: la medianoche: una hora ``h`` está dentro si ``h >= from or h < until``.
+    quiet_from_hour: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=21, server_default=text("21")
+    )
+    quiet_until_hour: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=8, server_default=text("8")
+    )
     seats: Mapped[int | None] = mapped_column(Integer, nullable=True)
     stay_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_party: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -475,6 +529,15 @@ class ReservationOutbox(UUIDPrimaryKey, TimestampMixin, TenantScopedMixin, Base)
         UniqueConstraint("tenant_id", "dedupe_key", name="uq_reservation_outbox_dedupe"),
         CheckConstraint(f"kind IN ({_in(OUTBOX_KINDS)})", name="ck_reservation_outbox_kind"),
         CheckConstraint(f"status IN ({_in(OUTBOX_STATUSES)})", name="ck_reservation_outbox_status"),
+        # Spec 091 (0249): un aviso automático lleva los tres, y nada más los lleva.
+        CheckConstraint("notice IS NULL OR notice IN (1, 2)", name="ck_reservation_outbox_notice"),
+        CheckConstraint(
+            "(notice IS NULL) = (for_starts_at IS NULL)",
+            name="ck_reservation_outbox_for_starts_at",
+        ),
+        CheckConstraint(
+            "(notice IS NULL) = (send_at IS NULL)", name="ck_reservation_outbox_send_at"
+        ),
         _tenant_fk(
             "reservation_id",
             "reservations",
@@ -508,6 +571,14 @@ class ReservationOutbox(UUIDPrimaryKey, TimestampMixin, TenantScopedMixin, Base)
     )
     message_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    #: Spec 091 (0249): 1 o 2, qué aviso automático es; ``None`` en el resto.
+    notice: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    #: La hora de la cita para la que se decidió. En Servicios, si ya no es la de la
+    #: reserva, la fila sale como ``stale``; en Aforo sale con la hora nueva (5.13).
+    for_starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: La hora del aviso, ya movida al final de la franja sin avisos si caía dentro.
+    #: Con ella decide el remitente si llega tarde (``LATE_AFTER``).
+    send_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 __all__ = [

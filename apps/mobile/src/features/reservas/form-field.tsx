@@ -16,17 +16,24 @@ export function FormField({ label, hint, error, ...input }: TextInputProps & { l
     <View style={styles.wrap}>
       <Field label={label} accessibilityHint={error ?? hint} {...input} />
       {error ? (
-        <View style={styles.error} accessibilityRole="alert" accessible>
-          <Icon name={icons.failed} size={16} tone="dangerText" />
-          <Text variant="footnote" tone="dangerText" style={styles.flex}>
-            {error}
-          </Text>
-        </View>
+        <FieldError text={error} />
       ) : hint ? (
         <Text variant="footnote" tone="mutedForeground" importantForAccessibility="no" accessibilityElementsHidden>
           {hint}
         </Text>
       ) : null}
+    </View>
+  );
+}
+
+/** What is wrong with a field, in its place: an icon and the words, announced as an alert (WCAG 1.4.1, 3.3.1, 4.1.3). */
+export function FieldError({ text }: { text: string }) {
+  return (
+    <View style={styles.error} accessibilityRole="alert" accessible>
+      <Icon name={icons.failed} size={16} tone="dangerText" />
+      <Text variant="footnote" tone="dangerText" style={styles.flex}>
+        {text}
+      </Text>
     </View>
   );
 }

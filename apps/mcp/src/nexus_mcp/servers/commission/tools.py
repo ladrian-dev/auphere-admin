@@ -3,7 +3,8 @@
 The reports count the bookings of both agendas (spec 048, requisito 4.2): the
 Reservas ones (``reservations``, matched to the barber by the staff member's
 name) and the ``appointments`` from before that were not passed over — an
-imported one counts once, as its booking. The compensation MODEL per barber is stored as a ``kg_nodes`` row with
+imported one counts once, as its booking. Spec 091 (3.5): the days are cut in
+the business's time zone, not in UTC. The compensation MODEL per barber is stored as a ``kg_nodes`` row with
 ``label='Barber'`` and ``properties.commission_model`` matching one of
 ``employee``, ``commission`` or ``chair_rental`` plus the relevant
 parameters. If a barber has no model, we fall back to ``employee`` (0%
@@ -23,10 +24,10 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import UTC, datetime, time
 from typing import Any
 
 from nexus_api.db.models import Appointment, AppointmentStatus, KGNode, Reservation
+from nexus_api.services.business.clock import load_clock
 from nexus_api.services.reservations.passing import name_key
 from sqlalchemy import select
 
@@ -42,6 +43,7 @@ from nexus_mcp.servers.commission.schemas import (
     GetDailyReportInput,
     GetDailyReportOutput,
 )
+from nexus_mcp.servers.reservas.said import day_bounds
 
 
 def _model_for_barber(barber: KGNode | None) -> tuple[str, float]:
@@ -127,12 +129,12 @@ class GetBarberEarnings(ToolBase):
             barber = await session.get(KGNode, payload.barber_id)
             _, fraction = _model_for_barber(barber)
 
-            lo = datetime.combine(payload.from_date, time.min, tzinfo=UTC)
-            hi = datetime.combine(payload.to_date, time.max, tzinfo=UTC)
+            # Spec 091 (3.5): the days are the business's, not UTC's.
+            lo, hi = day_bounds(await load_clock(session), payload.from_date, payload.to_date)
             stmt = (
                 select(Appointment)
                 .where(Appointment.barber_id == payload.barber_id)
-                .where(Appointment.starts_at >= lo, Appointment.starts_at <= hi)
+                .where(Appointment.starts_at >= lo, Appointment.starts_at < hi)
                 .where(Appointment.status.in_(_DONE), not_imported())
             )
             rows = [
@@ -145,7 +147,7 @@ class GetBarberEarnings(ToolBase):
                     select(Reservation).where(
                         Reservation.staff_id.in_(staff),
                         Reservation.starts_at >= lo,
-                        Reservation.starts_at <= hi,
+                        Reservation.starts_at < hi,
                         Reservation.status.in_(COUNTED),
                     )
                 )
@@ -184,14 +186,16 @@ class GetDailyReport(ToolBase):
 
     async def run(self, payload: InputModel) -> OutputModel:
         assert isinstance(payload, GetDailyReportInput)
-        day_start = datetime.combine(payload.on_date, time.min, tzinfo=UTC)
-        day_end = datetime.combine(payload.on_date, time.max, tzinfo=UTC)
 
         async with tool_session() as session:
+            # Spec 091 (3.5): the day is the business's, not UTC's.
+            day_start, day_end = day_bounds(
+                await load_clock(session), payload.on_date, payload.on_date
+            )
             stmt = (
                 select(Appointment)
                 .where(Appointment.starts_at >= day_start)
-                .where(Appointment.starts_at <= day_end)
+                .where(Appointment.starts_at < day_end)
                 .where(Appointment.status.in_(_DONE), not_imported())
             )
             rows = [
@@ -203,7 +207,7 @@ class GetDailyReport(ToolBase):
                     await session.execute(
                         select(Reservation).where(
                             Reservation.starts_at >= day_start,
-                            Reservation.starts_at <= day_end,
+                            Reservation.starts_at < day_end,
                             Reservation.status.in_(COUNTED),
                         )
                     )

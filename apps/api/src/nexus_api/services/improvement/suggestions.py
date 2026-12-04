@@ -55,6 +55,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 import structlog
@@ -162,14 +163,19 @@ class SuggestionError(Exception):
 # ── la semana ──────────────────────────────────────────────────────────────
 
 
-def analyzed_week(now: datetime | None = None) -> tuple[date, datetime, datetime]:
+def analyzed_week(
+    now: datetime | None = None, zone: str = "UTC"
+) -> tuple[date, datetime, datetime]:
     """La semana que lee una pasada a ``now``: la ISO anterior entera, de lunes a
-    lunes en UTC. ``(lunes, desde, hasta)``."""
-    now = (now or datetime.now(UTC)).astimezone(UTC)
-    monday = now.date() - timedelta(days=now.weekday())
-    until = datetime(monday.year, monday.month, monday.day, tzinfo=UTC)
-    since = until - timedelta(days=7)
-    return since.date(), since, until
+    lunes **en la zona del negocio** (spec 091, D8). ``(lunes, desde, hasta)``:
+    el lunes es el del negocio; ``desde`` y ``hasta``, sus medianoches, en UTC."""
+    tz = ZoneInfo(zone)
+    local = (now or datetime.now(UTC)).astimezone(tz)
+    monday = local.date() - timedelta(days=local.weekday())
+    first = monday - timedelta(days=7)
+    since = datetime.combine(first, datetime.min.time(), tzinfo=tz).astimezone(UTC)
+    until = datetime.combine(monday, datetime.min.time(), tzinfo=tz).astimezone(UTC)
+    return first, since, until
 
 
 def _week_marker(week: date) -> sa.ColumnElement[bool]:
@@ -311,11 +317,14 @@ async def _due_in_tenant(session: AsyncSession, week: date) -> list[uuid.UUID]:
 
 async def due_agents(*, now: datetime | None = None) -> list[Due]:
     """Los agentes a los que les toca la pasada de la semana, cliente a cliente
-    (cada lectura con su cliente puesto)."""
-    week, _since, _until = analyzed_week(now)
+    (cada lectura con su cliente puesto). La semana es la de cada negocio, en su
+    zona (spec 091, D8)."""
+    from nexus_api.services.console_home import business_zone_of
+
     out: list[Due] = []
     for partner_id, tenant_id in await _tenants():
         async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
+            week, _since, _until = analyzed_week(now, await business_zone_of(session, tenant_id))
             for agent_id in await _due_in_tenant(session, week):
                 out.append(Due(tenant_id=tenant_id, partner_id=partner_id, agent_id=agent_id))
     return out
@@ -515,8 +524,10 @@ async def open_week(
     (5 conversaciones de 5 contactos), abre su trabajo. ``None`` si no hay nada
     que leer o la semana ya se hizo."""
     now = now or datetime.now(UTC)
-    week, since, until = analyzed_week(now)
+    from nexus_api.services.console_home import business_zone_of
+
     async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
+        week, since, until = analyzed_week(now, await business_zone_of(session, tenant_id))
         if agent_id not in await _due_in_tenant(session, week):
             return None
         agent = await session.get(Agent, agent_id)

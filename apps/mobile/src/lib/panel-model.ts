@@ -1,3 +1,5 @@
+import { localDay, wallOf } from "./biz-clock";
+
 /**
  * The Panel's and the Consumo's pure rules, the same as the console's
  * (`apps/console/src/components/home/home-model.ts`), so the phone and the web
@@ -18,11 +20,14 @@ export type CreditRunway = { days: number; monthLeft: number; tone: "positive" |
 /**
  * How many of the days left in the month the balance covers at the 7-day pace.
  * No spend in 7 days, or no balance: no gauge — the card says it in words.
+ * Spec 091 (R6.1): the month is the business's, in its zone — today counts as
+ * one of its days, as before.
  */
-export function creditRunway(available: number | null, daysLeft: number | null, now: Date): CreditRunway | null {
+export function creditRunway(available: number | null, daysLeft: number | null, now: Date, timeZone: string): CreditRunway | null {
   if (available == null) return null;
-  const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-  const monthLeft = Math.max(1, Math.ceil((end - now.getTime()) / 86_400_000));
+  const w = wallOf(now, timeZone);
+  const inMonth = w ? new Date(Date.UTC(w.year, w.month, 0)).getUTCDate() : 30;
+  const monthLeft = Math.max(1, w ? inMonth - w.day + 1 : 1);
   if (available <= 0 || daysLeft == null) return null;
   const days = Math.min(monthLeft, Math.floor(daysLeft));
   const tone = days >= monthLeft ? "positive" : days < 7 ? "danger" : "warning";
@@ -65,8 +70,26 @@ export function untilDay(date: string, today: string, locale: "es" | "en"): stri
   return `${weekday} ${day}${otherMonth ? ` de ${month}` : ""}${otherYear ? ` de ${date.slice(0, 4)}` : ""}`;
 }
 
-/** The phone's own today, as a wall date: what «hasta el …» counts from. */
-export function localToday(now: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+/**
+ * The same day, short, for the one line of Consumo's balance (owner,
+ * 2026-12-01: less text): «lunes 19» this month, «3 de noviembre» another,
+ * «31 mar 2027» another year. The full day stays for the screen reader.
+ */
+export function untilDayShort(date: string, today: string, locale: "es" | "en"): string {
+  if (date.slice(0, 7) === today.slice(0, 7)) return untilDay(date, today, locale);
+  const at = new Date(`${date}T12:00:00Z`);
+  const opts = (o: Intl.DateTimeFormatOptions) => at.toLocaleDateString(locale, { ...o, timeZone: "UTC" });
+  const day = Number(date.slice(8, 10));
+  const otherYear = date.slice(0, 4) !== today.slice(0, 4);
+  if (otherYear) {
+    const month = opts({ month: "short" }).replace(".", "");
+    return locale === "en" ? `${month} ${day}, ${date.slice(0, 4)}` : `${day} ${month} ${date.slice(0, 4)}`;
+  }
+  const month = opts({ month: "long" });
+  return locale === "en" ? `${month} ${day}` : `${day} de ${month}`;
+}
+
+/** The business's today, as a wall date (spec 091, R6.1): what «hasta el …» counts from. */
+export function localToday(now: Date, timeZone: string): string {
+  return localDay(now, timeZone);
 }

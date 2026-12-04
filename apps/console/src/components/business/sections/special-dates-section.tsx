@@ -4,7 +4,7 @@ import { Plus, X } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Button, ConfirmDialog, EmptyState, Field, Input, NativeSelect } from "@nexus/ui";
+import { Button, ConfirmDialog, EmptyState, Field, Input, NativeSelect, zoneOrUtc, type ClockFormat } from "@nexus/ui";
 
 import { archiveSpecialDateAction, createSpecialDateAction } from "@/app/(console)/clients/[ref]/business/actions";
 import { useLocale, useT } from "@/i18n/client";
@@ -33,13 +33,13 @@ function formatDate(iso: string, locale: string): string {
   );
 }
 
-/** Hoy (`AAAA-MM-DD`) en la zona del negocio; sin zona, la del navegador. */
-export function todayIn(timezone?: string | null): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  } catch {
-    return new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  }
+/**
+ * Hoy (`AAAA-MM-DD`) en la zona del negocio. Sin zona, o con una que no existe, el
+ * de UTC, como la API (`tenants.timezone` es UTC por defecto): nunca el del
+ * navegador, que daría otro «hoy» que el servidor (spec 091, 6.4 y 6.5).
+ */
+export function todayIn(timezone?: string | null, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zoneOrUtc(timezone), year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 /**
@@ -59,6 +59,7 @@ export function SpecialDatesSection({
   nested = false,
   timezone,
   today: todayProp,
+  clock,
 }: {
   refId: string;
   specialDates: SpecialDates;
@@ -71,6 +72,8 @@ export function SpecialDatesSection({
   timezone?: string | null;
   /** Hoy (`AAAA-MM-DD`), para las pruebas; si no, el de `timezone`. */
   today?: string;
+  /** El formato del negocio, de su ficha (spec 091). */
+  clock: ClockFormat;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -116,7 +119,7 @@ export function SpecialDatesSection({
                     ) : (
                       <span className="inline-flex min-w-0 flex-wrap gap-x-3">
                         {d.shifts.map((s) => (
-                          <ShiftText key={`${s.open}-${s.close}`} open={s.open} close={s.close} />
+                          <ShiftText key={`${s.open}-${s.close}`} open={s.open} close={s.close} clock={clock} />
                         ))}
                       </span>
                     )}
@@ -149,6 +152,7 @@ export function SpecialDatesSection({
         {adding ? (
           <SpecialDateForm
             today={today}
+            clock={clock}
             locations={locations.filter((l) => !l.archived)}
             onCancel={() => setAdding(false)}
             onSave={async (body) => {
@@ -179,11 +183,13 @@ export function SpecialDatesSection({
 
 function SpecialDateForm({
   today,
+  clock,
   locations,
   onCancel,
   onSave,
 }: {
   today: string;
+  clock: ClockFormat;
   locations: readonly Location[];
   onCancel: () => void;
   onSave: (body: SpecialDateBody) => Promise<string | null>;
@@ -251,7 +257,7 @@ function SpecialDateForm({
         <input type="checkbox" className="size-4 accent-primary" checked={closed} onChange={(e) => setClosed(e.target.checked)} />
         {t("business.special.closed")}
       </label>
-      {!closed ? <ShiftEditor legend={t("business.hours.title")} shifts={shifts} onChange={setShifts} canWrite /> : null}
+      {!closed ? <ShiftEditor legend={t("business.hours.title")} shifts={shifts} onChange={setShifts} canWrite clock={clock} /> : null}
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {error === "generic" ? t("business.section.error.generic") : t(`business.special.error.${error}` as MessageKey)}

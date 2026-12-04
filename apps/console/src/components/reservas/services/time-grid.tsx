@@ -7,7 +7,7 @@ import { cn } from "@nexus/ui";
 
 import type { Booking } from "@/lib/backend/reservas";
 
-import { useReservas } from "../context";
+import { useReservas, useWords } from "../context";
 import { fromMinutes } from "../model/dates";
 import {
   GRID_STEP,
@@ -39,7 +39,7 @@ export type GridColumn = {
   /** Slots being offered to the waitlist right now: held, dashed, not bookable. */
   held?: HeldSlot[];
   highlight?: boolean;
-  /** The free cell's name for a screen reader. */
+  /** The free cell's name for a screen reader, from its `HH:MM` (the column says it in the business's format). */
   freeLabel: (time: string) => string;
 };
 
@@ -76,7 +76,10 @@ const blockSpan = (b: Block): Span => bookingSpan(b.kind === "booking" ? b.booki
  * never does.
  */
 export function TimeGrid({ label, columns, bounds, onFree }: { label: string; columns: GridColumn[]; bounds: Span; onFree: (c: GridColumn, time: string) => void }) {
-  const { t, today, nowMinutes, mode, open, href } = useReservas();
+  const { t, today, nowMinutes, mode, open, href, settings } = useReservas();
+  const words = useWords();
+  // Spec 091: «12:00 p. m.» needs a wider margin than «12:00».
+  const margin = settings.clock === "12h" ? "4.5rem" : "3.5rem";
   const rows = gridRows(bounds);
   const height = rows.length * ROW_PX;
   const showNow = columns.some((c) => c.date === today) && nowMinutes >= bounds.from && nowMinutes < bounds.to;
@@ -85,7 +88,7 @@ export function TimeGrid({ label, columns, bounds, onFree }: { label: string; co
     <section aria-label={label} className="min-w-0 overflow-x-auto rounded-md border border-border bg-card">
       <div
         className="grid min-w-max"
-        style={{ gridTemplateColumns: `3.5rem repeat(${columns.length}, minmax(10rem, 1fr))` }}
+        style={{ gridTemplateColumns: `${margin} repeat(${columns.length}, minmax(10rem, 1fr))` }}
       >
         <div aria-hidden="true" className="border-b border-border" />
         {columns.map((c) => (
@@ -107,7 +110,7 @@ export function TimeGrid({ label, columns, bounds, onFree }: { label: string; co
                 className="absolute right-2 -translate-y-1/2 text-xs text-muted-foreground tabular-nums first:translate-y-0"
                 style={{ top: px(m, bounds.from) }}
               >
-                {fromMinutes(m)}
+                {words.time(fromMinutes(m))}
               </span>
             ))}
           {showNow ? (
@@ -117,8 +120,8 @@ export function TimeGrid({ label, columns, bounds, onFree }: { label: string; co
               className="absolute right-1 -translate-y-1/2 rounded-sm bg-status-danger px-1 text-xs font-medium text-anti-flash tabular-nums"
               style={{ top: px(nowMinutes, bounds.from) }}
             >
-              <span className="sr-only">{t("reservas.grid.now", { time: fromMinutes(nowMinutes) })}</span>
-              <span aria-hidden="true">{fromMinutes(nowMinutes)}</span>
+              <span className="sr-only">{t("reservas.grid.now", { time: words.time(fromMinutes(nowMinutes)) })}</span>
+              <span aria-hidden="true">{words.time(fromMinutes(nowMinutes))}</span>
             </span>
           ) : null}
         </div>
@@ -165,7 +168,7 @@ export function TimeGrid({ label, columns, bounds, onFree }: { label: string; co
                     )}
                     style={{ top: px(m, bounds.from) + 2, height: ROW_PX - 4 }}
                   >
-                    {t("reservas.grid.free", { time: fromMinutes(m) })}
+                    {t("reservas.grid.free", { time: words.time(fromMinutes(m)) })}
                   </button>
                 ) : null,
               )}
@@ -187,7 +190,7 @@ export function TimeGrid({ label, columns, bounds, onFree }: { label: string; co
                     <Link
                       key={`held-${o.id}`}
                       href={href({ tab: "waitlist" })}
-                      aria-label={t("reservas.grid.held.aria", { from: o.local.start, to: o.local.end, label })}
+                      aria-label={t("reservas.grid.held.aria", { from: words.time(o.local.start), to: words.time(o.local.end), label })}
                       className={cn(
                         "absolute flex min-w-0 flex-col items-start overflow-hidden rounded-sm border px-2 py-1 text-left text-xs",
                         "focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
@@ -195,7 +198,7 @@ export function TimeGrid({ label, columns, bounds, onFree }: { label: string; co
                       )}
                       style={place}
                     >
-                      <span className="shrink-0 tabular-nums">{o.local.start}</span>
+                      <span className="shrink-0 tabular-nums">{words.time(o.local.start)}</span>
                       <span className="w-full font-medium text-pretty">{label}</span>
                     </Link>
                   );
@@ -209,8 +212,8 @@ export function TimeGrid({ label, columns, bounds, onFree }: { label: string; co
                     type="button"
                     onClick={() => open({ kind: "detail", id: b.id, booking: b })}
                     aria-label={t("reservas.grid.booking.aria", {
-                      from: b.local.start,
-                      to: b.local.end,
+                      from: words.time(b.local.start),
+                      to: words.time(b.local.end),
                       name,
                       service: b.service?.name ?? "",
                       status: tone === "inCourse" ? t("reservas.status.inCourse") : t(statusKey(mode, b.status)),
@@ -223,13 +226,13 @@ export function TimeGrid({ label, columns, bounds, onFree }: { label: string; co
                     style={place}
                   >
                     <span className="flex w-full min-w-0 items-center gap-1">
-                      <span className="shrink-0 tabular-nums">{b.local.start}</span>
+                      <span className="shrink-0 tabular-nums">{words.time(b.local.start)}</span>
                       <span className="min-w-0 truncate font-medium">{name}</span>
                       {b.origin === "agent" ? <AgentMark className="ml-auto" /> : null}
                     </span>
                     {h >= ROW_PX * 2 && b.service ? <span className="w-full truncate opacity-80">{b.service.name}</span> : null}
                     {b.clash && h >= ROW_PX * 2 ? (
-                      <span className="w-full truncate">{t("reservas.grid.clash", { time: b.clash.local.start })}</span>
+                      <span className="w-full truncate">{t("reservas.grid.clash", { time: words.time(b.clash.local.start) })}</span>
                     ) : null}
                   </button>
                 );

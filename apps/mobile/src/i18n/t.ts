@@ -1,6 +1,8 @@
 import { useLocales } from "expo-localization";
 import { useCallback } from "react";
 
+import { usePreferences } from "@/lib/preferences";
+
 import { appEn } from "./app.en";
 import { appEs, type AppKey } from "./app.es";
 import { liteMessages } from "./lite.gen";
@@ -32,10 +34,11 @@ export function localeOf(languageCode: string | null | undefined): Locale {
   return languageCode === "en" ? "en" : "es";
 }
 
-/** Follows the phone's language, re-read when it changes (R14.6). */
+/** The language chosen in Ajustes (spec 087, R10.3); otherwise the phone's, re-read when it changes (R14.6). */
 export function useLocale(): Locale {
   const locales = useLocales();
-  return localeOf(locales[0]?.languageCode);
+  const { language } = usePreferences();
+  return language === "system" ? localeOf(locales[0]?.languageCode) : language;
 }
 
 export function useT(): T {

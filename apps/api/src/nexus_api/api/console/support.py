@@ -1,290 +1,343 @@
-"""``POST /console/support/tickets`` — el escalado con expediente (CO-08, §4).
+"""``/console/support/*`` — los tickets de un partner (CO-08, F4, spec 087).
 
-Este endpoint es la **aplicación** de una acción de soporte ya confirmada:
-lo llama ``console.apply`` con el cuerpo que la propuesta guardó, después
-de que una persona del partner haya dicho que sí. Un humano puede llamarlo
-igual desde la consola; es el mismo trabajo.
+``POST /tickets`` acepta dos cuerpos: el del diálogo «Nuevo ticket» de la
+consola (``kind``, ``title``, ``body``…) y el de F4 que aplica el Companion
+después de que una persona dijera que sí (``category``, ``topic``, ``need``…).
+Los dos aterrizan en la misma tabla por ``services.support_tickets.open_ticket``
+(un flujo por concepto). **Ningún correo** sale de aquí (spec 087, D6): ni el
+acuse al partner ni el aviso interno a Auphere. El equipo se entera por la
+bandeja del panel; la línea de log ``console.support.ticket_opened`` se queda.
 
-F4 persiste en ``support_tickets`` + ``support_ticket_events`` (FORCE RLS
-``app.partner_id``) **desde este mismo POST**. Siguen existiendo el acuse
-en ``console_notifications``, la auditoría y el correo interno. No hay
-un segundo POST ni un GET de consola.
+Las imágenes viajan de una en una (``POST /uploads``) porque Vercel corta cada
+petición a 4,5 MB, y se ligan al ticket al abrirlo (research R2).
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 
-import sqlalchemy as sa
-import structlog
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.api.deps import get_db_session, get_redis
-from nexus_api.companion.tools.support import normalise_topic, sla_for
 from nexus_api.config import get_settings
 from nexus_api.core.console_auth import ConsolePrincipal, require_console_principal
-from nexus_api.core.partner_context import apply_partner_to_session
 from nexus_api.core.rate_limit import allow
-from nexus_api.db.models import AuditLog
-from nexus_api.db.models.console_notification import NotificationSeverity
-from nexus_api.db.models.support_ticket import (
-    EVENT_OPEN,
-    STATUS_OPEN,
-    SupportTicket,
-    SupportTicketEvent,
+from nexus_api.db.models.support_ticket import MAX_IMAGE_BYTES
+from nexus_api.services.support_tickets import partner as soporte
+from nexus_api.services.support_tickets.common import (
+    TicketNotFound,
+    UploadNotAvailable,
+    console_reader,
 )
-from nexus_api.services import console_notifications
-from nexus_api.services.email_catalog import EmailKind, lines_variable
+from nexus_api.services.support_tickets.files import read_attachment
+from nexus_api.services.support_tickets.opening import (
+    TooManyPending,
+    discard_upload,
+    open_ticket,
+    stage_upload,
+)
+from nexus_api.services.support_tickets.states import InvalidTransition, TicketIsFinal
 
 from .deps import resolve_mapping
-from .schemas_capabilities import SupportTicketIn, SupportTicketOut
-
-log = structlog.get_logger(__name__)
+from .schemas_capabilities import SupportTicketIn
+from .schemas_support import (
+    ConsoleTicketIn,
+    PartnerReplyIn,
+    SupportOpenedOut,
+    SupportUnreadOut,
+    SupportUploadOut,
+    TicketDetailOut,
+    TicketListOut,
+    TicketTimelineItemOut,
+    TicketTransitionIn,
+)
 
 router = APIRouter(prefix="/support")
 
-#: Prefijo del identificador. "AU" de Auphere, y corto porque se dicta en
-#: voz alta.
-TICKET_PREFIX = "AU"
-
-TICKET_SEQUENCE = "console_support_ticket_seq"
-
-#: ``category`` → (kind de notificación, acción de auditoría). Los dos
-#: vocabularios se mantienen alineados a mano y a propósito: el de
-#: notificaciones lo pinta la consola y el de auditoría está sembrado en la
-#: migración 0092, así que un valor nuevo obliga a tocar los dos sitios.
-_CATEGORY_ROUTING: dict[str, tuple[str, str]] = {
-    "help": ("support.ticket_opened", "console.support.ticket_opened"),
-    "capability": ("support.capability_requested", "console.support.capability_requested"),
-}
+#: ``partner:read`` a propósito: lo tienen los cinco roles. Abrir un ticket no
+#: cambia nada del partner, y negarlo por rol significaría que justo quien topa
+#: con la pared no puede contarlo.
+_READ = require_console_principal("partner:read")
 
 
-async def _next_ticket_ref(session: AsyncSession) -> str:
-    number = await session.scalar(sa.text(f"SELECT nextval('{TICKET_SEQUENCE}')"))
-    return f"{TICKET_PREFIX}-{int(number or 0)}"
+def unknown_ticket() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown ticket")
 
 
-async def _alert_auphere(
-    *,
-    ticket_ref: str,
-    body: SupportTicketIn,
-    topic: str,
-    sla: str,
-    partner_id: uuid.UUID,
-    partner_name: str,
-    partner_slug: str,
-    opened_by: str,
-) -> None:
-    """El aviso interno. Nunca rompe la petición.
-
-    La línea de log va primero y va siempre: es la que alimenta la
-    agregación del §25.2 (*"siete partners han pedido Shopify este
-    trimestre"*) y la única que no depende de que haya un buzón
-    configurado. El correo es el empujón, y es opcional.
-
-    Spec 051 (catálogo §20): sale por ``internal_alert``, en español, con una
-    línea por dato. Todo lo que escribió el partner se escapa en
-    ``lines_variable``.
-    """
-    from nexus_api.services.email import send_template
-
-    log.info(
-        "console.support.ticket_opened",
-        ticket_ref=ticket_ref,
-        category=body.category,
-        topic=topic,
-        sla=sla,
-        partner=partner_slug,
-        client_ref=body.client_ref,
-        bridge=body.bridge,
-        checked_items=len(body.checked),
-        opened_by=opened_by,
-    )
-    address = get_settings().support_alert_email.strip()
-    if not address:
-        return
-    lines = [f"Partner: {partner_name} ({partner_slug})"]
-    if body.client_ref:
-        lines.append(f"Cliente: {body.client_ref}")
-    lines.append(f"Qué necesita: {body.need}")
-    if body.checked:
-        lines.append("Ya comprobado:")
-        lines.extend(f"· {item}" for item in body.checked)
-    if body.alternative:
-        bridge = " (puente)" if body.bridge else ""
-        lines.append(f"Alternativa propuesta{bridge}: {body.alternative}")
-    lines.append(f"SLA: {sla}")
-    try:
-        await send_template(
-            EmailKind.INTERNAL_ALERT,
-            to=[address],
-            subject=f"[Auphere] Consulta {ticket_ref} · {body.category} · {topic}",
-            variables={
-                "HEADING": f"{partner_name} ha abierto la consulta {ticket_ref}",
-                "DETAIL": lines_variable(lines, more=lambda n: f"y {n} líneas más"),
-                "KIND": "support.ticket",
-            },
-            locale="es",
-            # Garantía 6: el aviso lleva el negocio del caso.
-            partner_id=partner_id,
+async def _limited(redis: Redis, key: str, per_minute: int) -> None:
+    if not await allow(redis, key=key, per_minute=per_minute, surface="console"):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many in a row — give the first ones a moment.",
         )
-    except Exception:  # pragma: no cover - un aviso no puede tumbar la petición
-        log.warning("console.support.alert_failed", ticket_ref=ticket_ref)
+
+
+@router.post(
+    "/uploads",
+    response_model=SupportUploadOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        413: {"description": "More than 5 MB (``too_large``)."},
+        415: {"description": "Not a PNG, JPEG or WebP (``unsupported_type``)."},
+        429: {"description": "Too many uploads in a short window."},
+    },
+)
+async def upload_image(
+    file: UploadFile = File(...),
+    principal: ConsolePrincipal = Depends(_READ),
+    session: AsyncSession = Depends(get_db_session),
+    redis: Redis = Depends(get_redis),
+) -> SupportUploadOut:
+    """Una imagen en espera: 24 h para ligarla a un ticket o a una respuesta."""
+    from nexus_api.services.support_tickets.images import ImageRejected
+
+    await _limited(
+        redis,
+        f"console:support_upload:{principal.user_id}",
+        get_settings().console_support_uploads_per_minute,
+    )
+    data = await file.read(MAX_IMAGE_BYTES + 1)
+    try:
+        if len(data) > MAX_IMAGE_BYTES:
+            raise ImageRejected("too_large")
+        row = await stage_upload(
+            session,
+            partner_id=principal.partner.id,
+            uploaded_by=console_reader(principal.user_id),
+            filename=file.filename or "",
+            data=data,
+        )
+    except TooManyPending:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="too_many_pending"
+        ) from None
+    except ImageRejected as exc:
+        code = (
+            status.HTTP_413_CONTENT_TOO_LARGE
+            if exc.reason == "too_large"
+            else status.HTTP_415_UNSUPPORTED_MEDIA_TYPE
+        )
+        raise HTTPException(status_code=code, detail=exc.reason) from None
+    return SupportUploadOut(
+        id=row.id,
+        content_type=row.content_type,
+        size_bytes=row.size_bytes,
+        width=row.width,
+        height=row.height,
+        filename=row.filename,
+    )
+
+
+@router.delete(
+    "/uploads/{upload_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"description": "Not one of this person's waiting images."}},
+)
+async def discard_image(
+    upload_id: uuid.UUID,
+    principal: ConsolePrincipal = Depends(_READ),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    removed = await discard_upload(
+        session,
+        partner_id=principal.partner.id,
+        upload_id=upload_id,
+        uploaded_by=console_reader(principal.user_id),
+    )
+    if not removed:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown upload")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
     "/tickets",
-    response_model=SupportTicketOut,
+    response_model=SupportOpenedOut,
     status_code=status.HTTP_201_CREATED,
     responses={
-        404: {"description": "No such client reference for this partner."},
+        404: {"description": "A client or related ticket this partner does not reach."},
+        409: {"description": "An image that is not this person's, or already used."},
         429: {"description": "Too many support tickets in a short window."},
     },
 )
 async def open_support_ticket(
-    body: SupportTicketIn,
-    # ``partner:read`` a propósito: lo tienen los cinco roles. Abrir un
-    # ticket no cambia nada de la configuración del partner, y denegarlo por
-    # rol significaría que justo la persona que topa con la pared no puede
-    # contarlo. La superficie de escritura del Companion sigue siendo
-    # estrecha porque el ``kind`` está en la lista cerrada de ``APPLY_ROUTES``,
-    # no porque este endpoint sea privilegiado.
-    principal: ConsolePrincipal = Depends(require_console_principal("partner:read")),
+    body: ConsoleTicketIn | SupportTicketIn,
+    principal: ConsolePrincipal = Depends(_READ),
     session: AsyncSession = Depends(get_db_session),
     redis: Redis = Depends(get_redis),
-) -> SupportTicketOut:
-    settings = get_settings()
-    if not await allow(
+) -> SupportOpenedOut:
+    await _limited(
         redis,
-        key=f"console:support_ticket:{principal.user_id}",
-        per_minute=settings.console_support_tickets_per_minute,
-        surface="console",
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many support tickets in a row — give the first ones a moment.",
-        )
-
-    if body.client_ref is not None:
-        # Un ref ajeno y uno inexistente dan el mismo 404 opaco: si no lo
-        # dieran, este endpoint sería un oráculo para averiguar la cartera
-        # de otro partner probando referencias.
-        await resolve_mapping(session, principal, body.client_ref)
-
-    topic = normalise_topic(body.topic)
-    # El ``sla`` se RECALCULA aquí y no se acepta del cuerpo: es una
-    # promesa de Auphere, no un dato del llamante. Que no exista como campo
-    # de entrada es lo que lo hace imposible de forzar desde el modelo.
-    sla = sla_for(body.category, topic)
-    notification_kind, audit_action = _CATEGORY_ROUTING[body.category]
-    opened_at = datetime.now(UTC)
-    opened_by = principal.actor
-
-    async with session.begin():
-        ticket_ref = await _next_ticket_ref(session)
-        # ``email=True`` explícito: la fila se queda en ``info`` —un ticket
-        # que abriste tú no es una advertencia— y el acuse por correo a los
-        # dueños del partner sale igual. Es justo para lo que existe el
-        # parámetro.
-        await console_notifications.emit(
-            session,
-            partner_id=principal.partner.id,
-            kind=notification_kind,
-            severity=NotificationSeverity.INFO,
-            data={"ticket_ref": ticket_ref, "topic": topic, "category": body.category},
-            external_client_ref=body.client_ref,
-            dedupe_key=f"partner:{principal.partner.id}:support:{ticket_ref}",
-            email=True,
-        )
-        session.add(
-            AuditLog(
-                # ``tenant_id=None`` aunque el ticket sea de un cliente: la
-                # fila la escribe una transacción de plataforma, y
-                # ``audit_log`` tiene FORCE ROW LEVEL SECURITY por tenant.
-                # Escribirla con tenant desde aquí chocaría con la policy.
-                # El cliente queda nombrado en ``after_json.client_ref``,
-                # que es la referencia del partner y no un id interno.
-                tenant_id=None,
-                actor=opened_by,
-                action=audit_action,
-                target=f"partner:{principal.partner.id}",
-                after_json={
-                    "ticket_ref": ticket_ref,
-                    "topic": topic,
-                    "category": body.category,
-                    "sla": sla,
-                    "bridge": body.bridge,
-                    "client_ref": body.client_ref,
-                    "checked_items": len(body.checked),
-                },
-            )
-        )
-        session.add(
-            AuditLog(
-                tenant_id=None,
-                actor=opened_by,
-                action="ticket.open",
-                target=f"ticket:{ticket_ref}",
-                after_json={
-                    "ticket_ref": ticket_ref,
-                    "category": body.category,
-                    "topic": topic,
-                    "sla": sla,
-                    "status": STATUS_OPEN,
-                },
-            )
-        )
-        # Flush como dueño (notificación + auditorías) ANTES de bajar a
-        # ``nexus_app``: emit de plataforma no corre bajo el GUC.
-        await session.flush()
-        await apply_partner_to_session(session, principal.partner.id)
-        ticket_id = uuid.uuid4()
-        session.add(
-            SupportTicket(
-                id=ticket_id,
-                partner_id=principal.partner.id,
-                ticket_ref=ticket_ref,
-                category=body.category,
-                topic=topic,
-                client_ref=body.client_ref,
-                need=body.need,
-                checked=list(body.checked),
-                alternative=body.alternative,
-                bridge=body.bridge,
-                sla=sla,
-                status=STATUS_OPEN,
-                opened_by=opened_by,
-                opened_at=opened_at,
-            )
-        )
-        session.add(
-            SupportTicketEvent(
-                ticket_id=ticket_id,
-                partner_id=principal.partner.id,
-                kind=EVENT_OPEN,
-                from_status=None,
-                to_status=STATUS_OPEN,
-                actor=opened_by,
-            )
-        )
-
-    await _alert_auphere(
-        ticket_ref=ticket_ref,
-        body=body,
-        topic=topic,
-        sla=sla,
-        partner_id=principal.partner.id,
-        partner_name=principal.partner.name,
-        partner_slug=principal.partner.slug,
-        opened_by=opened_by,
+        f"console:support_ticket:{principal.user_id}",
+        get_settings().console_support_tickets_per_minute,
     )
-    return SupportTicketOut(
-        ticket_ref=ticket_ref,
-        category=body.category,
-        topic=topic,
-        sla=sla,
-        opened_at=opened_at,
+    if body.client_ref is not None:
+        # Un ref ajeno y uno inexistente dan el mismo 404 opaco: si no, esto
+        # sería un oráculo de la cartera de otro partner.
+        await resolve_mapping(session, principal, body.client_ref)
+    try:
+        opened = await open_ticket(session, principal=principal, body=body)
+    except TicketNotFound:
+        raise unknown_ticket() from None
+    except UploadNotAvailable:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="upload_not_available"
+        ) from None
+    return SupportOpenedOut(
+        ticket_ref=opened.ticket_ref,
+        kind=opened.kind,
+        status=opened.status,
+        category=opened.category,
+        topic=opened.topic,
+        sla=opened.sla,
+        opened_at=opened.opened_at,
+    )
+
+
+# ── Soporte: lo que el partner lee y hace con sus tickets (historia 3) ────────
+
+
+@router.get("/tickets", response_model=TicketListOut)
+async def list_support_tickets(
+    state: str = Query(default="open", pattern="^(open|resolved)$"),
+    q: str | None = Query(default=None, max_length=120),
+    principal: ConsolePrincipal = Depends(_READ),
+    session: AsyncSession = Depends(get_db_session),
+) -> TicketListOut:
+    """Los tickets visibles del partner, de todo su equipo (D3)."""
+    return TicketListOut.model_validate(
+        await soporte.list_for_partner(session, principal, state=state, q=q)
+    )
+
+
+@router.get("/unread", response_model=SupportUnreadOut)
+async def support_unread(
+    principal: ConsolePrincipal = Depends(_READ),
+    session: AsyncSession = Depends(get_db_session),
+) -> SupportUnreadOut:
+    """El punto del icono de Soporte: tickets con algo de Auphere sin leer por
+    esta persona (4.9)."""
+    return SupportUnreadOut(tickets=await soporte.unread_count(session, principal))
+
+
+@router.get(
+    "/tickets/{ticket_ref}",
+    response_model=TicketDetailOut,
+    responses={404: {"description": "Unknown ticket (foreign, internal, hidden or missing)."}},
+)
+async def get_support_ticket(
+    ticket_ref: str,
+    principal: ConsolePrincipal = Depends(_READ),
+    session: AsyncSession = Depends(get_db_session),
+) -> TicketDetailOut:
+    try:
+        return TicketDetailOut.model_validate(
+            await soporte.partner_detail(session, principal, ticket_ref)
+        )
+    except TicketNotFound:
+        raise unknown_ticket() from None
+
+
+@router.post(
+    "/tickets/{ticket_ref}/messages",
+    response_model=TicketTimelineItemOut,
+    status_code=status.HTTP_201_CREATED,
+    responses={404: {"description": "Unknown ticket."}, 409: {"description": "ticket_closed"}},
+)
+async def reply_support_ticket(
+    ticket_ref: str,
+    body: PartnerReplyIn,
+    principal: ConsolePrincipal = Depends(_READ),
+    session: AsyncSession = Depends(get_db_session),
+    redis: Redis = Depends(get_redis),
+) -> TicketTimelineItemOut:
+    await _limited(
+        redis,
+        f"console:support_reply:{principal.user_id}",
+        get_settings().console_support_replies_per_minute,
+    )
+    try:
+        out = await soporte.reply_as_partner(
+            session, principal, ticket_ref, body=body.body, upload_ids=list(body.upload_ids)
+        )
+    except TicketNotFound:
+        raise unknown_ticket() from None
+    except TicketIsFinal:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="ticket_closed") from None
+    except UploadNotAvailable:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="upload_not_available"
+        ) from None
+    return TicketTimelineItemOut.model_validate(out)
+
+
+@router.post(
+    "/tickets/{ticket_ref}/transitions",
+    response_model=TicketDetailOut,
+    responses={404: {"description": "Unknown ticket."}, 409: {"description": "invalid_transition"}},
+)
+async def transition_support_ticket(
+    ticket_ref: str,
+    body: TicketTransitionIn,
+    principal: ConsolePrincipal = Depends(_READ),
+    session: AsyncSession = Depends(get_db_session),
+    redis: Redis = Depends(get_redis),
+) -> TicketDetailOut:
+    await _limited(
+        redis,
+        f"console:support_reply:{principal.user_id}",
+        get_settings().console_support_replies_per_minute,
+    )
+    try:
+        return TicketDetailOut.model_validate(
+            await soporte.transition(session, principal, ticket_ref, body.action)
+        )
+    except TicketNotFound:
+        raise unknown_ticket() from None
+    except InvalidTransition:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="invalid_transition"
+        ) from None
+
+
+@router.post(
+    "/tickets/{ticket_ref}/read",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"description": "Unknown ticket."}},
+)
+async def read_support_ticket(
+    ticket_ref: str,
+    principal: ConsolePrincipal = Depends(_READ),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    try:
+        await soporte.mark_read(session, principal, ticket_ref)
+    except TicketNotFound:
+        raise unknown_ticket() from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/attachments/{attachment_id}",
+    responses={404: {"description": "Unknown attachment."}},
+)
+async def support_attachment(
+    attachment_id: uuid.UUID,
+    principal: ConsolePrincipal = Depends(_READ),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    """Los bytes de una imagen, solo a quien alcanza su ticket (2.4)."""
+    found = await read_attachment(session, attachment_id, partner_id=principal.partner.id)
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown attachment")
+    return Response(
+        content=found.content,
+        media_type=found.content_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+        },
     )

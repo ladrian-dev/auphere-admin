@@ -4,9 +4,18 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from nexus_mcp.base import InputModel, OutputModel
+from nexus_mcp.servers.reservas.schemas import _drop_none
 
 
 class SendTemplateInput(InputModel):
@@ -52,8 +61,10 @@ class SendTextOutput(OutputModel):
 class ScheduleReminderInput(InputModel):
     conversation_id: uuid.UUID
     appointment_id: uuid.UUID | None = None
+    #: Spec 091 (3.4): without an offset it is read in the business's time zone,
+    #: never as UTC; with one, the offset is kept.
     run_at: datetime = Field(
-        description="When to fire the reminder. Tenant-TZ aware on the caller side; stored as UTC.",
+        description="Local time of the business (its timezone) unless an offset is given",
     )
     template_name: str = Field(min_length=1, max_length=120)
     parameters: dict[str, Any] = Field(default_factory=dict)
@@ -61,8 +72,15 @@ class ScheduleReminderInput(InputModel):
 
 class ScheduleReminderOutput(OutputModel):
     reminder_id: uuid.UUID
+    #: Spec 091 (3.3): in the business's time zone, with its offset; never UTC.
     run_at: datetime
+    #: How the hour of ``run_at`` is said in the business's format; left out in 24 h.
+    run_at_said: str | None = None
     status: str
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return _drop_none(handler(self), ("run_at_said",))
 
 
 class CancelScheduledInput(InputModel):

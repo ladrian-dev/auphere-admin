@@ -3,13 +3,13 @@
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Button, ConfirmDialog, Field, Input, NativeSelect, StatusBadge, Textarea } from "@nexus/ui";
+import { Button, ConfirmDialog, Field, Input, NativeSelect, StatusBadge, Textarea, timeSaid, type ClockFormat } from "@nexus/ui";
 
 import { reloadSectionAction, saveBasicsAction } from "@/app/(console)/clients/[ref]/business/actions";
 import { decideSuggestionAction } from "@/app/(console)/clients/[ref]/client-v2-actions";
 import { countryOptions, currencyOptions, displayName } from "@/components/clients/client-modal-model";
 import { useLocale, useT } from "@/i18n/client";
-import type { Basics, BasicsBody, SectionState, Sector, SectorOption } from "@/lib/backend/business-sections";
+import { TIME_FORMATS, type Basics, type BasicsBody, type SectionState, type Sector, type SectorOption, type TimeFormatChoice } from "@/lib/backend/business-sections";
 import type { Suggestion } from "@/lib/backend/client-records";
 
 import { sectorLabelOf } from "./proposals-model";
@@ -42,6 +42,13 @@ const REQUIRED: ReadonlySet<FieldKey> = new Set(["name", "niche", "timezone"]);
  * fijó una persona (aceptar o descartar, 57.3). Se corrige en «Editar» con los
  * sectores con guía (`GET /console/sectors`) o «Otro» con una etiqueta libre de
  * hasta 40 caracteres. Una API sin el campo no enseña nada del sector.
+ *
+ * Spec 091 (T077; requisitos 1.5 y 1.6): «Formato de hora», junto al país y la
+ * zona. «Según el país» lleva entre paréntesis el formato que da el país hoy
+ * (`country_clock`), para que cambiar de país no sorprenda; cada opción enseña
+ * su ejemplo. Viaja como `time_format` en el mismo `PUT`, solo si cambió, y la
+ * respuesta trae el formato que manda ya recalculado. Una API sin
+ * `time_format` lo deja leer pero no elegir.
  */
 export function BasicsSection({
   refId,
@@ -55,6 +62,7 @@ export function BasicsSection({
   onStateChange,
   confirmable = false,
   onPriceCurrencyChange,
+  onSaved,
 }: {
   refId: string;
   basics: Basics;
@@ -71,6 +79,8 @@ export function BasicsSection({
   confirmable?: boolean;
   /** Spec 055: la moneda cambió, y con ella los servicios y su revisión. */
   onPriceCurrencyChange?: () => void;
+  /** Spec 091: lo guardado, para que el resto de la ficha lea las horas en el formato nuevo. */
+  onSaved?: (basics: Basics) => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -79,6 +89,8 @@ export function BasicsSection({
   const [euOnly, setEuOnly] = React.useState(initial.eu_only);
   const [sector, setSector] = React.useState(() => sectorValuesOf(initial.sector));
   const [sectorError, setSectorError] = React.useState<string | null>(null);
+  const [timeFormat, setTimeFormat] = React.useState<TimeFormatChoice | undefined>(initial.time_format);
+  const [timeFormatError, setTimeFormatError] = React.useState<string | null>(null);
   const [proposal, setProposal] = React.useState(sectorProposal);
   // La propuesta de sector que se está decidiendo: sus botones esperan (un doble clic no la manda dos veces).
   const [deciding, setDeciding] = React.useState<"accept" | "discard" | null>(null);
@@ -94,6 +106,8 @@ export function BasicsSection({
   function cancel() {
     setValues(valuesOf(basics));
     setEuOnly(basics.eu_only);
+    setTimeFormat(basics.time_format);
+    setTimeFormatError(null);
     setSector(sectorValuesOf(basics.sector));
     setSectorError(null);
     setProblem(null);
@@ -124,6 +138,23 @@ export function BasicsSection({
     price_currency: t("business.basics.price_currency"),
   };
 
+  // Spec 091: «Formato de hora». El ejemplo de una opción sale del formato que
+  // daría, con las palabras de la consola; sin saberlo (una API sin
+  // `country_clock`), el que manda la API para lo guardado.
+  const clockName = (clock: ClockFormat) => t(clock === "12h" ? "business.basics.time_format.12h" : "business.basics.time_format.24h");
+  const formatLabel = (choice: TimeFormatChoice) =>
+    choice !== "country"
+      ? clockName(choice)
+      : basics.country_clock
+        ? t("business.basics.time_format.country", { format: clockName(basics.country_clock) })
+        : t("business.basics.time_format.country_unknown");
+  function formatExample(choice: TimeFormatChoice): string | null {
+    const clock = choice === "country" ? basics.country_clock : choice;
+    if (clock) return timeSaid(15, 0, { clock, language: locale });
+    return basics.time_format === choice ? basics.clock_example : null;
+  }
+  const chosenExample = timeFormat ? formatExample(timeFormat) : null;
+
   function submit(event: React.FormEvent) {
     event.preventDefault();
     send(false);
@@ -139,6 +170,7 @@ export function BasicsSection({
       (body as Record<string, string | null>)[key] = cleaned === "" && !REQUIRED.has(key) ? null : cleaned;
     }
     if (euOnly !== basics.eu_only) body.eu_only = euOnly;
+    if (basics.time_format !== undefined && timeFormat !== undefined && timeFormat !== basics.time_format) body.time_format = timeFormat;
     const changed = sectorChange();
     if (changed === false) {
       setSectorError(t("business.sector.error.other_required"));
@@ -156,9 +188,12 @@ export function BasicsSection({
         setValues(valuesOf(res.data));
         setEuOnly(res.data.eu_only);
         setSector(sectorValuesOf(res.data.sector));
+        setTimeFormat(res.data.time_format);
+        setTimeFormatError(null);
         setProblem(null);
         edit.close();
         toast.success(t("business.section.saved"));
+        onSaved?.(res.data);
         if (currencyChanged) onPriceCurrencyChange?.();
         return;
       }
@@ -167,6 +202,13 @@ export function BasicsSection({
         return;
       }
       setPriceChange(null);
+      // Spec 091: un 422 del formato se dice junto a su campo, no al pie.
+      if (res.status === 422 && res.info?.field === "time_format") {
+        setTimeFormatError(t("business.basics.time_format.error"));
+        setProblem(null);
+        return;
+      }
+      setTimeFormatError(null);
       const code = problemOf(res);
       setProblem(
         code === "conflict"
@@ -215,7 +257,8 @@ export function BasicsSection({
         <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
           <div className="grid min-w-0 gap-4 sm:grid-cols-2">
             {FIELDS.filter((k) => k !== "info").map((key) => (
-              <Field key={key} label={label[key]} required={REQUIRED.has(key)} className="min-w-0">
+              <React.Fragment key={key}>
+              <Field label={label[key]} required={REQUIRED.has(key)} className="min-w-0">
                 {(a11y) =>
                   // Spec 055 (D11): país y moneda se eligen; escribirlos es la forma fácil de equivocarse.
                   key === "country" || key === "price_currency" ? (
@@ -237,6 +280,34 @@ export function BasicsSection({
                   )
                 }
               </Field>
+              {key === "timezone" && timeFormat !== undefined ? (
+                <Field
+                  label={t("business.basics.time_format")}
+                  hint={chosenExample ? t("business.basics.time_format.example", { example: chosenExample }) : undefined}
+                  error={timeFormatError ?? undefined}
+                  className="min-w-0"
+                >
+                  {(a11y) => (
+                    <NativeSelect
+                      {...a11y}
+                      value={timeFormat}
+                      disabled={pending}
+                      onChange={(e) => {
+                        setTimeFormat(e.target.value as TimeFormatChoice);
+                        setTimeFormatError(null);
+                      }}
+                      wrapperClassName="w-full"
+                    >
+                      {TIME_FORMATS.map((choice) => (
+                        <option key={choice} value={choice}>
+                          {formatLabel(choice)}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  )}
+                </Field>
+              ) : null}
+              </React.Fragment>
             ))}
           </div>
           {hasSector ? (
@@ -331,6 +402,13 @@ export function BasicsSection({
             { label: label.website, value: basics.website || t("business.basics.read.no_web"), muted: !basics.website },
             // Spec 073 (4.6): cada dato con su etiqueta, no «Europe/Madrid · EUR».
             { label: label.timezone, value: basics.timezone },
+            {
+              label: t("business.basics.time_format"),
+              value: t("business.basics.time_format.read", {
+                format: basics.time_format ? formatLabel(basics.time_format) : clockName(basics.clock),
+                example: basics.clock_example,
+              }),
+            },
             ...(basics.price_currency ? [{ label: label.price_currency, value: basics.price_currency }] : []),
           ]}
         />

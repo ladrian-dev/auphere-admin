@@ -19,6 +19,7 @@ import {
   StatusBadge,
   Textarea,
   formatDate,
+  type Locale,
 } from "@nexus/ui";
 
 import {
@@ -63,6 +64,15 @@ type Accepted = { kind: "one"; result: ImprovementAccepted } | { kind: "batch"; 
 
 type Failure = Extract<Result<unknown>, { ok: false }>;
 const REASON_MIN = 3;
+
+/**
+ * «30 nov 2026»: the Monday of a suggestion's week (`YYYY-MM-DD`, already the
+ * business's Monday, spec 091 D8). It is a calendar day: read in UTC, so a
+ * browser west of Greenwich does not paint the Sunday before.
+ */
+export function improvementWeek(week: string, locale: Locale): string {
+  return formatDate(week, locale, { timeZone: "UTC" });
+}
 const REASON_MAX = 300;
 
 /**
@@ -319,7 +329,7 @@ function ImprovementDialog({
               {t(item.kind === "suggestion" ? "improve.kind.suggestion" : "improve.kind.correction")}
             </StatusBadge>
             <span className="text-xs text-muted-foreground">
-              {item.kind === "suggestion" && item.week ? t("improve.week", { date: formatDate(item.week, locale) }) : t(originKey(item.origin))}
+              {item.kind === "suggestion" && item.week ? t("improve.week", { date: improvementWeek(item.week, locale) }) : t(originKey(item.origin))}
             </span>
           </div>
           {item.batch ? <p className="text-sm text-pretty">{t("improve.batch.note", { n: item.batch.agents_count })}</p> : null}
@@ -345,7 +355,7 @@ function ImprovementDialog({
             {item.test ? (
               <div className="grid min-w-0 gap-1 text-sm">
                 <p className="font-medium">{t("improve.test", { name: item.test.name })}</p>
-                {item.test.first_message ? <p className="text-pretty break-words text-muted-foreground">{t("improve.test.first", { text: item.test.first_message })}</p> : null}
+                {item.test.first_message ? <p data-private className="text-pretty break-words text-muted-foreground">{t("improve.test.first", { text: item.test.first_message })}</p> : null}
                 {item.test.plan ? <p className="text-pretty break-words text-muted-foreground">{item.test.plan}</p> : null}
                 {item.test.critical ? <StatusBadge tone="warn" className="justify-self-start">{t("improve.test.critical")}</StatusBadge> : null}
               </div>

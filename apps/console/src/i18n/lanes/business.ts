@@ -515,6 +515,18 @@ export const businessMessages = {
   "business.basics.eu_only": { es: "Solo UE: los modelos con inferencia en la UE", en: "EU only: models with inference in the EU" },
   "business.basics.save": { es: "Guardar datos básicos", en: "Save basics" },
   "business.basics.error.timezone_invalid": { es: "Elige una zona horaria IANA, por ejemplo Europe/Madrid.", en: "Pick an IANA time zone, for example Europe/Madrid." },
+  // Spec 091 (T077; requisitos 1.5 y 1.6): «Formato de hora» en Datos básicos.
+  "business.basics.time_format": { es: "Formato de hora", en: "Time format" },
+  "business.basics.time_format.country": { es: "Según el país ({format})", en: "By country ({format})" },
+  "business.basics.time_format.country_unknown": { es: "Según el país", en: "By country" },
+  "business.basics.time_format.12h": { es: "12 h", en: "12 h" },
+  "business.basics.time_format.24h": { es: "24 h", en: "24 h" },
+  "business.basics.time_format.read": { es: "{format}: {example}", en: "{format}: {example}" },
+  "business.basics.time_format.example": { es: "Así se dirán las horas: {example}", en: "Times will read like this: {example}" },
+  "business.basics.time_format.error": {
+    es: "No se pudo guardar ese formato. Elige otra vez entre «Según el país», «12 h» y «24 h».",
+    en: "That format could not be saved. Choose again between “By country”, “12 h” and “24 h”.",
+  },
 
   "business.locations.title": { es: "Sedes", en: "Locations" },
   "business.locations.intro": {

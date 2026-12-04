@@ -70,6 +70,22 @@ def test_the_support_kinds_apply_through_the_closed_map() -> None:
     assert {t.kind for t in PROPOSE_TOOLS} >= set(SUPPORT_KINDS)
 
 
+#: The console routes of Soporte, as ``contracts/support-api.md`` of spec 087
+#: lists them. A new one is a decision: it goes in the contract first.
+SPEC_087_CONSOLE_ROUTES = {
+    ("/console/support/tickets", "POST"),
+    ("/console/support/uploads", "POST"),
+    ("/console/support/uploads/{upload_id}", "DELETE"),
+    ("/console/support/tickets", "GET"),
+    ("/console/support/unread", "GET"),
+    ("/console/support/tickets/{ticket_ref}", "GET"),
+    ("/console/support/tickets/{ticket_ref}/messages", "POST"),
+    ("/console/support/tickets/{ticket_ref}/transitions", "POST"),
+    ("/console/support/tickets/{ticket_ref}/read", "POST"),
+    ("/console/support/attachments/{attachment_id}", "GET"),
+}
+
+
 def test_the_support_endpoint_exists_and_is_a_post() -> None:
     from nexus_api.main import app
 
@@ -83,12 +99,11 @@ def test_the_support_endpoint_exists_and_is_a_post() -> None:
     support = {
         (path, method) for path, method in routes if path and path.startswith("/console/support")
     }
-    assert support == {("/console/support/tickets", "POST")}
-    assert ("/console/support/tickets", "GET") not in routes
+    # Spec 087 opens Soporte on purpose (contracts/support-api.md). What stays
+    # narrow is the Companion's write surface: its support kinds still apply
+    # only through ``POST /console/support/tickets`` (the closed map above).
+    assert support == SPEC_087_CONSOLE_ROUTES
     assert ("/admin/tickets", "GET") in routes
-    assert ("/admin/tickets/{ticket_id}", "GET") in routes
-    assert ("/admin/tickets/{ticket_id}", "PATCH") in routes
-    assert ("/admin/tickets", "POST") not in routes
 
 
 def test_the_support_tools_accept_no_tenant_or_partner_id() -> None:

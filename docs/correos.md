@@ -81,7 +81,7 @@ Un tipo nuevo necesita su línea en `platform_alert_kinds`; `apps/worker/tests/u
 
 **Datadog no está montado.** La propuesta del 30 de octubre no consta aprobada, y en la cuenta de AWS no hay ningún filtro de suscripción, rol ni recurso suyo. Si se aprueba, será otra spec.
 
-La ráfaga de errores de un negocio sigue avisando además por WhatsApp a los operadores, como antes. Las dos alertas internas que piden trabajo a una persona, la consulta de soporte y la petición de borrado de cuenta, siguen saliendo por correo de Resend.
+La ráfaga de errores de un negocio sigue avisando además por WhatsApp a los operadores, como antes. La alerta interna que pide trabajo a una persona, la petición de borrado de cuenta, sigue saliendo por correo de Resend. **La consulta de soporte dejó de mandar correo con la spec 087** (D6, 2026-12-01): ni el acuse al partner ni el aviso interno a Auphere. El equipo ve los tickets en la bandeja «Tickets» del panel, con su contador; ver [`soporte-tickets.md`](soporte-tickets.md).
 
 ---
 

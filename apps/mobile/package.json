@@ -1,6 +1,6 @@
 {
   "name": "auphere-customers",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/metro-runtime": "~58.0.15",
@@ -67,8 +67,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src app.config.ts __tests__ test jest.setup.tsx",
     "test": "jest",
-    "gen": "node scripts/gen-schema.mts && node scripts/gen-tokens.mts && node scripts/gen-i18n.mts && node scripts/gen-liquid.mts",
-    "gen:check": "node scripts/gen-schema.mts --check && node scripts/gen-tokens.mts --check && node scripts/gen-i18n.mts --check && node scripts/gen-liquid.mts --check",
+    "gen": "node scripts/gen-schema.mts && node scripts/gen-tokens.mts && node scripts/gen-i18n.mts && node scripts/gen-liquid.mts && node scripts/gen-clock.mts",
+    "gen:check": "node scripts/gen-schema.mts --check && node scripts/gen-tokens.mts --check && node scripts/gen-i18n.mts --check && node scripts/gen-liquid.mts --check && node scripts/gen-clock.mts --check",
     "verify": "pnpm typecheck && pnpm lint && pnpm test --ci && pnpm gen:check"
   },
   "private": true,

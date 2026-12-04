@@ -4,7 +4,8 @@ import Animated from "react-native-reanimated";
 import type { Me, Spend, UsageSummary } from "@/api/endpoints";
 import type { Locale, T } from "@/i18n/t";
 import { formatMoney, formatNumber, shortDay } from "@/lib/format";
-import { creditRunway, localToday, untilDay } from "@/lib/panel-model";
+import { bizClockOf } from "@/lib/biz-clock";
+import { creditRunway, localToday, untilDay, untilDayShort } from "@/lib/panel-model";
 import { runsOutOn } from "@/lib/reservas-model";
 import { haptics } from "@/motion/haptics";
 import { contentFade } from "@/motion/micro";
@@ -58,6 +59,7 @@ export function UsageView({
   onRetry,
   onWeb,
   contact = null,
+  business = null,
 }: {
   summary: UsageSummary | null;
   /** The series for `days`. */
@@ -77,6 +79,8 @@ export function UsageView({
   onWeb: () => void;
   /** Who manages the balance (`/me.balance_contact`): whom to talk to for more (R13.1). */
   contact?: Me["balance_contact"] | null;
+  /** `/me.business` (spec 091, R6.1): the zone its month and its today are cut in. */
+  business?: Me["business"] | null;
 }) {
   const n = (v: number) => formatNumber(v, locale);
   if (summary === null) return <ErrorState body={t("common.error.backend")} onRetry={onRetry} />;
@@ -87,11 +91,13 @@ export function UsageView({
   const money = (c: number) => formatMoney(c, locale, spend?.currency ?? summary.month?.currency ?? balance?.currency ?? "USD");
   const month = summary.month ?? null;
   const out = balance?.assigned === true && (balance.remaining_cents ?? 0) <= 0;
-  const runway = balance?.assigned ? creditRunway(balance.remaining_cents ?? null, balance.days_left ?? null, now) : null;
+  // Spec 091 (R6.1): the month and today are the business's; the phone's zone only without `business`.
+  const zone = bizClockOf(business).timeZone;
+  const runway = balance?.assigned ? creditRunway(balance.remaining_cents ?? null, balance.days_left ?? null, now, zone) : null;
   const byAgent = summary.by_agent && summary.by_agent.length > 1 ? summary.by_agent : null;
   const agentName = agent ? agents.find((a) => a.id === agent)?.name ?? null : null;
   const periodCents = spend ? spend.series_cents.reduce((a, b) => a + b, 0) : null;
-  const today = localToday(now);
+  const today = localToday(now, zone);
   const apiDate = balance?.runs_out_on ?? null;
   const lastsUntil = balance?.assigned && !out ? (apiDate ?? (balance.days_left != null ? runsOutOn(balance.days_left, today) : null)) : null;
   // Spec 047 (50.6, `events.md` §1.4): «Queda poco», «No llega a fin de mes» or «Agotada», and whom to ask — no button.
@@ -101,7 +107,7 @@ export function UsageView({
     balance?.assigned && !out && balance.days_left != null
       ? lastingText(
           lasting(balance.days_left),
-          { months: "v13.usage.lasts.months", days: "v13.usage.lasts.days", day: "v13.usage.lasts.day", lessThanDay: "v13.usage.lasts.lessThanDay" },
+          { months: "demo.usage.lasts.months", days: "demo.usage.lasts.days", day: "demo.usage.lasts.day", lessThanDay: "demo.usage.lasts.lessThanDay" },
           t,
           n,
         )
@@ -140,71 +146,7 @@ export function UsageView({
         </Card>
       ) : null}
 
-      <Card testID="usage-balance">
-        <View accessible accessibilityLabel={`${t("lite.kpi.balance")}: ${balanceText}`} style={styles.figure}>
-          <View style={styles.row}>
-            <Icon name={icons.wallet} size={15} tone="mutedForeground" />
-            <Text variant="subhead" tone="mutedForeground" style={styles.flex}>
-              {t("lite.kpi.balance")}
-            </Text>
-          </View>
-          {balance?.assigned && balance.remaining_cents != null ? (
-            <CountUpMoney cents={balance.remaining_cents} format={bagMoney} tone={out ? "dangerText" : "foreground"} accessible={false} />
-          ) : (
-            <Text variant="figureLarge" tone="mutedForeground">
-              —
-            </Text>
-          )}
-        </View>
-        {hint ? (
-          <Text variant="footnote" tone={out ? "dangerText" : "mutedForeground"}>
-            {hint}
-          </Text>
-        ) : null}
-        {lastsUntil ? (
-          <View style={styles.answer} testID="usage-answer">
-            <Text variant="title">{t("app.usage.runsOut", { date: untilDay(lastsUntil, today, locale) })}</Text>
-            {runway ? <Meter value={runway.days} max={runway.monthLeft} tone={runway.tone} label={t("lite.kpi.balance.runway.aria")} /> : null}
-            {/* The bag's warning already says the days: once is enough. */}
-            {pace && !bag ? (
-              <Text variant="footnote" tone="mutedForeground">
-                {pace}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-        {balance && partner && !bag ? (
-          <Text variant="footnote" tone="mutedForeground">
-            {t("v13.usage.ask", { partner })}
-          </Text>
-        ) : null}
-      </Card>
-
-      <Group testID="usage-figures">
-        <Row
-          label={t("lite.spend.title")}
-          value={month ? money(month.spent_cents) : "—"}
-          hint={
-            month === null
-              ? t("lite.usage.unreadable")
-              : month.projection_cents != null && month.spent_cents > 0
-                ? t("lite.usage.month.projection", { amount: money(month.projection_cents) })
-                : t("lite.usage.month.none")
-          }
-        />
-        <Row
-          label={t("lite.usage.conversations")}
-          value={month?.conversations != null ? n(month.conversations) : "—"}
-          hint={
-            month?.avg_per_conversation_cents != null
-              ? t("lite.usage.conversations.avg", { amount: money(month.avg_per_conversation_cents) })
-              : month === null
-                ? t("lite.usage.unreadable")
-                : undefined
-          }
-        />
-      </Group>
-
+      {/* Owner, 2026-12-01: the spend first, the balance under it. */}
       <Card testID="usage-chart">
         <Text variant="subhead" tone="mutedForeground" accessibilityRole="header">
           {t("app.usage.spend.title", { days })}
@@ -256,6 +198,71 @@ export function UsageView({
           </>
         )}
       </Card>
+
+      <Card testID="usage-balance">
+        <View accessible accessibilityLabel={`${t("lite.kpi.balance")}: ${balanceText}`} style={styles.figure}>
+          <View style={styles.row}>
+            <Icon name={icons.wallet} size={15} tone="mutedForeground" />
+            <Text variant="subhead" tone="mutedForeground" style={styles.flex}>
+              {t("lite.kpi.balance")}
+            </Text>
+          </View>
+          {balance?.assigned && balance.remaining_cents != null ? (
+            <CountUpMoney cents={balance.remaining_cents} format={bagMoney} tone={out ? "dangerText" : "foreground"} accessible={false} />
+          ) : (
+            <Text variant="figureLarge" tone="mutedForeground">
+              —
+            </Text>
+          )}
+        </View>
+        {hint ? (
+          <Text variant="footnote" tone={out ? "dangerText" : "mutedForeground"}>
+            {hint}
+          </Text>
+        ) : null}
+        {lastsUntil ? (
+          // Owner, 2026-12-01: less text, same facts — how long and until when on one line, under the meter.
+          <View style={styles.answer} testID="usage-answer">
+            {runway ? <Meter value={runway.days} max={runway.monthLeft} tone={runway.tone} label={t("lite.kpi.balance.runway.aria")} /> : null}
+            <Text
+              variant="callout"
+              accessibilityLabel={pace ? t("demo.usage.line.spoken", { lasts: pace, date: untilDay(lastsUntil, today, locale) }) : undefined}
+            >
+              {pace && !bag ? t("demo.usage.line", { lasts: pace, date: untilDayShort(lastsUntil, today, locale) }) : t("app.usage.runsOut", { date: untilDay(lastsUntil, today, locale) })}
+            </Text>
+          </View>
+        ) : null}
+        {balance && partner && !bag ? (
+          <Text variant="footnote" tone="mutedForeground">
+            {t("demo.usage.ask", { partner })}
+          </Text>
+        ) : null}
+      </Card>
+
+      <Group testID="usage-figures">
+        <Row
+          label={t("lite.spend.title")}
+          value={month ? money(month.spent_cents) : "—"}
+          hint={
+            month === null
+              ? t("lite.usage.unreadable")
+              : month.projection_cents != null && month.spent_cents > 0
+                ? t("lite.usage.month.projection", { amount: money(month.projection_cents) })
+                : t("lite.usage.month.none")
+          }
+        />
+        <Row
+          label={t("lite.usage.conversations")}
+          value={month?.conversations != null ? n(month.conversations) : "—"}
+          hint={
+            month?.avg_per_conversation_cents != null
+              ? t("lite.usage.conversations.avg", { amount: money(month.avg_per_conversation_cents) })
+              : month === null
+                ? t("lite.usage.unreadable")
+                : undefined
+          }
+        />
+      </Group>
 
       {byAgent ? (
         <Card>

@@ -1,0 +1,245 @@
+{
+ "source": "develop d947da25, captured 2026-12-03 before spec 091 touched any code",
+ "now_note": [
+  {
+   "zone": "Europe/Madrid",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (Europe/Madrid): viernes 04/12/2026, 16:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Europe/Madrid",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (Europe/Madrid): viernes 04/12/2026, 16:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Europe/Madrid",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (Europe/Madrid): viernes 04/12/2026, 01:05. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Europe/Madrid",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (Europe/Madrid): viernes 04/12/2026, 01:05. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Europe/Madrid",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (Europe/Madrid): viernes 04/12/2026, 00:59. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Europe/Madrid",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (Europe/Madrid): viernes 04/12/2026, 00:59. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Europe/Madrid",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (Europe/Madrid): domingo 29/03/2026, 03:30. En formato ISO, hoy es 2026-03-29.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Europe/Madrid",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (Europe/Madrid): domingo 29/03/2026, 03:30. En formato ISO, hoy es 2026-03-29.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "America/Caracas",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (America/Caracas): viernes 04/12/2026, 11:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "America/Caracas",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (America/Caracas): viernes 04/12/2026, 11:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "America/Caracas",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (America/Caracas): jueves 03/12/2026, 20:05. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "America/Caracas",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (America/Caracas): jueves 03/12/2026, 20:05. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "America/Caracas",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (America/Caracas): jueves 03/12/2026, 19:59. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "America/Caracas",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (America/Caracas): jueves 03/12/2026, 19:59. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "America/Caracas",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (America/Caracas): sábado 28/03/2026, 21:30. En formato ISO, hoy es 2026-03-28.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "America/Caracas",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (America/Caracas): sábado 28/03/2026, 21:30. En formato ISO, hoy es 2026-03-28.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "UTC",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): viernes 04/12/2026, 15:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "UTC",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): viernes 04/12/2026, 15:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "UTC",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): viernes 04/12/2026, 00:05. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "UTC",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): viernes 04/12/2026, 00:05. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "UTC",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): jueves 03/12/2026, 23:59. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "UTC",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): jueves 03/12/2026, 23:59. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "UTC",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): domingo 29/03/2026, 01:30. En formato ISO, hoy es 2026-03-29.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "UTC",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): domingo 29/03/2026, 01:30. En formato ISO, hoy es 2026-03-29.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): viernes 04/12/2026, 15:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): viernes 04/12/2026, 15:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): viernes 04/12/2026, 00:05. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): viernes 04/12/2026, 00:05. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): jueves 03/12/2026, 23:59. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): jueves 03/12/2026, 23:59. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): domingo 29/03/2026, 01:30. En formato ISO, hoy es 2026-03-29.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): domingo 29/03/2026, 01:30. En formato ISO, hoy es 2026-03-29.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Not/AZone",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): viernes 04/12/2026, 15:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Not/AZone",
+   "now": "2026-12-04T15:00:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): viernes 04/12/2026, 15:00. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Not/AZone",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): viernes 04/12/2026, 00:05. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Not/AZone",
+   "now": "2026-12-04T00:05:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): viernes 04/12/2026, 00:05. En formato ISO, hoy es 2026-12-04.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Not/AZone",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): jueves 03/12/2026, 23:59. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Not/AZone",
+   "now": "2026-12-03T23:59:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): jueves 03/12/2026, 23:59. En formato ISO, hoy es 2026-12-03.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Not/AZone",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "del negocio",
+   "out": "Fecha y hora actuales en la zona horaria del negocio (UTC): domingo 29/03/2026, 01:30. En formato ISO, hoy es 2026-03-29.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  },
+  {
+   "zone": "Not/AZone",
+   "now": "2026-03-29T01:30:00+00:00",
+   "owner": "de la persona con la que hablas",
+   "out": "Fecha y hora actuales en la zona horaria de la persona con la que hablas (UTC): domingo 29/03/2026, 01:30. En formato ISO, hoy es 2026-03-29.\nUsa SIEMPRE esta fecha para resolver referencias relativas ('hoy', 'mañana', 'el viernes', 'fin de mes', 'en 15 días') y para decidir si algo está vencido. NUNCA deduzcas el año ni la fecha de tu propio conocimiento: la de arriba es la única correcta."
+  }
+ ]
+}

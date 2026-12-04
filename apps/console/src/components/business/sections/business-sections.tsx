@@ -135,6 +135,10 @@ export function BusinessSectionsView({
     });
   }
   const locations = data.locations.ok ? data.locations.data.items : [];
+  // Spec 091 (1.4, 1.6): el formato del negocio sale de su ficha, y cambia en
+  // cuanto se guarda «Formato de hora». Sin ficha, 24 h, como se leía hasta hoy.
+  // Without basics, or an API from before 091: 24 h, as it always read.
+  const clock = data.basics.ok && data.basics.data.clock === "12h" ? "12h" : "24h";
   const record = data.record?.ok ? data.record.data : null;
   // Sin ficha no se sabe qué hay sugerido (`null`); con ella, sus propuestas pendientes.
   const suggestions = record ? record.suggestions : null;
@@ -237,7 +241,18 @@ export function BusinessSectionsView({
     switch (item.key) {
       case "basics":
         return data.basics.ok ? (
-          <BasicsSection key={versions.basics} refId={refId} basics={data.basics.data} onPriceCurrencyChange={() => reloadAfterCurrency("services")} canWrite={canWrite} sectors={data.sectors} sectorProposal={sectorSuggestion(suggestions)} onStateChange={reportState("basics")} confirmable />
+          <BasicsSection
+            key={versions.basics}
+            refId={refId}
+            basics={data.basics.data}
+            onPriceCurrencyChange={() => reloadAfterCurrency("services")}
+            onSaved={(next) => setData((prev) => ({ ...prev, basics: { ok: true, data: next } }))}
+            canWrite={canWrite}
+            sectors={data.sectors}
+            sectorProposal={sectorSuggestion(suggestions)}
+            onStateChange={reportState("basics")}
+            confirmable
+          />
         ) : (
           failedFrame(item, () => retry("basics", "basics"))
         );
@@ -256,7 +271,7 @@ export function BusinessSectionsView({
         );
       case "hours":
         return data.hours.ok ? (
-          <HoursSection key={versions.hours} refId={refId} hours={data.hours.data} locations={locations} canWrite={canWrite} confirmable onStateChange={reportState("hours")}>
+          <HoursSection key={versions.hours} refId={refId} hours={data.hours.data} locations={locations} canWrite={canWrite} confirmable onStateChange={reportState("hours")} clock={clock}>
             {data.specialDates.ok ? (
               <SpecialDatesSection
                 refId={refId}
@@ -265,6 +280,7 @@ export function BusinessSectionsView({
                 canWrite={canWrite}
                 nested
                 timezone={data.basics.ok ? data.basics.data.timezone : null}
+                clock={clock}
               />
             ) : null}
           </HoursSection>

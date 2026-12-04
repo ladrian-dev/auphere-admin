@@ -160,33 +160,8 @@ _VIEW_NOTICES = ("Ver tus avisos", "View your notifications")
 #: partner.
 PARTNER_NOTICES: Mapping[str, NoticeText] = MappingProxyType(
     {
-        "support.ticket_opened": _partner(
-            "/notifications",
-            es=(
-                "Hemos recibido tu consulta {ticket}",
-                "Nuestro equipo de soporte ya la está revisando y te responderá lo antes posible.",
-                _VIEW_NOTICES[0],
-            ),
-            en=(
-                "We've received your request {ticket}",
-                "Our support team is already looking into it and will get back to you as "
-                "soon as possible.",
-                _VIEW_NOTICES[1],
-            ),
-        ),
-        "support.capability_requested": _partner(
-            "/notifications",
-            es=(
-                "Hemos recibido tu solicitud {ticket}",
-                "Nuestro equipo ya la está revisando y te responderá lo antes posible.",
-                _VIEW_NOTICES[0],
-            ),
-            en=(
-                "We've received your request {ticket}",
-                "Our team is already looking into it and will get back to you as soon as possible.",
-                _VIEW_NOTICES[1],
-            ),
-        ),
+        # Spec 087 (D6): los tickets ya no mandan correo; sus avisos van solo a
+        # la campana (``services/support_tickets/notify.py``).
         # La variante la elige ``partner_notice_email``; ésta, la de los dos
         # que faltan, es también la que da ``_client_can_serve`` cuando no
         # puede leer qué falta.
@@ -247,6 +222,68 @@ PARTNER_NOTICES: Mapping[str, NoticeText] = MappingProxyType(
                 "One of {client}'s connected tools has lost its access permission. Until "
                 "someone grants it again, the agent won't be able to use it.",
                 "Review connections",
+            ),
+        ),
+        # Spec 082 (requisito 10.2): el correo a quien puso la rutina, cuando lo
+        # pidió. Lleva el nombre y el enlace al hilo, **nunca la respuesta**:
+        # sacarla a un correo sería sacar contenido del cliente de donde vive.
+        "schedule.run.done": _partner(
+            "/schedules/{schedule_id}?client={ref}",
+            es=(
+                "«{schedule}» ya tiene respuesta",
+                "La rutina de {client} se ha ejecutado y ha contestado. La respuesta está "
+                "en su hilo.",
+                "Ver la respuesta",
+            ),
+            en=(
+                "«{schedule}» has an answer",
+                "The {client} routine ran and answered. The answer is in its thread.",
+                "View the answer",
+            ),
+        ),
+        "schedule.run.partial": _partner(
+            "/schedules/{schedule_id}?client={ref}",
+            es=(
+                "«{schedule}» contestó a medias",
+                "La rutina de {client} se ejecutó, pero le faltó alguna herramienta y la "
+                "respuesta va incompleta. El hilo dice cuál faltó.",
+                "Ver la respuesta",
+            ),
+            en=(
+                "«{schedule}» answered partially",
+                "The {client} routine ran, but a tool was missing and the answer is "
+                "incomplete. The thread says which one.",
+                "View the answer",
+            ),
+        ),
+        "schedule.run.failed": _partner(
+            "/schedules/{schedule_id}?client={ref}",
+            es=(
+                "«{schedule}» no pudo ejecutarse",
+                "La rutina de {client} lo intentó y no salió. Si vuelve a fallar dos veces "
+                "más se pausará sola.",
+                "Ver la rutina",
+            ),
+            en=(
+                "«{schedule}» could not run",
+                "The {client} routine tried and did not make it. Two more failures in a row "
+                "and it will pause itself.",
+                "View the routine",
+            ),
+        ),
+        "schedule.paused": _partner(
+            "/schedules/{schedule_id}?client={ref}",
+            es=(
+                "«{schedule}» se ha parado sola",
+                "La rutina de {client} ha dejado de ejecutarse. La rutina dice por qué, y "
+                "volverá sola si lo que la paró vuelve.",
+                "Ver la rutina",
+            ),
+            en=(
+                "«{schedule}» stopped on its own",
+                "The {client} routine has stopped running. It says why, and it will come "
+                "back on its own if the cause does.",
+                "View the routine",
             ),
         ),
         "agent.tests.failing": _partner(
@@ -640,6 +677,10 @@ def _fill(row: NoticeRow, locale: str, client_name: str | None) -> dict[str, str
         "date": _day(payload.get("valid_from"), locale),
         "template": _text(payload.get("template_name")),
         "ticket": _text(payload.get("ticket_ref")),
+        # Spec 082: la rutina, para que el enlace abra su hilo y su nombre
+        # pueda ir en el titular.
+        "schedule": _text(payload.get("schedule")),
+        "schedule_id": quote(_text(payload.get("schedule_id")), safe=""),
     }
 
 

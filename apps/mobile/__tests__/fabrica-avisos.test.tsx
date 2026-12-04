@@ -12,6 +12,10 @@ import { formatMoney } from "@/lib/format";
 import { conversationOf, routeFor } from "@/push/routing";
 
 import { AGENT, CHANNEL, CONVERSATION } from "../test/fabrica-fixtures";
+import { bizClockOf } from "@/lib/biz-clock";
+
+/** Spec 091: the phone's zone in 24 h, as these screens said before the business's clock reached them. */
+const BIZ = bizClockOf(null);
 
 /**
  * Spec 047, T170 (50.6, 50.7, `events.md` §3.1) and the money of T169's
@@ -77,7 +81,7 @@ describe("the Bandeja says who takes it and why it waits (50.7)", () => {
     }) as Conversation;
 
   it("the reason from its code, and «La atiende {agente}»", async () => {
-    await render(<ConversationRow c={conv({})} now={new Date("2026-10-28T12:00:00Z")} t={t} locale="es" agentName={null} onPress={jest.fn()} />);
+    await render(<ConversationRow c={conv({})} now={new Date("2026-10-28T12:00:00Z")} biz={BIZ} t={t} locale="es" agentName={null} onPress={jest.fn()} />);
     expect(screen.getByText("Agente en pausa")).toBeTruthy();
     expect(screen.getByText("La atiende Recepción")).toBeTruthy();
     // Spec 069 (R9.1): the row says its state in the design's words («Espera a una persona»), then the same reason and agent.
@@ -86,7 +90,7 @@ describe("the Bandeja says who takes it and why it waits (50.7)", () => {
 
   it("a person who took it is not said to be the agent's", async () => {
     await render(
-      <ConversationRow c={conv({ state: "person", assignee: { kind: "member", name: "Luis", is_me: false }, waiting_reason: null })} now={new Date()} t={t} locale="es" agentName={null} onPress={jest.fn()} />,
+      <ConversationRow c={conv({ state: "person", assignee: { kind: "member", name: "Luis", is_me: false }, waiting_reason: null })} now={new Date()} biz={BIZ} t={t} locale="es" agentName={null} onPress={jest.fn()} />,
     );
     expect(screen.queryByText("La atiende Recepción")).toBeNull();
   });
@@ -110,14 +114,14 @@ describe("the conversation says why it waits, by its code (50.7, `waiting_code`)
   });
 
   it("a pause says so — never «El agente no dijo por qué»", async () => {
-    await render(<ControlCard mode={{ kind: "waiting", reason: null, code: "paused_agent" }} busy={false} online t={t} onTakeOver={jest.fn()} onGiveBack={jest.fn()} onReopen={jest.fn()} />);
+    await render(<ControlCard mode={{ kind: "waiting", reason: null, code: "paused_agent" }} busy={false} online biz={BIZ} t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />);
     expect(screen.getByTestId("waiting-code").props.children).toBe("Agente en pausa");
     expect(screen.queryByText("El agente no dijo por qué.")).toBeNull();
     expect(screen.getByRole("button", { name: "Tomar el control" })).toBeTruthy();
   });
 
   it("an escalation shows both: why, and what the agent said", async () => {
-    await render(<ControlCard mode={{ kind: "waiting", reason: "Pide hablar con alguien", code: "escalated" }} busy={false} online t={t} onTakeOver={jest.fn()} onGiveBack={jest.fn()} onReopen={jest.fn()} />);
+    await render(<ControlCard mode={{ kind: "waiting", reason: "Pide hablar con alguien", code: "escalated" }} busy={false} online biz={BIZ} t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />);
     expect(screen.getByTestId("waiting-code").props.children).toBe("Pidió una persona");
     expect(screen.getByTestId("waiting-reason").props.children).toBe("Pide hablar con alguien");
   });

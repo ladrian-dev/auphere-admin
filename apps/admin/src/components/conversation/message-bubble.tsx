@@ -35,9 +35,11 @@ import {
   formatCostUsd,
   formatLatency,
   fullDateTime,
+  type BusinessZone,
 } from "@/lib/format";
 
-export function MessageBubble({ message }: { message: MessageOut }) {
+/** `zone`: the business's zone and format (spec 091, 6.2): the hour is its own. */
+export function MessageBubble({ message, zone }: { message: MessageOut; zone: BusinessZone }) {
   const inbound = message.direction === "inbound";
   return (
     <div
@@ -47,7 +49,7 @@ export function MessageBubble({ message }: { message: MessageOut }) {
       }
       data-testid={`message-bubble-${message.id}`}
     >
-      <MessageHeader message={message} inbound={inbound} />
+      <MessageHeader message={message} inbound={inbound} zone={zone} />
       {message.context_message_id ? (
         <QuotedReplyChip wamid={message.context_message_id} />
       ) : null}
@@ -79,9 +81,11 @@ export function MessageBubble({ message }: { message: MessageOut }) {
 function MessageHeader({
   message,
   inbound,
+  zone,
 }: {
   message: MessageOut;
   inbound: boolean;
+  zone: BusinessZone;
 }) {
   return (
     <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase text-muted-foreground tabular-nums">
@@ -100,7 +104,8 @@ function MessageHeader({
           />
         ) : null}
       </span>
-      <span>{fullDateTime(message.created_at)}</span>
+      {/* Spec 091: «9:30 p. m.» se lee en minúsculas; la cabecera va en mayúsculas. */}
+      <span className="normal-case">{fullDateTime(message.created_at, zone)}</span>
     </div>
   );
 }

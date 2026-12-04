@@ -77,6 +77,24 @@ export const noticesMessages = {
     es: "{client}: tras un cambio en Negocio fallan pruebas de un agente.",
     en: "{client}: after a change in Business, an agent’s tests are failing.",
   },
+  // ── rutinas (spec 082, requisito 10) ──
+  "notif.kind.schedule.run.done": {
+    es: "{client}: «{schedule}» ya tiene respuesta.",
+    en: "{client}: «{schedule}» has an answer.",
+  },
+  "notif.kind.schedule.run.partial": {
+    es: "{client}: «{schedule}» contestó a medias, le faltó alguna herramienta.",
+    en: "{client}: «{schedule}» answered partially, a tool was missing.",
+  },
+  "notif.kind.schedule.run.failed": {
+    es: "{client}: «{schedule}» no pudo ejecutarse.",
+    en: "{client}: «{schedule}» could not run.",
+  },
+  "notif.kind.schedule.paused": {
+    es: "{client}: «{schedule}» se ha parado sola.",
+    en: "{client}: «{schedule}» stopped on its own.",
+  },
+
   "notif.kind.agent.suggestions.ready": {
     es: "{client}: hay sugerencias nuevas para un agente.",
     en: "{client}: there are new suggestions for an agent.",
@@ -113,5 +131,43 @@ export const noticesMessages = {
   "notif.kind.agent.model_reset.agent": {
     es: "{agent} ({client}) responde ahora con {to_model}: {from_model} ya no está en tu cuenta.",
     en: "{agent} ({client}) now answers with {to_model}: {from_model} is no longer in your account.",
+  },
+  // ── tickets (spec 087, requisito 10): solo la campana, nunca un correo ──
+  "notif.kind.support.reply": {
+    es: "{by_name} ha respondido en {ticket_ref} · {title}",
+    en: "{by_name} replied on {ticket_ref} · {title}",
+  },
+  "notif.kind.support.waiting": {
+    es: "Esperamos tu respuesta en {ticket_ref} · {title}",
+    en: "We are waiting for your reply on {ticket_ref} · {title}",
+  },
+  "notif.kind.support.resolved": {
+    es: "Hemos resuelto {ticket_ref}. ¿Se ha arreglado? · {title}",
+    en: "We resolved {ticket_ref}. Is it fixed? · {title}",
+  },
+  "notif.kind.support.closed": {
+    es: "{ticket_ref} está cerrado · {title}",
+    en: "{ticket_ref} is closed · {title}",
+  },
+  "notif.kind.support.idea_status": {
+    es: "Tu idea {ticket_ref} está ahora «{status_word}» · {title}",
+    en: "Your idea {ticket_ref} is now “{status_word}” · {title}",
+  },
+  "notif.kind.support.reminder": {
+    es: "{ticket_ref} sigue esperando tu respuesta · {title}",
+    en: "{ticket_ref} is still waiting for your reply · {title}",
+  },
+  "notif.kind.support.opened_by_auphere": {
+    es: "Auphere ha abierto {ticket_ref} para tu equipo · {title}",
+    en: "Auphere opened {ticket_ref} for your team · {title}",
+  },
+  // Los dos de F4: sus filas siguen en las campanas de hoy.
+  "notif.kind.support.ticket_opened": {
+    es: "Has abierto el ticket {ticket_ref}",
+    en: "You opened ticket {ticket_ref}",
+  },
+  "notif.kind.support.capability_requested": {
+    es: "Has pedido algo que no existe todavía: {ticket_ref}",
+    en: "You asked for something that does not exist yet: {ticket_ref}",
   },
 } as const;

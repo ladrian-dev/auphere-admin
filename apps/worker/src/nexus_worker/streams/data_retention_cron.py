@@ -22,7 +22,18 @@ Tres tipos, tres ventanas, y no es simetría decorativa:
    compite con los escritores. La contrapartida es que la granularidad es
    el mes, lo cual es correcto para una política de retención (nadie
    redacta "13 meses y dos días").
-3. **Consumo (``usage_records``).** Desactivado por defecto. Es la base de
+3. **Historial de rutinas (``schedule_runs``).** La misma ventana que los
+   mensajes, y por la misma razón: una respuesta de una rutina es contenido
+   del negocio igual que una conversación, y no hay motivo para guardarla
+   más tiempo que aquéllas (spec 082, requisito 12.2). Se borra con DELETE y
+   no soltando particiones porque la tabla no está partida: son pocas filas
+   por cliente, y partirla por un barrido anual sería pagar un índice todo el
+   año para ahorrar un minuto una vez.
+
+   **Lo medido no se toca** (12.3): borrar el hilo no borra lo que se cobró.
+   El asiento de la bolsa y ``usage_records`` son la base de una factura, y
+   una factura no se recorta porque haya pasado un año.
+4. **Consumo (``usage_records``).** Desactivado por defecto. Es la base de
    la facturación y tiene obligación legal de conservación; borrarlo por
    higiene sería cambiar un problema por otro. La perilla existe para
    poder fijar una ventana cuando el asesor fiscal diga cuál.
@@ -184,6 +195,56 @@ async def drop_expired_partitions(
     return dropped
 
 
+_DELETE_RUNS_SQL = sa.text(
+    """
+    DELETE FROM schedule_runs
+     WHERE id IN (
+         SELECT id FROM schedule_runs WHERE scheduled_for < :cutoff LIMIT :batch
+     )
+    """
+)
+
+
+async def delete_expired_runs(*, months: int, now: datetime | None = None) -> int:
+    """Borra el historial de rutinas anterior a la ventana. Devuelve cuántas.
+
+    Va **cliente a cliente, con su contexto puesto**: ``schedule_runs`` tiene
+    ``FORCE ROW LEVEL SECURITY``, así que un DELETE sin cliente no borraría
+    nada y no diría nada. Un barrido que no barre y calla es peor que uno que
+    falla.
+
+    ``months <= 0`` desactiva el paso, como los demás: una perilla mal puesta
+    tiene que producir «no se borró nada», nunca «se borró todo».
+    """
+    if months <= 0:
+        return 0
+    from nexus_api.core.tenant_context import tenant_scoped_session
+
+    now = now or datetime.now(UTC)
+    # 30 días por mes: la ventana de una política de retención no se redacta
+    # al día, y el día exacto del corte no cambia nada de lo que protege.
+    cutoff = now - timedelta(days=30 * months)
+    sm = get_sessionmaker()
+    async with sm() as session:
+        tenants = list((await session.execute(sa.text("SELECT id FROM tenants"))).scalars().all())
+    total = 0
+    for tenant_id in tenants:
+        while True:
+            async with sm() as session, tenant_scoped_session(session, tenant_id):
+                result = await session.execute(
+                    _DELETE_RUNS_SQL, {"cutoff": cutoff, "batch": BATCH_ROWS}
+                )
+                await session.commit()
+            touched = result.rowcount or 0
+            total += touched
+            if touched < BATCH_ROWS:
+                break
+            await asyncio.sleep(BATCH_PAUSE_S)
+    if total:
+        log.info("data_retention.schedule_runs_deleted", rows=total, months=months)
+    return total
+
+
 async def run_data_retention_once(
     *,
     media_days: int,
@@ -193,10 +254,13 @@ async def run_data_retention_once(
 ) -> dict[str, object]:
     media = await anonymise_expired_media(days=media_days, now=now)
     messages = await drop_expired_partitions(parent="messages", months=message_months, now=now)
+    # Spec 082 (12.2): el historial de rutinas, con la ventana de los mensajes.
+    runs = await delete_expired_runs(months=message_months, now=now)
     usage = await drop_expired_partitions(parent="usage_records", months=usage_months, now=now)
     return {
         "media_rows_anonymised": media,
         "message_partitions_dropped": messages,
+        "schedule_runs_deleted": runs,
         "usage_partitions_dropped": usage,
     }
 

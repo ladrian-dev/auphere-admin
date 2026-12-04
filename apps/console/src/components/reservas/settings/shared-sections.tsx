@@ -3,7 +3,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Button, Callout, Field, NativeSelect, Section, Switch } from "@nexus/ui";
+import { Button, Callout, Field, NativeSelect, Section, Switch, cn } from "@nexus/ui";
 
 import { patchSettingsAction } from "@/app/(console)/reservas/actions";
 import type { MessageKey } from "@/i18n/messages";
@@ -17,17 +17,23 @@ import { BusinessHoursDialog, HoursTable, LocationHoursNote } from "./hours-edit
  * Settings saves (spec 043, T025): every PATCH carries the version it read
  * (`If-Match`). A 412 means someone changed the settings meanwhile: the
  * screen says so and shows what is there now instead of overwriting it.
+ *
+ * Spec 091 (5.1): a 422 `{field}` whose field the caller says it shows
+ * (`inline`) is not a toast: `refused` names that field, and the caller writes
+ * the sentence next to it. The next save clears it.
  */
-export function useSettingsPatch() {
+export function useSettingsPatch({ inline }: { inline?: (field: string) => boolean } = {}) {
   const { t, settings, refresh } = useReservas();
   const version = React.useRef(settings.version);
   React.useEffect(() => {
     version.current = settings.version;
   }, [settings.version]);
   const [busy, setBusy] = React.useState(false);
+  const [refused, setRefused] = React.useState<string | null>(null);
   const patch = React.useCallback(
     async (body: ReservasSettingsPatch): Promise<boolean> => {
       setBusy(true);
+      setRefused(null);
       try {
         const res = await patchSettingsAction({ version: version.current, patch: body });
         if (res.ok) {
@@ -35,6 +41,11 @@ export function useSettingsPatch() {
           toast.success(t("reservas.settings.saved"));
           refresh();
           return true;
+        }
+        const field = typeof res.info?.field === "string" ? res.info.field : null;
+        if (res.status === 422 && field && inline?.(field)) {
+          setRefused(field);
+          return false;
         }
         const f = failureMessage(res);
         toast.error(t(f.key as MessageKey, f.vars));
@@ -47,12 +58,19 @@ export function useSettingsPatch() {
         setBusy(false);
       }
     },
-    [t, refresh],
+    [t, refresh, inline],
   );
-  return { patch, busy };
+  return { patch, busy, refused };
 }
 
-/** A setting that is on or off, saved as it is switched (spec 017, R5.4). */
+/**
+ * A setting that is on or off, saved as it is switched (spec 017, R5.4).
+ *
+ * Spec 091: `control` puts a second control of the same setting (the hours of a
+ * notice) before the switch. It is named by the same label (`${id}-label`),
+ * described by `${id}-hint` and, with `error`, by `${id}-error`; the row then
+ * wraps on a narrow screen.
+ */
 export function SwitchRow({
   id,
   label,
@@ -60,6 +78,8 @@ export function SwitchRow({
   checked,
   disabled,
   onChange,
+  control,
+  error,
 }: {
   id: string;
   label: string;
@@ -67,10 +87,12 @@ export function SwitchRow({
   checked: boolean;
   disabled?: boolean;
   onChange: (on: boolean) => void;
+  control?: React.ReactNode;
+  error?: string | null;
 }) {
   return (
-    <div className="flex min-w-0 items-start justify-between gap-4">
-      <div className="flex min-w-0 flex-col gap-1">
+    <div className={cn("flex min-w-0 items-start justify-between", control ? "flex-wrap gap-x-4 gap-y-2" : "gap-4")}>
+      <div className={cn("flex min-w-0 flex-col gap-1", control && "flex-1 basis-48")}>
         <label id={`${id}-label`} htmlFor={id} className="text-sm font-medium">
           {label}
         </label>
@@ -79,15 +101,23 @@ export function SwitchRow({
             {hint}
           </p>
         ) : null}
+        {error ? (
+          <p id={`${id}-error`} role="alert" className="text-xs text-pretty text-destructive">
+            {error}
+          </p>
+        ) : null}
       </div>
-      <Switch
-        id={id}
-        checked={checked}
-        disabled={disabled}
-        aria-labelledby={`${id}-label`}
-        aria-describedby={hint ? `${id}-hint` : undefined}
-        onCheckedChange={onChange}
-      />
+      <div className="flex shrink-0 items-center gap-3">
+        {control}
+        <Switch
+          id={id}
+          checked={checked}
+          disabled={disabled}
+          aria-labelledby={`${id}-label`}
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          onCheckedChange={onChange}
+        />
+      </div>
     </div>
   );
 }

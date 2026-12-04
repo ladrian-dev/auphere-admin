@@ -33,8 +33,6 @@ import type {
   PartnerTenantOut,
   PartnerUpdateInput,
   PartnerWalletOut,
-  TicketStatus,
-  AdminTicketDetailOut,
   AdminImpersonateOut,
   ReceiptGenerateInput,
   ReceiptOut,
@@ -258,22 +256,6 @@ export async function blockPartnerLlm(
   }
 }
 
-
-export async function patchTicketStatus(
-  ticketId: string,
-  status: TicketStatus,
-): Promise<ActionResult<AdminTicketDetailOut>> {
-  await requireOperator("operate");
-  try {
-    const r = await backend.patchTicketStatus(ticketId, status);
-    if (!r) return { ok: false, error: "Respuesta vacía del backend" };
-    revalidatePath("/tickets");
-    revalidatePath(`/tickets/${ticketId}`);
-    return { ok: true, data: r };
-  } catch (e) {
-    return err(e);
-  }
-}
 
 
 // ── F5 impersonation (admin cookie only) ───────────────────────────────────

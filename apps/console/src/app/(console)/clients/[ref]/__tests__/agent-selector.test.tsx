@@ -81,22 +81,22 @@ beforeEach(() => {
 describe("el selector de agente", () => {
   it("no está fuera de las pestañas de un agente", () => {
     nav.pathname = "/clients/demo/channels";
-    const { container } = es(<AgentSwitcher refId="demo" agents={MANY} canWrite />);
+    const { container } = es(<AgentSwitcher refId="demo" clock="24h" agents={MANY} canWrite />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it("con un agente solo ofrece crear otro — y nada a quien no puede", () => {
-    const { unmount } = es(<AgentSwitcher refId="demo" agents={[agent({})]} canWrite />);
+    const { unmount } = es(<AgentSwitcher refId="demo" clock="24h" agents={[agent({})]} canWrite />);
     expect(screen.queryByRole("combobox", { name: "Agente" })).toBeNull();
     expect(screen.getByRole("button", { name: "Nuevo agente" })).toBeInTheDocument();
     unmount();
-    const { container } = es(<AgentSwitcher refId="demo" agents={[agent({})]} canWrite={false} />);
+    const { container } = es(<AgentSwitcher refId="demo" clock="24h" agents={[agent({})]} canWrite={false} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it("lista los agentes, dice cuál está sin publicar y lleva la elección a la URL", async () => {
     nav.search = "tab=x";
-    es(<AgentSwitcher refId="demo" agents={MANY} canWrite />);
+    es(<AgentSwitcher refId="demo" clock="24h" agents={MANY} canWrite />);
     const select = screen.getByRole("combobox", { name: "Agente" });
     expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
       "Agente principal",
@@ -110,11 +110,11 @@ describe("el selector de agente", () => {
   });
 
   it("renombrar y archivar solo aparecen sobre un agente que no es el principal", () => {
-    const { unmount } = es(<AgentSwitcher refId="demo" agents={MANY} canWrite />);
+    const { unmount } = es(<AgentSwitcher refId="demo" clock="24h" agents={MANY} canWrite />);
     expect(screen.queryByRole("button", { name: "Archivar" })).toBeNull();
     unmount();
     nav.search = `agent=${SALES}`;
-    es(<AgentSwitcher refId="demo" agents={MANY} canWrite />);
+    es(<AgentSwitcher refId="demo" clock="24h" agents={MANY} canWrite />);
     expect(screen.getByRole("combobox", { name: "Agente" })).toHaveValue(SALES);
     expect(screen.getByRole("button", { name: "Renombrar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Archivar" })).toBeInTheDocument();
@@ -123,7 +123,7 @@ describe("el selector de agente", () => {
   it("archivar un agente que contesta en un número lo dice con palabras", async () => {
     nav.search = `agent=${SALES}`;
     agentsActions.archiveAgentAction.mockResolvedValue({ ok: false, status: 409, message: "", code: "agent_has_channels" });
-    es(<AgentSwitcher refId="demo" agents={MANY} canWrite />);
+    es(<AgentSwitcher refId="demo" clock="24h" agents={MANY} canWrite />);
     await userEvent.click(screen.getByRole("button", { name: "Archivar" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Archivar" }));
@@ -137,7 +137,7 @@ describe("el selector de agente", () => {
   it("un agente con números dice por qué no se archiva antes de confirmar, y no llama a nadie", async () => {
     nav.search = `agent=${SALES}`;
     const withNumber = MANY.map((a) => (a.id === SALES ? { ...a, channels: [{ id: "c1", display: "+34600000000" }] } : a));
-    es(<AgentSwitcher refId="demo" agents={withNumber} canWrite />);
+    es(<AgentSwitcher refId="demo" clock="24h" agents={withNumber} canWrite />);
     await userEvent.click(screen.getByRole("button", { name: "Archivar" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Este agente contesta en algún número.");
@@ -148,7 +148,7 @@ describe("el selector de agente", () => {
   it("renombrar con un nombre que ya existe deja el diálogo abierto con el motivo", async () => {
     nav.search = `agent=${SALES}`;
     agentsActions.renameAgentAction.mockResolvedValue({ ok: false, status: 409, message: "", code: "name_taken" });
-    es(<AgentSwitcher refId="demo" agents={MANY} canWrite />);
+    es(<AgentSwitcher refId="demo" clock="24h" agents={MANY} canWrite />);
     await userEvent.click(screen.getByRole("button", { name: "Renombrar" }));
     const dialog = await screen.findByRole("dialog");
     const input = within(dialog).getByRole("textbox", { name: "Nombre" });
@@ -183,7 +183,7 @@ describe("«Nuevo agente»", () => {
   it("pide nombre, plantilla y solo lo que la plantilla necesita; luego abre el agente nuevo", async () => {
     listSeedTemplatesAction.mockResolvedValue({ ok: true, data: TEMPLATES });
     agentsActions.createAgentAction.mockResolvedValue({ ok: true, data: agent({ id: SALES, name: "Ventas", is_principal: false }) });
-    es(<AgentSwitcher refId="demo" agents={[agent({})]} canWrite />);
+    es(<AgentSwitcher refId="demo" clock="24h" agents={[agent({})]} canWrite />);
     await userEvent.click(screen.getByRole("button", { name: "Nuevo agente" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/no contesta en ningún número hasta que lo publiques/)).toBeInTheDocument();
@@ -214,7 +214,7 @@ describe("«Nuevo agente»", () => {
   it("un nombre repetido se dice junto al campo", async () => {
     listSeedTemplatesAction.mockResolvedValue({ ok: true, data: [{ ...TEMPLATES[0]!, placeholders: [] }] });
     agentsActions.createAgentAction.mockResolvedValue({ ok: false, status: 409, message: "", code: "name_taken" });
-    es(<AgentSwitcher refId="demo" agents={[agent({})]} canWrite />);
+    es(<AgentSwitcher refId="demo" clock="24h" agents={[agent({})]} canWrite />);
     await userEvent.click(screen.getByRole("button", { name: "Nuevo agente" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(await within(dialog).findByRole("textbox", { name: "Nombre" }), "Agente principal");
@@ -225,7 +225,7 @@ describe("«Nuevo agente»", () => {
   it("si las plantillas no se pueden leer, lo dice y deja reintentar", async () => {
     listSeedTemplatesAction.mockResolvedValueOnce({ ok: false, status: 503, message: "" });
     listSeedTemplatesAction.mockResolvedValueOnce({ ok: true, data: TEMPLATES });
-    es(<AgentSwitcher refId="demo" agents={[agent({})]} canWrite />);
+    es(<AgentSwitcher refId="demo" clock="24h" agents={[agent({})]} canWrite />);
     await userEvent.click(screen.getByRole("button", { name: "Nuevo agente" }));
     expect(await screen.findByText("No pudimos cargar las plantillas. Cierra y vuelve a intentarlo.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));

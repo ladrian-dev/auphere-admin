@@ -59,7 +59,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   // new screens and new data shown are never sent over the air (D19). `runtimeVersion` follows it, so no
   // 1.1.0 install gets 1.2.0's code. Spec 044 (D14): 1.1.0 carried spec 042's native module.
   // Spec 069 (R22.1): the new design, with SVG and Skia, comes as 1.3.0 through the stores only.
-  version: "1.3.0",
+  // Spec 087: Android like the demo adds native code (the 120 Hz MainActivity plugin), so 1.3.1, stores only.
+  version: "1.3.1",
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: "auphere-customers",
@@ -95,6 +96,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   locales: { es: "./locales/es.json", en: "./locales/en.json" },
   plugins: [
     "expo-router",
+    // Spec 087 (fluidez): the screen's highest refresh rate on Android.
+    "./plugins/with-high-refresh-rate",
     [
       "expo-splash-screen",
       {

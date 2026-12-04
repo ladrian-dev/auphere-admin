@@ -31,7 +31,14 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const query = auditQuery(state, new Date());
 
   const api = backendFor(principal);
-  const [first, options] = await Promise.all([api.auditV2({ limit: 50, ...query, lang: locale }), api.auditFilters(locale)]);
+  // Spec 091 (6.2): filtrada por un cliente, es su auditoría y va en la zona y el
+  // formato de su negocio. Si no se puede leer, la tabla dice que no sabe la zona.
+  const [first, options, client] = await Promise.all([
+    api.auditV2({ limit: 50, ...query, lang: locale }),
+    api.auditFilters(locale),
+    state.client ? api.getClient(state.client).catch(() => null) : Promise.resolve(undefined),
+  ]);
+  const business = client === undefined ? null : { timezone: client?.timezone ?? null, clock: client?.clock ?? null };
   const people = Object.fromEntries(options.people.map((p) => [p.value, p.label]));
   const categories = Object.fromEntries(options.categories.map((c) => [c.value, c.label]));
   const csv = new URLSearchParams({ ...query, lang: locale });
@@ -54,7 +61,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       {first.items.length === 0 ? (
         <EmptyState title={filtered ? t("hu.audit.empty.filtered") : t("audit.empty")} readonly />
       ) : (
-        <AuditTable key={JSON.stringify(query)} first={first} query={query} people={people} categories={categories} me={principal.email} />
+        <AuditTable key={JSON.stringify(query)} first={first} query={query} people={people} categories={categories} me={principal.email} business={business} />
       )}
     </>
   );

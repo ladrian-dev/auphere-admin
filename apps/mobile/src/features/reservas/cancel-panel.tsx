@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Switch, View } from "react-native";
 
 import type { CancelOptions, CancelPreview, Mode, Reservation } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
-import type { LocalDate } from "@/lib/reservas-model";
+import { timeStyle, type LocalDate } from "@/lib/reservas-model";
+import type { ClockFormat } from "@/lib/biz-clock";
 import { haptics } from "@/motion/haptics";
 import { RADII, TOUCH, useTheme } from "@/theme/theme";
 import { Button } from "@/ui/button";
@@ -35,6 +36,7 @@ export function CancelPanel({
   onBack,
   t,
   locale,
+  clock,
 }: {
   r: Reservation;
   mode: Mode;
@@ -48,6 +50,8 @@ export function CancelPanel({
   onBack: () => void;
   t: T;
   locale: Locale;
+  /** Spec 091 (R1.4): the business's format (`config.clock`); absent, 24 h. */
+  clock?: ClockFormat;
 }) {
   const { colors } = useTheme();
   const phone = !!r.customer.phone;
@@ -67,7 +71,7 @@ export function CancelPanel({
           {t("reservas.cancel.ask")}
         </Text>
         <Text variant="callout" tone="mutedForeground" style={styles.center}>
-          {`${nameOf(r, t)} · ${when(r, today, locale, t)}`}
+          {`${nameOf(r, t)} · ${when(r, today, locale, t, timeStyle({ clock }, locale))}`}
         </Text>
       </View>
 

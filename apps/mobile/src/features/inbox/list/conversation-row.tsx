@@ -1,9 +1,10 @@
 import type { ImageSource } from "expo-image";
-import { memo } from "react";
+import { memo, useRef } from "react";
 import { Pressable, StyleSheet, View, type AccessibilityActionEvent, type AccessibilityActionInfo } from "react-native";
 
 import type { Conversation } from "@/api/endpoints";
 import type { Locale, T } from "@/i18n/t";
+import type { BizClock } from "@/lib/biz-clock";
 import { useTheme } from "@/theme/theme";
 import type { Palette } from "@/theme/tokens.gen";
 import { Avatar } from "@/ui/bits";
@@ -22,9 +23,15 @@ import { channelName, channelOf, initialsOf, isWaitingRow, modeLine, previewOf, 
  * wait is said under it. The whole row is one button with one spoken
  * sentence; its swipe actions are also its accessibility actions (R3.4).
  */
+/** How far a finger may travel between pressing and lifting and still be a tap. */
+const TAP_SLOP = 10;
+/** A press shows only once the finger rests this long: a scroll that starts on a row does not flash it. */
+const PRESS_DELAY_MS = 90;
+
 export const ConversationRow = memo(function ConversationRow({
   c,
   now,
+  biz,
   t,
   locale,
   agentName,
@@ -36,6 +43,8 @@ export const ConversationRow = memo(function ConversationRow({
 }: {
   c: Conversation;
   now: Date;
+  /** Spec 091 (R6.2): the business's zone and format, for the row's day and time. */
+  biz: Pick<BizClock, "timeZone" | "clock">;
   t: T;
   locale: Locale;
   /** The agent's name, only when the client has more than one; `handled_by_agent` (spec 047) says it when the API has it. */
@@ -50,7 +59,8 @@ export const ConversationRow = memo(function ConversationRow({
   onPress: (id: string) => void;
 }) {
   const { colors } = useTheme();
-  const time = c.last_message ? rowTime(c.last_message.at, now, locale, t) : "";
+  const from = useRef<{ x: number; y: number } | null>(null);
+  const time = c.last_message ? rowTime(c.last_message.at, now, biz, locale, t) : "";
   // Spec 056 (7.1): the agent's reason in words — a code never reaches the screen.
   const preview = pinned && c.waiting?.reason ? reasonText(c.waiting.reason, t) : previewOf(c, t);
   const waiting = isWaitingRow(c);
@@ -82,8 +92,18 @@ export const ConversationRow = memo(function ConversationRow({
       accessibilityLabel={spoken}
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={onAccessibilityAction}
-      onPress={() => onPress(c.id)}
-      android_ripple={{ color: colors.muted }}
+      // Owner, 2026-12-01: lifting the finger after a scroll must not open a chat — a press that travelled
+      // more than `TAP_SLOP` is a scroll, not a tap — and the press shows only once the finger rests.
+      onPressIn={(e) => {
+        from.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+      }}
+      onPress={(e) => {
+        const start = from.current;
+        const moved = start ? Math.hypot(e.nativeEvent.pageX - start.x, e.nativeEvent.pageY - start.y) : 0;
+        if (moved <= TAP_SLOP) onPress(c.id);
+      }}
+      unstable_pressDelay={PRESS_DELAY_MS}
+      android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.muted : colors.card }]}
       testID={`conversation-${c.id}`}
     >

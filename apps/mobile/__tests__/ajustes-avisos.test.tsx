@@ -12,6 +12,7 @@ const mockSetNotices = jest.fn(async (kinds: string[], quiet?: boolean) => ({ ki
 const mockEnable = jest.fn();
 const mockSignOut = jest.fn();
 const mockRequestDeletion = jest.fn(async () => undefined);
+jest.mock("@/ui/actions", () => ({ useActions: () => () => undefined }));
 jest.mock("@/push/provider", () => ({ usePush: () => ({ permission: mockPermission, enable: mockEnable }) }));
 jest.mock("@/auth/session", () => ({ useSession: () => ({ signOut: mockSignOut }) }));
 jest.mock("@/api/hooks", () => ({

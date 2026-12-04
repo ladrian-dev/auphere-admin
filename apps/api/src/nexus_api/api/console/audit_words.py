@@ -22,6 +22,7 @@ from typing import Any
 
 from nexus_api.api.console.capability_names import business_name
 from nexus_api.core.respond_catalog import RESPOND_MODELS
+from nexus_api.services.business.clock import BusinessClock, ClockLanguage, time_said
 
 #: Every placeholder this module fills. The test compares it with the
 #: vocabulary.
@@ -296,12 +297,21 @@ def _usd(value: Any, lang: str) -> str:
         return _say("unknown", lang)
 
 
-def _when(value: Any, lang: str) -> str:
+def _when(value: Any, lang: str, clock: BusinessClock | None = None) -> str:
+    """The day and hour of a booking. With the business's ``clock`` (spec 091),
+    in its zone and its format («04/12/2026 4:00 p. m.»), in the reader's words;
+    without it, as stored, in 24 h."""
     try:
         d = datetime.fromisoformat(str(value))
     except ValueError:
         return _say("unknown", lang)
-    return d.strftime("%d/%m/%Y %H:%M") if lang == "es" else d.strftime("%Y-%m-%d %H:%M")
+    if clock is None:
+        return d.strftime("%d/%m/%Y %H:%M") if lang == "es" else d.strftime("%Y-%m-%d %H:%M")
+    if d.tzinfo is not None:
+        d = clock.local(d)
+    language: ClockLanguage = "es" if lang == "es" else "en"
+    hour = time_said(d.hour, d.minute, clock=clock.clock, language=language)
+    return f"{d:%d/%m/%Y} {hour}" if lang == "es" else f"{d:%Y-%m-%d} {hour}"
 
 
 def _count(after: dict[str, Any]) -> int:
@@ -332,8 +342,10 @@ def values(
     partner_name: str | None,
     amount: str,
     target: str = "",
+    clock: BusinessClock | None = None,
 ) -> Safe:
-    """Every placeholder of the vocabulary, filled for one row."""
+    """Every placeholder of the vocabulary, filled for one row. ``clock`` is the
+    row's business's (spec 091): its hours are said in its zone and format."""
     role = after.get("role")
     return Safe(
         actor=actor,
@@ -396,7 +408,7 @@ def values(
             or _say("unknown", lang)
         ),
         service=after.get("service") or _say("unknown", lang),
-        when=_when(after.get("starts_at"), lang),
+        when=_when(after.get("starts_at"), lang, clock),
         tool=_tool(target, lang),
         wa_mode=word(WA_MODE, after.get("mode"), lang),
         **{

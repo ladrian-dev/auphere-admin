@@ -14,8 +14,9 @@ const DOTS = 3;
 
 /**
  * Mes (spec 044 R3.3; spec 069 R13.5, design §4.7): the month's grid, Monday
- * first, a dot per booking under each day (up to three), today in turquoise
- * without a ring, the chosen day in ink, and «Cerrado» where the business
+ * first, a dot per booking under each day (up to three), today — and only
+ * today, by its whole date, never the same number in another month — in ink
+ * (owner, 2026-12-01), and «Cerrado» where the business
  * does not open. Each day says its whole name and how many bookings it has to
  * the screen reader; a day takes you to it. The same in both modes.
  */
@@ -24,7 +25,6 @@ export function MonthGrid({
   days,
   counts = {},
   today,
-  selected = null,
   onDay,
   t,
   locale,
@@ -35,7 +35,6 @@ export function MonthGrid({
   /** Bookings that are not cancelled, per day. */
   counts?: Record<LocalDate, number>;
   today: LocalDate;
-  selected?: LocalDate | null;
   onDay: (d: LocalDate) => void;
   t: T;
   locale: Locale;
@@ -59,8 +58,7 @@ export function MonthGrid({
               if (!d) return <View key={i} style={styles.cell} />;
               const closed = days.find((x) => x.date === d)?.closed ?? false;
               const n = counts[d] ?? 0;
-              const on = d === selected;
-              const isToday = d === today;
+              const on = d === today;
               const label = closed && n === 0
                 ? t("reservas.month.cell.closed", { day: dayTitle(d, locale) })
                 : n === 0
@@ -84,7 +82,7 @@ export function MonthGrid({
                     { backgroundColor: on ? colors.selection : pressed ? colors.muted : "transparent", transform: [{ scale: pressed ? 0.95 : 1 }] },
                   ]}
                 >
-                  <Text variant="subhead" tone={on ? "onSelection" : isToday ? "highlightInk" : closed ? "mutedForeground" : "foreground"} style={styles.num} maxFontSizeMultiplier={1.3}>
+                  <Text variant="subhead" tone={on ? "onSelection" : closed ? "mutedForeground" : "foreground"} style={styles.num} maxFontSizeMultiplier={1.3}>
                     {dayNumber(d)}
                   </Text>
                   {closed && n === 0 ? (

@@ -127,16 +127,22 @@ describe("Skia compiles and draws it", () => {
 });
 
 describe("the frame budget (R22.4)", () => {
-  it("is the app's own, under 50 fps, not the web's", () => {
-    expect(APP_SLOW_FRAME_MS).toBe(20);
+  it("is the app's own, under 25 fps, not the web's (owner, 2026-12-01: it froze after two seconds)", () => {
+    expect(APP_SLOW_FRAME_MS).toBe(40);
     expect(SLOW_FRAME_MS).toBe(50); // the console's model stays as it is
   });
 
   it("freezes after 30 slow frames in a row, and only then", () => {
     let pace = { slow: 0, freeze: false };
-    for (let i = 0; i < SLOW_FRAMES_TO_STILL - 1; i++) pace = framePace(pace.slow, 33);
+    for (let i = 0; i < SLOW_FRAMES_TO_STILL - 1; i++) pace = framePace(pace.slow, 50);
     expect(pace).toEqual({ slow: SLOW_FRAMES_TO_STILL - 1, freeze: false });
-    expect(framePace(pace.slow, 33).freeze).toBe(true);
+    expect(framePace(pace.slow, 50).freeze).toBe(true);
+  });
+
+  it("a phone that lowers its refresh rate to 30 Hz while nothing is touched is not slow: it never freezes", () => {
+    let pace = { slow: 0, freeze: false };
+    for (let i = 0; i < 600; i++) pace = framePace(pace.slow, 33.4);
+    expect(pace).toEqual({ slow: 0, freeze: false });
   });
 
   it("a frame on time starts the count again; one exactly at the budget is on time", () => {

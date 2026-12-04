@@ -4,6 +4,10 @@ import { useT } from "@/i18n/t";
 import { glassAvailable } from "@/theme/glass";
 import { SHEET_RADIUS, useTheme } from "@/theme/theme";
 
+import { createElement } from "react";
+
+import { AuroraGround } from "@/ui/aurora";
+
 import { useHeaderOptions, type ScreenOptions as Options } from "./tab-stack";
 
 /**
@@ -28,6 +32,11 @@ export function useSheetOptions(): { contacto: Options; ajustes: Options; reserv
     // Android draws it square; iOS keeps the system's own corners.
     ...(Platform.OS === "android" ? { sheetCornerRadius: SHEET_RADIUS } : {}),
   };
+  // Owner, 2026-12-01: on Android Ajustes has the tabs' header — no ground of its own, the aurora under it — and
+  // the screen fades what scrolls under it (`AuroraScreen` in `app/ajustes.tsx`).
+  const { headerStyle: _opaque, ...headerWithoutGround } = header;
+  const ajustesHeader: Options =
+    Platform.OS === "android" ? { ...headerWithoutGround, headerBackground: () => createElement(AuroraGround) } : header;
   return {
     contacto: { ...sheet, ...opaque, headerShown: false },
     // Spec 044 (research D5): a reservation and the short walk-in are the contact's sheet;
@@ -37,7 +46,7 @@ export function useSheetOptions(): { contacto: Options; ajustes: Options; reserv
     // Spec 047 (T176): correcting an answer is a form too — tall, with the keyboard's room.
     correccion: { ...sheet, sheetAllowedDetents: [1], ...opaque, headerShown: false },
     ajustes: {
-      ...header,
+      ...ajustesHeader,
       ...(Platform.OS === "ios" ? sheet : { presentation: "card" }),
       headerShown: true,
       title: t("app.settings"),

@@ -4,6 +4,8 @@ import { StatusBar } from "expo-status-bar";
 import { use, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
+
+import { useScrollWhenNeeded } from "@/lib/use-scroll-when-needed";
 import Animated from "react-native-reanimated";
 import { SafeAreaInsetsContext, SafeAreaView } from "react-native-safe-area-context";
 
@@ -57,6 +59,7 @@ export function EntryFrame({
 }) {
   const { colors, scheme } = useTheme();
   const motion = useMotion();
+  const fit = useScrollWhenNeeded(); // owner, 2026-12-01: no scroll unless the content does not fit
   // Without a provider (a screen rendered alone, in a test) there is no inset.
   const bottomInset = use(SafeAreaInsetsContext)?.bottom ?? 0;
   return (
@@ -71,6 +74,8 @@ export function EntryFrame({
       {/* Follows the keyboard: the field in focus and the start of the next one stay in sight. */}
       <KeyboardAwareScrollView
         contentContainerStyle={styles.scroll}
+        {...fit}
+        overScrollMode="never"
         bounces={false}
         bottomOffset={112}
         keyboardShouldPersistTaps="handled"

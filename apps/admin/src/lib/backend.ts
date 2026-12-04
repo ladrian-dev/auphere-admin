@@ -199,6 +199,12 @@ export type Tenant = {
   status: TenantStatus;
   market: string | null;
   timezone: string;
+  /**
+   * Spec 091 (D7): the business's effective time format, on the detail
+   * (`GET /admin/tenants/{id}`). Absent in the lists that mix businesses,
+   * which paint in UTC; a missing one reads as 24 h.
+   */
+  clock?: "12h" | "24h" | null;
   business_hours: Record<string, unknown> | null;
   owner_phone: string | null;
   owner_email: string | null;
@@ -1211,7 +1217,16 @@ export type AdminOverview = {
   clients: { total: number; active: number; paused: number };
   balance_cents: number | null;
   tickets_open: number;
-  open_tickets: { id: string; ticket_ref: string; partner_id: string; partner_name: string; topic: string; opened_at: string }[];
+  /** Spec 087: new and unassigned. `partner_id` is null (and the name empty) for an internal one. */
+  open_tickets: {
+    id: string;
+    ticket_ref: string;
+    partner_id: string | null;
+    partner_name: string;
+    topic: string;
+    title: string;
+    opened_at: string;
+  }[];
   signups_pending: number;
   pending_signups: { id: string; email: string; created_at: string }[];
   clients_without_cap: { tenant_id: string; name: string; partner_id: string; partner_name: string }[];
@@ -1573,45 +1588,154 @@ export type AdminImpersonateIn = {
   ttl_seconds?: number;
 };
 
-export type TicketStatus = "open" | "pending" | "closed";
+// ── Spec 087: support tickets (mirror of `schemas/admin_tickets.py`) ────────
 
-export type AdminTicketOut = {
-  id: string;
+export type TicketKind = "bug" | "idea" | "question" | "task";
+export type TicketPriority = "low" | "normal" | "high" | "urgent";
+/** Bugs, questions and tasks use the first six; ideas the idea ones (and `closed` only from F4). */
+export type TicketStatus =
+  | "new"
+  | "in_progress"
+  | "blocked"
+  | "waiting_on_partner"
+  | "resolved"
+  | "closed"
+  | "under_review"
+  | "planned"
+  | "shipped"
+  | "declined";
+export type TicketView = "open" | "unassigned" | "mine" | "waiting" | "internal" | "resolved";
+export type TicketSlaState = "running" | "overdue" | "paused" | "none";
+
+export type AdminTicketRow = {
   ticket_ref: string;
-  partner_id: string;
-  partner_name: string;
-  partner_slug: string;
-  category: string;
-  topic: string;
-  sla: string;
+  title: string;
+  kind: TicketKind;
+  /** `console`, `companion` or `panel`. */
+  source: string;
+  partner: { id: string; name: string; slug: string } | null;
+  partner_visible: boolean;
+  priority: TicketPriority;
   status: TicketStatus;
-  client_ref: string | null;
-  need: string;
-  checked: string[];
-  alternative: string | null;
-  bridge: boolean;
-  opened_by: string;
-  created_at?: string;
+  assignee: { id: string; name: string } | null;
+  labels: string[];
+  sla: { state: TicketSlaState; due_at: string | null };
+  /** A date (`YYYY-MM-DD`), not an instant. */
+  due_on: string | null;
+  last_activity_at: string;
   opened_at: string;
-  updated_at: string;
 };
 
-export type AdminTicketEventOut = {
+export type AdminTicketFilters = {
+  view?: TicketView;
+  kind?: TicketKind;
+  partner_id?: string;
+  priority?: TicketPriority;
+  /** `none` or an operator id. */
+  assignee?: string;
+  label?: string;
+  q?: string;
+};
+
+export type AdminTicketCounts = {
+  views: Record<TicketView, number>;
+  kinds: Record<TicketKind, number>;
+  /** New and unassigned: the sidebar counter (6.5). */
+  nav: number;
+};
+
+export type AdminTicketAttachment = {
   id: string;
-  kind: string;
-  from_status: string | null;
-  to_status: string;
-  actor: string;
-  created_at: string;
+  filename: string;
+  content_type: string;
+  width: number;
+  height: number;
+  /** `false` once retention deleted it (13.1). */
+  available: boolean;
 };
 
-export type AdminTicketDetailOut = AdminTicketOut & {
-  events: AdminTicketEventOut[];
-  links: {
-    consumo: string;
-    modelos: string;
-    conocimiento: string;
-  };
+/** A message the partner sees, an internal note or an event. Fields not of its type come null. */
+export type AdminTicketTimelineItem = {
+  type: "message" | "note" | "event";
+  id: string;
+  created_at: string;
+  author_kind?: string | null;
+  author_name?: string | null;
+  body?: string | null;
+  attachments?: AdminTicketAttachment[];
+  kind?: string | null;
+  from_status?: string | null;
+  to_status?: string | null;
+  actor_name?: string | null;
+  data?: Record<string, unknown>;
+};
+
+export type AdminTicketPartnerCard = {
+  id: string;
+  name: string;
+  slug: string;
+  balance_cents: number | null;
+  clients: number;
+  open_tickets: number;
+  created_at: string;
+  /** `consumo`, `modelos`, `conocimiento`, `auditoria`: panel paths. */
+  links: Record<string, string>;
+  other_tickets: { ticket_ref: string; title: string; status: TicketStatus }[];
+};
+
+export type AdminTicketDetail = AdminTicketRow & {
+  body: string;
+  impact: "blocking" | "not_blocking" | null;
+  client_ref: string | null;
+  opened_by: string;
+  opened_by_name: string | null;
+  /** Written by the partner's browser: painted as text, never as markup (8.9). */
+  context: Record<string, unknown>;
+  first_response_at: string | null;
+  shipped_url: string | null;
+  topic: string;
+  related: { ticket_ref: string; title: string } | null;
+  related_from: { ticket_ref: string; title: string }[];
+  /** The ticket's own images (not of a message). */
+  attachments: AdminTicketAttachment[];
+  timeline: AdminTicketTimelineItem[];
+  /** The statuses the team may pick for this kind. */
+  statuses: TicketStatus[];
+  partner_card: AdminTicketPartnerCard | null;
+};
+
+/** Only the fields sent change; `null` clears the assignee or the due date. */
+export type AdminTicketPatch = {
+  status?: TicketStatus;
+  priority?: TicketPriority;
+  assignee_operator_id?: string | null;
+  labels?: string[];
+  due_on?: string | null;
+  shipped_url?: string | null;
+  /** One way only: a visible ticket is never hidden again. */
+  partner_visible?: true;
+};
+
+export type AdminTicketCreate = {
+  kind: TicketKind;
+  title: string;
+  body: string;
+  partner_id?: string;
+  assignee_operator_id?: string;
+  due_on?: string;
+  partner_visible: boolean;
+  upload_ids?: string[];
+};
+
+export type AdminTicketOperator = { id: string; name: string; email: string };
+
+export type AdminTicketUpload = {
+  id: string;
+  content_type: string;
+  size_bytes: number;
+  width: number;
+  height: number;
+  filename: string;
 };
 
 export type KnowledgeKind = "file" | "url";
@@ -2872,24 +2996,60 @@ export const backend = {
   getPartnerMembers: (partnerId: string) =>
     call<PartnerMembersOut>(`/admin/partners/${partnerId}/members`),
 
-  // ── F4 support tickets inbox ──────────────────────────────────────
-  listTickets: (opts?: { status?: TicketStatus; partnerId?: string }) => {
+  // ── Spec 087: support tickets. Reads need `read`, writes `operate`, and every
+  //    call names the operator (`X-Operator-Id`, the API answers 400 without it).
+  //    Callers validate the ref (`AU-n`) and ids before they reach a path.
+  listTickets: (filters: AdminTicketFilters, operatorId: string) => {
     const qs = new URLSearchParams();
-    if (opts?.status) qs.set("status", opts.status);
-    if (opts?.partnerId) qs.set("partner_id", opts.partnerId);
+    for (const [key, value] of Object.entries(filters)) {
+      if (typeof value === "string" && value) qs.set(key, value);
+    }
     const suffix = qs.toString() ? `?${qs}` : "";
-    return call<AdminTicketOut[]>(`/admin/tickets${suffix}`).then((r) => r ?? []);
+    return call<{ items: AdminTicketRow[] }>(`/admin/tickets${suffix}`, {
+      headers: { "X-Operator-Id": operatorId },
+    }).then((r) => r?.items ?? []);
   },
 
-  getTicket: (ticketId: string) =>
-    call<AdminTicketDetailOut>(`/admin/tickets/${ticketId}`, {
+  ticketCounts: (operatorId: string) =>
+    call<AdminTicketCounts>("/admin/tickets/counts", { headers: { "X-Operator-Id": operatorId } }),
+
+  listTicketOperators: (operatorId: string) =>
+    call<AdminTicketOperator[]>("/admin/tickets/operators", {
+      headers: { "X-Operator-Id": operatorId },
+    }).then((r) => r ?? []),
+
+  getTicket: (ticketRef: string, operatorId: string) =>
+    call<AdminTicketDetail>(`/admin/tickets/${encodeURIComponent(ticketRef)}`, {
       optional: true,
+      headers: { "X-Operator-Id": operatorId },
     }),
 
-  patchTicketStatus: (ticketId: string, status: TicketStatus) =>
-    call<AdminTicketDetailOut>(`/admin/tickets/${ticketId}`, {
+  patchTicket: (ticketRef: string, changes: AdminTicketPatch, operatorId: string) =>
+    call<AdminTicketDetail>(`/admin/tickets/${encodeURIComponent(ticketRef)}`, {
       method: "PATCH",
-      body: { status },
+      body: changes,
+      headers: { "X-Operator-Id": operatorId },
+    }),
+
+  replyTicket: (ticketRef: string, body: string, uploadIds: string[], operatorId: string) =>
+    call<AdminTicketTimelineItem>(`/admin/tickets/${encodeURIComponent(ticketRef)}/messages`, {
+      method: "POST",
+      body: { body, upload_ids: uploadIds },
+      headers: { "X-Operator-Id": operatorId },
+    }),
+
+  addTicketNote: (ticketRef: string, body: string, operatorId: string) =>
+    call<AdminTicketTimelineItem>(`/admin/tickets/${encodeURIComponent(ticketRef)}/notes`, {
+      method: "POST",
+      body: { body },
+      headers: { "X-Operator-Id": operatorId },
+    }),
+
+  createTicket: (input: AdminTicketCreate, operatorId: string) =>
+    call<{ ticket_ref: string }>("/admin/tickets", {
+      method: "POST",
+      body: input,
+      headers: { "X-Operator-Id": operatorId },
     }),
 
   // ── Spec 030: acceso del cliente (X-Operator-Id obligatorio) ─────────────

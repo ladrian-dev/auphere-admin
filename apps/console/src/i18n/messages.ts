@@ -48,10 +48,12 @@ import { partnerViewsMessages } from "./lanes/partner-views";
 import { playgroundMessages } from "./lanes/playground";
 import { recordMessages } from "./lanes/record";
 import { metricsMessages } from "./lanes/metrics";
+import { schedulesMessages } from "./lanes/schedules";
 import { reservasMessages } from "./lanes/reservas";
 import { reservasTemplatesMessages } from "./lanes/reservas-templates";
 import { shellMessages } from "./lanes/shell";
 import { summaryMessages } from "./lanes/summary";
+import { supportMessages } from "./lanes/support";
 import { workstationMessages } from "./lanes/workstation";
 
 const core = {
@@ -83,8 +85,8 @@ const core = {
   "shell.signOut": { es: "Cerrar sesión", en: "Sign out" },
   "shell.beta": { es: "Beta", en: "Beta" },
   "shell.beta.hint": {
-    es: "La consola está en fase beta: seguimos mejorándola cada semana. Si algo falla, escríbenos desde Ayuda.",
-    en: "The console is in beta: we keep improving it every week. If something fails, write to us from Help.",
+    es: "La consola está en fase beta: seguimos mejorándola cada semana. Si algo falla, escríbenos desde Soporte.",
+    en: "The console is in beta: we keep improving it every week. If something fails, write to us from Support.",
   },
   "shell.theme": { es: "Tema", en: "Theme" },
   "shell.theme.light": { es: "Claro", en: "Light" },
@@ -640,6 +642,9 @@ const messages = {
   ...paymentReturnMessages,
   // Spec 083: el informe de un cliente.
   ...metricsMessages,
+  ...schedulesMessages,
+  // Spec 087: los tickets de partners.
+  ...supportMessages,
 } as const;
 
 export type MessageKey = keyof typeof messages;

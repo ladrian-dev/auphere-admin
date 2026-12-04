@@ -55,9 +55,11 @@ class ClientCounts(BaseModel):
 class OpenTicketOut(BaseModel):
     id: uuid.UUID
     ticket_ref: str
-    partner_id: uuid.UUID
+    #: Spec 087: ``None`` for an internal ticket.
+    partner_id: uuid.UUID | None
     partner_name: str
     topic: str
+    title: str
     opened_at: datetime
 
 
@@ -164,18 +166,25 @@ async def get_overview(session: AsyncSession = Depends(get_db_session)) -> Overv
         sm = get_sessionmaker()
         async with sm() as s, s.begin():
             await apply_admin_to_session(s)
+            # Spec 087: open = anything not resolved or final; what waits on the
+            # team is the new and unassigned (the sidebar counter, 6.5).
             tickets_open = int(
                 await s.scalar(
                     sa.select(sa.func.count())
                     .select_from(SupportTicket)
-                    .where(SupportTicket.status == "open")
+                    .where(
+                        SupportTicket.status.not_in(("resolved", "closed", "shipped", "declined"))
+                    )
                 )
                 or 0
             )
             tickets = (
                 await s.execute(
                     sa.select(SupportTicket)
-                    .where(SupportTicket.status == "open")
+                    .where(
+                        SupportTicket.status == "new",
+                        SupportTicket.assignee_operator_id.is_(None),
+                    )
                     .order_by(SupportTicket.opened_at)
                     .limit(ATTENTION_LIMIT)
                 )
@@ -185,8 +194,9 @@ async def get_overview(session: AsyncSession = Depends(get_db_session)) -> Overv
                     id=t.id,
                     ticket_ref=t.ticket_ref,
                     partner_id=t.partner_id,
-                    partner_name=names.get(t.partner_id, ""),
+                    partner_name=names.get(t.partner_id, "") if t.partner_id else "",
                     topic=t.topic,
+                    title=t.title,
                     opened_at=t.opened_at,
                 )
                 for t in tickets
