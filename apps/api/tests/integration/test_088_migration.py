@@ -39,8 +39,8 @@ from tests.conftest import TEST_DB_URL
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 
 _API = Path(__file__).resolve().parents[2]
-_BEFORE = "0247_amigable_cobro_v2"
-_AFTER = "0248_client_partner_move"
+_BEFORE = "0249_horas_y_avisos"
+_AFTER = "0250_client_partner_move"
 _ONE_PARTNER = "uq_partner_tenants_one_partner"
 _SAME_PARTNER = "uq_partner_tenants_partner_tenant"
 

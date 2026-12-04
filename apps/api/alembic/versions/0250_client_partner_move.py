@@ -49,8 +49,8 @@ Dos cosas, las dos sin tablas nuevas:
 
 ``downgrade`` quita el disparador, la función, la columna y la frase.
 
-Revision ID: 0248_client_partner_move
-Revises: 0247_amigable_cobro_v2
+Revision ID: 0250_client_partner_move
+Revises: 0249_horas_y_avisos
 Create Date: 2026-12-03
 """
 
@@ -60,8 +60,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0248_client_partner_move"
-down_revision: str | Sequence[str] | None = "0247_amigable_cobro_v2"
+revision: str = "0250_client_partner_move"
+down_revision: str | Sequence[str] | None = "0249_horas_y_avisos"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
