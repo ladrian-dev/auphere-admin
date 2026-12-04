@@ -9,12 +9,14 @@ sitio que la usa.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nexus_api.core.console_auth import PERMISSIONS
 from nexus_api.core.tenant_context import tenant_scoped_session
 
 
@@ -66,6 +68,31 @@ async def fund_bag(db_session: AsyncSession, tenant_id: uuid.UUID, partner_id: u
             {"t": str(tenant_id), "p": str(partner_id)},
         )
     await db_session.commit()
+
+
+@pytest.fixture(autouse=True)
+def _reachable() -> Iterator[None]:
+    """Devuelve el permiso de rutinas mientras dura cada prueba de esta carpeta.
+
+    Rutinas se apagó en main el 2026-12-04 vaciando de roles ``schedules:read``
+    y ``schedules:write``, así que en producción ni el dueño alcanza las rutas.
+    Estas pruebas entran por ahí, y sin esto leerían 403 en todas partes.
+
+    Se les devuelve el permiso —los mismos roles que ``agents:*``, que es lo que
+    tenían— en vez de saltarlas: lo que comprueban sigue siendo cierto y es lo
+    que hará falta el día que se encienda. Lo que se apaga es la puerta, no el
+    código que hay detrás, y esta carpeta es la que vigila ese código.
+
+    Se cae sola cuando la feature vuelva: entonces la tabla ya tendrá los roles
+    y esta fixture no cambiará nada.
+    """
+    restore = {name: PERMISSIONS[name] for name in ("schedules:read", "schedules:write")}
+    PERMISSIONS["schedules:read"] = PERMISSIONS["agents:read"]
+    PERMISSIONS["schedules:write"] = PERMISSIONS["agents:write"]
+    try:
+        yield
+    finally:
+        PERMISSIONS.update(restore)
 
 
 @pytest.fixture

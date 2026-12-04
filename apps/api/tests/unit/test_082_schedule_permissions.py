@@ -1,9 +1,14 @@
 """Quién puede poner a un agente a gastar solo — spec 082, T011 (requisito 11).
 
-Una rutina es una instrucción para un agente, así que leer y escribir rutinas
-van con los mismos roles que leer y escribir agentes. Son permisos aparte y no
-un alias de ``agents:*`` para poder separarlos más adelante sin migración, que
-es como se hace en esta casa: añadir un permiso es añadir una fila.
+**Hoy, nadie.** La feature llegó a main dentro de una promoción de develop que
+venía a por otra cosa, y el 2026-12-04 se apagó allí hasta que se decida
+soltarla: sin ningún rol con el permiso, las rutas responden 403 a todo el
+mundo y la pantalla no se puede alcanzar.
+
+Las dos filas siguen en la tabla a propósito. Quitarlas haría que cada
+``Depends(require_console_principal("schedules:read"))`` reventara al importar,
+que es ruido y no seguridad; y encenderla otra vez es devolver los roles de
+``agents:read`` y ``agents:write`` a estas dos filas, nada más.
 
 La copia de la consola (``apps/console/src/lib/permissions.ts``) la vigila
 ``apps/console/src/lib/__tests__/permissions.test.ts``.
@@ -11,25 +16,21 @@ La copia de la consola (``apps/console/src/lib/permissions.ts``) la vigila
 
 from __future__ import annotations
 
+import pytest
+
 from nexus_api.core.console_auth import PERMISSIONS, permissions_for
+from nexus_api.db.models.partner_membership import PartnerRole
 
 
-def test_reading_routines_goes_with_reading_agents() -> None:
-    assert PERMISSIONS["schedules:read"] == PERMISSIONS["agents:read"]
-    for role in ("owner", "admin", "builder", "analyst"):
-        assert "schedules:read" in permissions_for(role)
-    assert "schedules:read" not in permissions_for("billing")
-
-
-def test_writing_routines_goes_with_writing_agents() -> None:
-    assert PERMISSIONS["schedules:write"] == PERMISSIONS["agents:write"]
-    for role in ("owner", "admin", "builder"):
-        assert "schedules:write" in permissions_for(role)
-    for role in ("analyst", "billing"):
-        assert "schedules:write" not in permissions_for(role)
+@pytest.mark.parametrize("permission", ["schedules:read", "schedules:write"])
+def test_no_role_can_reach_routines(permission: str) -> None:
+    assert PERMISSIONS[permission] == frozenset()
+    for role in PartnerRole:
+        assert permission not in permissions_for(role.value), role.value
 
 
 def test_they_are_their_own_permissions_not_an_alias() -> None:
-    """Si un día una rutina deja de ser cosa del builder, se cambia una fila."""
+    """Si un día una rutina deja de ser cosa del builder, se cambia una fila.
+    Y encenderla otra vez también: por eso las filas no se borran."""
     assert "schedules:read" in PERMISSIONS
     assert "schedules:write" in PERMISSIONS

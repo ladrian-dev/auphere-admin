@@ -16,8 +16,10 @@ export const PERMISSIONS = {
   "agents:read": ["owner", "admin", "builder", "analyst"],
   "agents:write": ["owner", "admin", "builder"],
   // Spec 082 — rutinas. Los mismos roles que escribir agentes.
-  "schedules:read": ["owner", "admin", "builder", "analyst"],
-  "schedules:write": ["owner", "admin", "builder"],
+  // Spec 082: rutinas apagadas en main (2026-12-04). Sin roles aquí y sin
+  // roles en la API; se encienden devolviendo los de agents:read/write.
+  "schedules:read": [],
+  "schedules:write": [],
   "channels:read": ["owner", "admin", "builder", "analyst"],
   "channels:write": ["owner", "admin", "builder"],
   "conversations:read": ["owner", "admin", "builder", "analyst"],

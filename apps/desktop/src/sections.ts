@@ -24,8 +24,9 @@ export const CONSOLE_SECTIONS = [
   // Same order as the console (owner, 2026-10-03).
   { key: "inicio", path: "/", permission: null, exact: true },
   { key: "clientes", path: "/clients", permission: "clients:read" },
-  // Spec 082: rutinas de agente, entre los clientes y sus números.
-  { key: "rutinas", path: "/schedules", permission: "schedules:read" },
+  // Spec 082: rutinas de agente iban aquí. Apagadas en main (2026-12-04),
+  // a la vez que la entrada de la consola: el escritorio esconde ese menú y
+  // lleva el suyo, así que dejarla aquí sería dejar la puerta abierta.
   { key: "consumo", path: "/usage", permission: "usage:read" },
   { key: "auditoria", path: "/audit", permission: "audit:read" },
   { key: "conocimiento", path: "/knowledge", permission: "playbook:read" },

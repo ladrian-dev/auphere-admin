@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { BarChart3, BookOpen, Building2, Clock, KeyRound, Laptop, LayoutDashboard, Receipt, ScrollText, Users } from "lucide-react";
+import { BarChart3, BookOpen, Building2, KeyRound, Laptop, LayoutDashboard, Receipt, ScrollText, Users } from "lucide-react";
 
 import type { MessageKey } from "@/i18n/messages";
 import { can, type Permission, type Role } from "@/lib/permissions";
@@ -27,9 +27,10 @@ export const NAV: NavGroup[] = [
       // first, then the record of what happened, the guide and the Teammate.
       { href: "/", labelKey: "nav.home", icon: LayoutDashboard, exact: true, module: "panel" },
       { href: "/clients", labelKey: "nav.clients", icon: Building2, permission: "clients:read", module: "clients" },
-      // Spec 082: entre los clientes y sus números, porque una rutina es de
-      // un agente de un cliente y su gasto sale de la bolsa de ese cliente.
-      { href: "/schedules", labelKey: "nav.schedules", icon: Clock, permission: "schedules:read", module: "clients" },
+      // Spec 082: la entrada a Rutinas iba aquí, entre los clientes y sus
+      // números. Apagada en main (2026-12-04) hasta que se decida soltar la
+      // feature: sin ningún rol con schedules:read nadie la vería de todos
+      // modos, y una entrada que nunca aparece confunde al leer el menú.
       { href: "/usage", labelKey: "nav.metrics", icon: BarChart3, permission: "usage:read", module: "usage" },
       { href: "/audit", labelKey: "nav.audit", icon: ScrollText, permission: "audit:read", module: "audit" },
       { href: "/knowledge", labelKey: "nav.knowledge", icon: BookOpen, permission: "playbook:read", module: "knowledge" },
