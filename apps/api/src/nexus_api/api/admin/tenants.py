@@ -59,11 +59,8 @@ from nexus_api.schemas.tenant import (
     TenantOut,
     TenantUpdateIn,
 )
-<<<<<<< HEAD
 from nexus_api.services import client_ownership
-=======
 from nexus_api.services.business.clock import load_clock
->>>>>>> origin/develop
 from nexus_api.services.channel_routing import channel_agent_enabled, channel_role
 from nexus_api.services.client_ownership import OwnershipError, ownership_state
 from nexus_api.services.tenant_lifecycle import TenantDeleteBlocked, hard_delete_tenant
