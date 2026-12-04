@@ -827,6 +827,32 @@ def console_headers(**kwargs: Any) -> dict[str, str]:
     return {"Authorization": f"Bearer {mint_console_token(**kwargs)}"}
 
 
+@pytest.fixture
+def routines_reachable() -> Iterator[None]:
+    """Devuelve el permiso de rutinas mientras dura la prueba que la pida.
+
+    Rutinas (spec 082) se apagó en main el 2026-12-04 vaciando de roles
+    ``schedules:read`` y ``schedules:write``: en producción ni el dueño alcanza
+    esas rutas. Lo que se apagó es la puerta, no el código de detrás, y las
+    pruebas que recorren ese código siguen haciendo falta para el día que se
+    encienda.
+
+    Les devuelve los roles que tenían —los mismos que ``agents:*``— y los quita
+    al salir. La piden la carpeta de rutinas entera y las de fuera que pasan
+    por sus rutas. Se cae sola cuando la feature vuelva: entonces la tabla ya
+    tendrá los roles y esto no cambiará nada.
+    """
+    from nexus_api.core.console_auth import PERMISSIONS
+
+    restore = {name: PERMISSIONS[name] for name in ("schedules:read", "schedules:write")}
+    PERMISSIONS["schedules:read"] = PERMISSIONS["agents:read"]
+    PERMISSIONS["schedules:write"] = PERMISSIONS["agents:write"]
+    try:
+        yield
+    finally:
+        PERMISSIONS.update(restore)
+
+
 @pytest.fixture(autouse=True)
 def _reset_console_replay_cache() -> Iterator[None]:
     from nexus_api.core.console_auth import reset_replay_cache_for_tests
