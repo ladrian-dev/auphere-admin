@@ -419,7 +419,7 @@ export const businessMessages = {
     es: "Lo que suban aquí lo usan todos los agentes del negocio desde el siguiente mensaje. Si una web cambia, pulsa «Volver a leer».",
     en: "What you add here is used by every agent of the business from the next message on. If a website changes, press «Read again».",
   },
-  "business.sources.limit": { es: "Hasta 10 MB: PDF, Word, fotos de cartas, TXT, MD y HTML.", en: "Up to 10 MB: PDF, Word, photos of menus, TXT, MD and HTML." },
+  "business.sources.limit": { es: "Archivos de hasta 4 MB: PDF, Word, fotos de cartas, TXT, MD y HTML. Si pesa más, pega su enlace: se lee hasta 10 MB.", en: "Files up to 4 MB: PDF, Word, photos of menus, TXT, MD and HTML. If it is bigger, paste its link: links are read up to 10 MB." },
   "business.sources.upload": { es: "Subir archivo", en: "Upload a file" },
   "business.sources.uploading": { es: "Subiendo…", en: "Uploading…" },
   "business.sources.url": { es: "Dirección de una web", en: "A web address" },
@@ -444,7 +444,7 @@ export const businessMessages = {
   "business.sources.restored": { es: "Recuperado. Los agentes lo vuelven a usar.", en: "Brought back. The agents use it again." },
   "business.sources.removedList": { es: "Quitados hace un momento", en: "Removed a moment ago" },
   "business.sources.restoreUntil": { es: "Se puede recuperar hasta las {time}.", en: "It can be brought back until {time}." },
-  "business.sources.error.too_large": { es: "Ese archivo pasa de 10 MB.", en: "That file is over 10 MB." },
+  "business.sources.error.too_large": { es: "Ese archivo pasa de 4 MB. Pega su enlace: se lee hasta 10 MB.", en: "That file is over 4 MB. Paste its link instead: links are read up to 10 MB." },
   "business.sources.error.unsupported_type": {
     es: "Ese tipo de archivo no se puede leer. Sube un PDF, un Word, una foto, un TXT, un MD o un HTML.",
     en: "That type of file cannot be read. Upload a PDF, a Word file, a photo, a TXT, an MD or an HTML.",

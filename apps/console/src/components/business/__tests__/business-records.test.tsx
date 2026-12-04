@@ -237,14 +237,15 @@ describe("documentos y webs", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("no sube un archivo de más de 10 MB", async () => {
+  it("no sube un archivo de más de 4 MB aunque la API acepte 10, y manda al enlace (spec 092)", async () => {
     const user = userEvent.setup({ applyAccept: false });
     const upload = vi.fn();
     wrap(<BusinessSources refId="cultor" canWrite initial={sources()} actions={{ upload }} />);
-    const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "enorme.pdf", { type: "application/pdf" });
+    // El PDF del 2026-12-03: 8,2 MB, por debajo de lo que acepta la API y por encima de lo que deja Vercel.
+    const big = new File([new Uint8Array(Math.round(8.2 * 1024 * 1024))], "enorme.pdf", { type: "application/pdf" });
     await user.upload(screen.getByLabelText("Subir archivo", { selector: "input" }), big);
     expect(upload).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith("Ese archivo pasa de 10 MB.");
+    expect(toast.error).toHaveBeenCalledWith("Ese archivo pasa de 4 MB. Pega su enlace: se lee hasta 10 MB.");
   });
 
   it("el enlace de una red no se lee como web: dice dónde va y no borra lo escrito", async () => {

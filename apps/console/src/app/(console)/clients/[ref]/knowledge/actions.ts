@@ -7,6 +7,7 @@ import { run, type ActionResult } from "@/lib/actions";
 import { backendFor } from "@/lib/backend";
 import { KNOWLEDGE_MAX_UPLOAD_BYTES, uploadKnowledgeFile, type KnowledgeDocumentOut } from "@/lib/backend/agent-tools";
 import { can, requirePrincipal } from "@/lib/principal";
+import { uploadCap } from "@/lib/upload-limits";
 
 /** Server Actions of lane `agent-tools` — knowledge (CP-15). Reads need
  *  `knowledge:read`, writes `knowledge:write`. The extracted text never
@@ -25,7 +26,7 @@ export async function uploadKnowledgeAction(formData: FormData): Promise<ActionR
   const r = ref.parse(formData.get("ref"));
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) return { ok: false, status: 422, message: "file required" };
-  if (file.size > KNOWLEDGE_MAX_UPLOAD_BYTES) return { ok: false, status: 413, message: "file exceeds 10 MB" };
+  if (file.size > uploadCap(KNOWLEDGE_MAX_UPLOAD_BYTES)) return { ok: false, status: 413, message: "file exceeds the console upload cap" };
   const title = z.string().max(255).optional().parse(formData.get("title")?.toString().trim() || undefined);
   const principal = await requirePrincipal();
   if (!can(principal.role, "knowledge:write")) return forbidden();

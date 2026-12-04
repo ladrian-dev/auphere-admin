@@ -342,6 +342,48 @@ async def test_a_web_page_is_read_and_a_dead_one_says_unreachable(
     )
 
 
+async def test_a_link_reads_as_much_as_a_file_and_more_says_too_large(
+    client: Any, db_session: AsyncSession, world: dict[str, Any], fake_redis: Any
+) -> None:
+    """Spec 092: un enlace se lee hasta lo mismo que un archivo, 10 MB.
+
+    El 2026-12-03 un PDF de 8,2 MB pegado como enlace fallaba con «pasa de
+    10 MB» porque el lector cortaba en 5 MB. Y subirlo como archivo tampoco
+    servía: la consola no deja pasar más de 4 MB (Vercel), así que el enlace
+    es el camino para lo que pesa más.
+    """
+    a = world["a"]
+    c = await _cultor(client, db_session, world)
+    for url in ("https://cultorbarber.com/carta.txt", "https://cultorbarber.com/enorme.txt"):
+        added = await client.post(f"{c['base']}/sources", json={"url": url}, headers=a["headers"]())
+        assert added.status_code == 202, added.text
+
+    line = b"Corte de pelo 15 EUR\n"
+    eight_mb = line * (8 * 1024 * 1024 // len(line))
+    with respx.mock(assert_all_called=False) as router:
+        router.get("https://cultorbarber.com/carta.txt").mock(
+            return_value=httpx.Response(
+                200, content=eight_mb, headers={"content-type": "text/plain"}
+            )
+        )
+        router.get("https://cultorbarber.com/enorme.txt").mock(
+            return_value=httpx.Response(
+                200,
+                content=b"a" * (MAX_UPLOAD_BYTES + 1),
+                headers={"content-type": "text/plain"},
+            )
+        )
+        await _run(fake_redis, FakeExtractor(reply=PRICES))
+    items = {i["url"]: i for i in (await _sources(client, a["headers"](), c["base"]))["items"]}
+    assert items["https://cultorbarber.com/carta.txt"]["status"] == "read", (
+        "un enlace de 8 MB no se leyó: el lector corta antes que la subida de archivos"
+    )
+    assert (
+        items["https://cultorbarber.com/enorme.txt"]["status"],
+        items["https://cultorbarber.com/enorme.txt"]["failure"],
+    ) == ("failed", "too_large")
+
+
 async def test_a_social_profile_is_refused_as_a_website_and_leaves_no_source(
     client: Any, db_session: AsyncSession, world: dict[str, Any], fake_redis: Any
 ) -> None:
