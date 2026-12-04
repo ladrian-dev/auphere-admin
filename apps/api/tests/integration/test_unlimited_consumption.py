@@ -37,10 +37,8 @@ def consumer(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(module, "_turn_quota", lambda rows, weights: {turn: TURN_QTY})
     monkeypatch.setattr(module, "get_catalog", _no_catalog)
     monkeypatch.setattr(module, "lane_weights_from", lambda catalog: {})
-    module._partner_of.clear()
     module.TURN = turn  # type: ignore[attr-defined]
     yield module
-    module._partner_of.clear()
 
 
 async def _op(db_session, admin_headers) -> dict[str, str]:

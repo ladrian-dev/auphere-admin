@@ -74,7 +74,6 @@ async def _drain() -> None:
 @pytest.fixture(autouse=True)
 def _strict(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NEXUS_USAGE_REQUIRE_TASK", "1")
-    metering._partner_of.clear()
 
 
 async def test_every_build_source_lands_on_the_build_line(console_world) -> None:

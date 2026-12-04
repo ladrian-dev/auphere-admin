@@ -55,17 +55,26 @@ def _empty() -> WalletOut:
 
 
 async def _sum_caps(partner_id: uuid.UUID) -> int:
-    """Suma de caps del partner bajo RLS. Ilegible → 0 (fail-closed)."""
+    """Suma de caps del partner bajo RLS. Ilegible → 0 (fail-closed).
+
+    Spec 088 (revisión del 2026-12-04): solo las de los clientes que el partner
+    tiene hoy. La de un cliente trasladado se queda con el origen, pero ya no
+    reserva nada de su saldo."""
+    from nexus_api.services.wallet.bags import owned_today
+
     try:
         sm = get_sessionmaker()
         async with sm() as session, session.begin():
             await apply_partner_to_session(session, partner_id)
-            total = await session.scalar(
-                sa.select(sa.func.coalesce(sa.func.sum(PartnerAllocation.cap), 0)).where(
-                    PartnerAllocation.partner_id == partner_id,
+            caps = (
+                await session.execute(
+                    sa.select(PartnerAllocation.tenant_id, PartnerAllocation.cap).where(
+                        PartnerAllocation.partner_id == partner_id,
+                    )
                 )
-            )
-        return int(total or 0)
+            ).all()
+            mine = await owned_today(session, partner_id, [tenant_id for tenant_id, _cap in caps])
+        return sum(int(cap or 0) for tenant_id, cap in caps if tenant_id in mine)
     except Exception as exc:
         log.warning("wallet.caps_unreadable", partner_id=str(partner_id), error=str(exc))
         return 0

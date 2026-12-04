@@ -53,7 +53,10 @@ def rearm(bag: ClientWallet) -> None:
 
 async def pace_per_day(session: AsyncSession, bag: ClientWallet, today: date) -> float | None:
     """El gasto medio por día de los últimos 7 días completos, o None con menos de
-    3 días de consumo («Aún no hay datos para estimarlo»)."""
+    3 días de consumo («Aún no hay datos para estimarlo»).
+
+    Solo los cobros del partner de la bolsa (spec 088, D9): tras un traslado, el
+    ritmo del destino empieza con lo que el cliente gasta con él."""
     start = datetime.combine(today - timedelta(days=PACE_DAYS), datetime.min.time(), UTC)
     end = datetime.combine(today, datetime.min.time(), UTC)
     # Una sola expresión para el SELECT y el GROUP BY: dos llamadas a
@@ -64,6 +67,7 @@ async def pace_per_day(session: AsyncSession, bag: ClientWallet, today: date) ->
             sa.select(day, sa.func.sum(-ClientWalletEntry.amount_micros))
             .where(
                 ClientWalletEntry.tenant_id == bag.tenant_id,
+                ClientWalletEntry.partner_id == bag.partner_id,
                 ClientWalletEntry.kind == "debit_turn",
                 ClientWalletEntry.created_at >= start,
                 ClientWalletEntry.created_at < end,

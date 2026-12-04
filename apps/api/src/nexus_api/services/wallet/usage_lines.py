@@ -21,6 +21,9 @@ Lo medido (``usage_records``) se lee en una consulta bajo el rol de informes
 (``console_reporting``), con el filtro de clientes del partner; el libro, en la
 sesión del partner; y lo que es del cliente (la bolsa y la estimación de Meta),
 cliente a cliente con su contexto puesto (garantía 1).
+
+De la bolsa solo cuentan los asientos del partner de la bolsa (spec 088, 4.3,
+D9): tras un traslado, el destino no ve lo que el cliente gastó con el origen.
 """
 
 from __future__ import annotations
@@ -37,7 +40,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.core.partner_context import apply_partner_to_session
 from nexus_api.db.base import get_sessionmaker
-from nexus_api.db.models import ClientWalletEntry, PartnerWallet, UsageLedger, UsageRecord
+from nexus_api.db.models import (
+    ClientWallet,
+    ClientWalletEntry,
+    PartnerWallet,
+    UsageLedger,
+    UsageRecord,
+)
 from nexus_api.db.models.daily_cost_snapshot import DailyCostSnapshot
 from nexus_api.db.models.usage_record import USAGE_LINE_BY_SOURCE
 from nexus_api.services.console_reporting import reporting_transaction
@@ -241,6 +250,11 @@ async def spend(
                         )
                         .where(
                             ClientWalletEntry.tenant_id == tid,
+                            # Spec 088 (D9): los asientos del partner de la bolsa.
+                            ClientWalletEntry.partner_id
+                            == sa.select(ClientWallet.partner_id)
+                            .where(ClientWallet.tenant_id == tid)
+                            .scalar_subquery(),
                             ClientWalletEntry.kind.in_(bag_kinds),
                             ClientWalletEntry.created_at >= since,
                             ClientWalletEntry.created_at < until,
