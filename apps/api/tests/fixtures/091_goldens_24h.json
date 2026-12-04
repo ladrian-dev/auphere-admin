@@ -1,0 +1,353 @@
+{
+ "source": "develop d947da25, captured 2026-12-03 before spec 091 touched any code",
+ "shifts_text": [
+  {
+   "week": "weekdays_9_1730_sat_10_14",
+   "locale": "es",
+   "shifts": [
+    [
+     "09:00",
+     "17:30"
+    ]
+   ],
+   "out": "de 09:00 a 17:30"
+  },
+  {
+   "week": "weekdays_9_1730_sat_10_14",
+   "locale": "es",
+   "shifts": [
+    [
+     "10:00",
+     "14:00"
+    ]
+   ],
+   "out": "de 10:00 a 14:00"
+  },
+  {
+   "week": "weekdays_9_1730_sat_10_14",
+   "locale": "en",
+   "shifts": [
+    [
+     "09:00",
+     "17:30"
+    ]
+   ],
+   "out": "from 09:00 to 17:30"
+  },
+  {
+   "week": "weekdays_9_1730_sat_10_14",
+   "locale": "en",
+   "shifts": [
+    [
+     "10:00",
+     "14:00"
+    ]
+   ],
+   "out": "from 10:00 to 14:00"
+  },
+  {
+   "week": "split_every_day",
+   "locale": "es",
+   "shifts": [
+    [
+     "10:00",
+     "14:00"
+    ],
+    [
+     "16:00",
+     "20:00"
+    ]
+   ],
+   "out": "de 10:00 a 14:00 y de 16:00 a 20:00"
+  },
+  {
+   "week": "split_every_day",
+   "locale": "en",
+   "shifts": [
+    [
+     "10:00",
+     "14:00"
+    ],
+    [
+     "16:00",
+     "20:00"
+    ]
+   ],
+   "out": "from 10:00 to 14:00 and from 16:00 to 20:00"
+  },
+  {
+   "week": "overnight_fri_sat",
+   "locale": "es",
+   "shifts": [
+    [
+     "20:00",
+     "02:00"
+    ]
+   ],
+   "out": "de 20:00 a 02:00 del día siguiente"
+  },
+  {
+   "week": "overnight_fri_sat",
+   "locale": "es",
+   "shifts": [
+    [
+     "12:00",
+     "23:00"
+    ]
+   ],
+   "out": "de 12:00 a 23:00"
+  },
+  {
+   "week": "overnight_fri_sat",
+   "locale": "en",
+   "shifts": [
+    [
+     "20:00",
+     "02:00"
+    ]
+   ],
+   "out": "from 20:00 to 02:00 (next day)"
+  },
+  {
+   "week": "overnight_fri_sat",
+   "locale": "en",
+   "shifts": [
+    [
+     "12:00",
+     "23:00"
+    ]
+   ],
+   "out": "from 12:00 to 23:00"
+  },
+  {
+   "week": "close_at_24",
+   "locale": "es",
+   "shifts": [
+    [
+     "13:00",
+     "00:00"
+    ]
+   ],
+   "out": "de 13:00 a 00:00"
+  },
+  {
+   "week": "close_at_24",
+   "locale": "en",
+   "shifts": [
+    [
+     "13:00",
+     "00:00"
+    ]
+   ],
+   "out": "from 13:00 to 00:00"
+  },
+  {
+   "week": "with_1pm",
+   "locale": "es",
+   "shifts": [
+    [
+     "13:00",
+     "19:00"
+    ]
+   ],
+   "out": "de 13:00 a 19:00"
+  },
+  {
+   "week": "with_1pm",
+   "locale": "en",
+   "shifts": [
+    [
+     "13:00",
+     "19:00"
+    ]
+   ],
+   "out": "from 13:00 to 19:00"
+  }
+ ],
+ "phrase": [
+  {
+   "week": "weekdays_9_1730_sat_10_14",
+   "locale": "es",
+   "out": "Abrimos lunes a viernes de 09:00 a 17:30 y sábados de 10:00 a 14:00. Cerramos domingos."
+  },
+  {
+   "week": "weekdays_9_1730_sat_10_14",
+   "locale": "en",
+   "out": "We are open Monday to Friday from 09:00 to 17:30 and Saturdays from 10:00 to 14:00. Closed on Sundays."
+  },
+  {
+   "week": "split_every_day",
+   "locale": "es",
+   "out": "Abrimos todos los días de 10:00 a 14:00 y de 16:00 a 20:00."
+  },
+  {
+   "week": "split_every_day",
+   "locale": "en",
+   "out": "We are open every day from 10:00 to 14:00 and from 16:00 to 20:00."
+  },
+  {
+   "week": "overnight_fri_sat",
+   "locale": "es",
+   "out": "Abrimos lunes a jueves de 12:00 a 23:00, y viernes y sábados de 20:00 a 02:00 del día siguiente. Cerramos domingos."
+  },
+  {
+   "week": "overnight_fri_sat",
+   "locale": "en",
+   "out": "We are open Monday to Thursday from 12:00 to 23:00, and Fridays and Saturdays from 20:00 to 02:00 (next day). Closed on Sundays."
+  },
+  {
+   "week": "close_at_24",
+   "locale": "es",
+   "out": "Abrimos todos los días de 13:00 a 00:00."
+  },
+  {
+   "week": "close_at_24",
+   "locale": "en",
+   "out": "We are open every day from 13:00 to 00:00."
+  },
+  {
+   "week": "with_1pm",
+   "locale": "es",
+   "out": "Abrimos lunes a sábado de 13:00 a 19:00. Cerramos domingos."
+  },
+  {
+   "week": "with_1pm",
+   "locale": "en",
+   "out": "We are open Monday to Saturday from 13:00 to 19:00. Closed on Sundays."
+  },
+  {
+   "week": "all_closed",
+   "locale": "es",
+   "out": "Cerramos todos los días."
+  },
+  {
+   "week": "all_closed",
+   "locale": "en",
+   "out": "Closed every day."
+  }
+ ],
+ "business_hours_label": [
+  {
+   "week": "weekdays_9_1730_sat_10_14",
+   "locale": "es",
+   "out": "Lunes a viernes 09:00–17:30, sábados 10:00–14:00"
+  },
+  {
+   "week": "weekdays_9_1730_sat_10_14",
+   "locale": "en",
+   "out": "Monday to Friday 09:00–17:30, Saturdays 10:00–14:00"
+  },
+  {
+   "week": "split_every_day",
+   "locale": "es",
+   "out": "Todos los días 10:00–14:00 y 16:00–20:00"
+  },
+  {
+   "week": "split_every_day",
+   "locale": "en",
+   "out": "Every day 10:00–14:00 and 16:00–20:00"
+  },
+  {
+   "week": "overnight_fri_sat",
+   "locale": "es",
+   "out": "Lunes a jueves 12:00–23:00"
+  },
+  {
+   "week": "overnight_fri_sat",
+   "locale": "en",
+   "out": "Monday to Thursday 12:00–23:00"
+  },
+  {
+   "week": "close_at_24",
+   "locale": "es",
+   "out": null
+  },
+  {
+   "week": "close_at_24",
+   "locale": "en",
+   "out": null
+  },
+  {
+   "week": "with_1pm",
+   "locale": "es",
+   "out": "Lunes a sábado 13:00–19:00"
+  },
+  {
+   "week": "with_1pm",
+   "locale": "en",
+   "out": "Monday to Saturday 13:00–19:00"
+  },
+  {
+   "week": "all_closed",
+   "locale": "es",
+   "out": null
+  },
+  {
+   "week": "all_closed",
+   "locale": "en",
+   "out": null
+  }
+ ],
+ "when_text": [
+  {
+   "zone": "Europe/Madrid",
+   "at": "2026-12-04T15:00:00+00:00",
+   "out": "el viernes 4 a las 16:00"
+  },
+  {
+   "zone": "Europe/Madrid",
+   "at": "2026-12-04T00:05:00+00:00",
+   "out": "el viernes 4 a las 01:05"
+  },
+  {
+   "zone": "Europe/Madrid",
+   "at": "2026-12-04T12:00:00+00:00",
+   "out": "el viernes 4 a las 13:00"
+  },
+  {
+   "zone": "Europe/Madrid",
+   "at": "2026-03-29T01:30:00+00:00",
+   "out": "el domingo 29 a las 03:30"
+  },
+  {
+   "zone": "America/Caracas",
+   "at": "2026-12-04T15:00:00+00:00",
+   "out": "el viernes 4 a las 11:00"
+  },
+  {
+   "zone": "America/Caracas",
+   "at": "2026-12-04T00:05:00+00:00",
+   "out": "el jueves 3 a las 20:05"
+  },
+  {
+   "zone": "America/Caracas",
+   "at": "2026-12-04T12:00:00+00:00",
+   "out": "el viernes 4 a las 08:00"
+  },
+  {
+   "zone": "America/Caracas",
+   "at": "2026-03-29T01:30:00+00:00",
+   "out": "el sábado 28 a las 21:30"
+  },
+  {
+   "zone": "UTC",
+   "at": "2026-12-04T15:00:00+00:00",
+   "out": "el viernes 4 a las 15:00"
+  },
+  {
+   "zone": "UTC",
+   "at": "2026-12-04T00:05:00+00:00",
+   "out": "el viernes 4 a las 00:05"
+  },
+  {
+   "zone": "UTC",
+   "at": "2026-12-04T12:00:00+00:00",
+   "out": "el viernes 4 a las 12:00"
+  },
+  {
+   "zone": "UTC",
+   "at": "2026-03-29T01:30:00+00:00",
+   "out": "el domingo 29 a las 01:30"
+  }
+ ]
+}

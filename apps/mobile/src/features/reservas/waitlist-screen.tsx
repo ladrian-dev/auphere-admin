@@ -73,6 +73,7 @@ export default function WaitlistScreen() {
           // The offers did not load: the people still show, and it is said.
           partial={offers.isError && !offers.data}
           partialText={t("reservas.wl.offers.partial")}
+          zoneUnknown={config.data?.zoneUnknown === true}
           onRetry={() => void list.refetch()}
           t={t}
         >

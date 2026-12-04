@@ -131,7 +131,11 @@ export const agentToolsMessages = {
   "agentSettings.aiDisclosure.decided": { es: "Decisión registrada por {who} el {when}.", en: "Decision recorded by {who} on {when}." },
   "agentSettings.aiDisclosure.warning.title": { es: "Estás desactivando el aviso de IA", en: "You are turning the AI disclosure off" },
   "agentSettings.aiDisclosure.warning.body": { es: "El artículo 50 del Reglamento de IA de la UE obliga a informar a las personas de que hablan con un sistema de IA. Desactivarlo queda registrado con tu usuario y fecha. La responsabilidad legal es del negocio que opera el agente.", en: "Article 50 of the EU AI Act requires telling people they are talking to an AI system. Turning it off is recorded with your user and date. Legal responsibility lies with the business operating the agent." },
-  "agentSettings.validation.time": { es: "Usa HH:MM (24 h).", en: "Use HH:MM (24 h)." },
+  // Spec 091: the field reads «3pm» or «15:00»; same sentence as `settings-schema.ts`.
+  "agentSettings.validation.time": {
+    es: "Escribe una hora válida, por ejemplo 3:00 p. m. o 15:00.",
+    en: "Write a valid time, for example 3:00 PM or 15:00.",
+  },
   "agentSettings.validation.openBeforeClose": { es: "La apertura debe ser anterior al cierre.", en: "Opening time must be before closing time." },
   "agentSettings.validation.timezone": { es: "Zona horaria desconocida.", en: "Unknown timezone." },
   "agentSettings.validation.turnsRequired": { es: "Indica el número de turnos para ese disparador.", en: "Set the number of turns for that trigger." },

@@ -18,11 +18,13 @@ Credential resolution mirrors the WooCommerce server: read
 
 from __future__ import annotations
 
+import asyncio
 import difflib
 import hashlib
 import json
 import math
 import re
+import time
 import unicodedata
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -48,8 +50,9 @@ from nexus_api.db.models import (
 from sqlalchemy import select, text
 
 from nexus_mcp._connector_access import connection_is_available
-from nexus_mcp.base import OutputModel, ToolBase, ToolError
+from nexus_mcp.base import OutputModel, ToolBase, ToolError, ToolResult
 from nexus_mcp.http import HTTPConnectorError, HTTPConnectorUnavailable
+from nexus_mcp.servers.amigable_cobro import trace as call_trace
 from nexus_mcp.servers.amigable_cobro.client import DEFAULT_BASE_URL, AmigableCobroClient
 from nexus_mcp.servers.amigable_cobro.errors import AmigableCobroNotFound
 from nexus_mcp.servers.amigable_cobro.schemas import (
@@ -325,6 +328,13 @@ async def walk_accounts(client: AmigableCobroClient, max_pages: int) -> AccountW
             reached_end = True
             break
         page += 1
+    call_trace.note(
+        walk_pages=min(page, cap),
+        walk_last_page=last,
+        walk_reached_end=reached_end,
+        walk_repeats=repeats,
+        walk_unique=len(seen),
+    )
     return AccountWalk(
         records=list(seen.values()),
         pages_read=min(page, cap),
@@ -340,6 +350,7 @@ async def _expected_pending(client: AmigableCobroClient) -> int | None:
         summary, _ranking = await client.get_resumen()
     except HTTPConnectorError as exc:
         log.warning("amigable_cobro.summary_unavailable", error=type(exc).__name__)
+        call_trace.note(summary_unavailable=True)
         return None
     return int(summary.get("pending_accounts_count") or 0)
 
@@ -357,18 +368,40 @@ async def _resolve_clients(
 ) -> list[dict[str, Any]]:
     """The summary's debtors that match one criterion, each one apart
     (requisitos 2.1 y 2.2). A phone matches by its last digits whatever its
-    format; a document goes through ``search`` and must match exactly."""
+    format; a document must match exactly.
+
+    Amendment of 2026-12-03 (requisito 2.4): a phone or a document is looked up
+    in the unfiltered ranking when it carries every debtor, so the answer does not
+    depend on how Amigable compares formats. Otherwise, Amigable's filter, and
+    what it returns is compared the same way. A name keeps Amigable's partial match.
+    """
     if name:
         _summary, rows = await client.get_resumen(client_name=name)
+        call_trace.note(resolved_by="name", match_count=len(rows))
+        return rows
+    if not (phone or document):
+        return []
+
+    def matches(row: dict[str, Any]) -> bool:
+        if phone:
+            return _phone_matches(row.get("client_phone"), phone)
+        want = _norm_doc(document)
+        return bool(want) and _norm_doc(row.get("client_document")) == want
+
+    summary, ranking = await client.get_resumen()
+    debtors = int(summary.get("debtors_count") or 0)
+    call_trace.note(ranking_rows=len(ranking), debtors_count=debtors)
+    if len(ranking) >= debtors:
+        rows = [r for r in ranking if matches(r)]
+        call_trace.note(resolved_by="ranking", match_count=len(rows))
         return rows
     if phone:
-        _summary, rows = await client.get_resumen(client_phone=phone)
-        return [r for r in rows if _phone_matches(r.get("client_phone"), phone)]
-    if document:
-        _summary, rows = await client.get_resumen(search=document)
-        want = _norm_doc(document)
-        return [r for r in rows if want and _norm_doc(r.get("client_document")) == want]
-    return []
+        _summary, filtered = await client.get_resumen(client_phone=phone)
+    else:
+        _summary, filtered = await client.get_resumen(search=document)
+    rows = [r for r in filtered if matches(r)]
+    call_trace.note(resolved_by="filter", match_count=len(rows))
+    return rows
 
 
 def _money(value: Any) -> float:
@@ -488,7 +521,41 @@ async def _find_existing_client(
 
 async def _listing_complete(client: AmigableCobroClient, walk: AccountWalk) -> bool | None:
     found = sum(1 for r in walk.records if is_pending(r))
-    return completeness(found, await _expected_pending(client), reached_end=walk.reached_end)
+    expected = await _expected_pending(client)
+    complete = completeness(found, expected, reached_end=walk.reached_end)
+    call_trace.note(accounts_found=found, accounts_expected=expected, accounts_complete=complete)
+    return complete
+
+
+def _log_call(
+    tool: str,
+    tenant_id: uuid.UUID,
+    trace: call_trace.CallTrace,
+    error: str | None,
+    started: float,
+) -> None:
+    """Write the call's single line (requisitos 7.1 to 7.5). Only counts, booleans,
+    enums, the host and class names: never a name, phone, document or amount."""
+    outcome = trace.outcome or "ok"
+    fields: dict[str, Any] = {
+        "tool": tool,
+        "tenant_id": str(tenant_id),
+        "outcome": outcome,
+        "duration_ms": int((time.perf_counter() - started) * 1000),
+        "host": trace.host,
+        "requests": dict(trace.requests),
+        **trace.facts,
+    }
+    if error is not None:
+        fields["error"] = error
+    if trace.network_error is not None:
+        fields["network_error"] = trace.network_error
+    if trace.http_status is not None:
+        fields["http_status"] = trace.http_status
+    if outcome in call_trace.WARNING_OUTCOMES:
+        log.warning("amigable_cobro.call", **fields)
+    else:
+        log.info("amigable_cobro.call", **fields)
 
 
 # ── tools ────────────────────────────────────────────────────────────────
@@ -504,6 +571,29 @@ class _AmigableTool(ToolBase):
 
     async def _client(self) -> AmigableCobroClient:
         return await _resolve_client(require_current_tenant())
+
+    async def invoke(self, args: dict[str, Any]) -> ToolResult:
+        """The registry's entry point, with one ``amigable_cobro.call`` line per
+        call, good or bad (spec 089, requisito 7)."""
+        tenant_id = require_current_tenant()
+        started = time.perf_counter()
+        with call_trace.opened() as trace:
+            error: str | None = None
+            try:
+                return await super().invoke(args)
+            except asyncio.CancelledError:
+                # The turn was cut (turn timeout, worker shutdown) mid-call: the
+                # call never finished, whatever it had found so far.
+                error = "CancelledError"
+                trace.outcome = "cancelled"
+                raise
+            except BaseException as exc:
+                error = type(exc).__name__
+                if trace.outcome is None:
+                    trace.outcome = "error"
+                raise
+            finally:
+                _log_call(self.name, tenant_id, trace, error, started)
 
 
 class ListOverdue(_AmigableTool):
@@ -540,6 +630,13 @@ class ListOverdue(_AmigableTool):
         if payload.only_with_balance and not payload.status:
             expected = await _expected_pending(client)
             complete = completeness(total, expected, reached_end=walk.reached_end)
+            call_trace.note(
+                accounts_found=total, accounts_expected=expected, accounts_complete=complete
+            )
+            if complete is False:
+                call_trace.set_outcome("incomplete")
+            elif complete is None:
+                call_trace.set_outcome("unverified")
             if complete is False:
                 note = (
                     f"El listado de Amigable no cuadra con su resumen ({total} cuentas "
@@ -553,6 +650,7 @@ class ListOverdue(_AmigableTool):
                     "no respondió. No des cifras totales sumando este listado."
                 )
         elif not walk.reached_end:
+            call_trace.set_outcome("incomplete")
             note = "El listado de Amigable es más largo de lo que recorro: puede estar incompleto."
         return ListOverdueOutput(
             total=total,
@@ -579,13 +677,30 @@ async def _debtor_by_phone(
     debts = [r for r in walk.records if _phone_matches(r.client_phone, phone)]
     expected = sum(int(r.get("pending_accounts_count") or 0) for r in rows)
     found_pending = sum(1 for d in debts if is_pending(d))
+    complete = completeness(found_pending, expected, reached_end=walk.reached_end)
+    call_trace.note(
+        accounts_found=found_pending, accounts_expected=expected, accounts_complete=complete
+    )
+    if not rows and found_pending:
+        # Amendment 2.5: the summary has no debtor with this phone but the listing
+        # has pending accounts for it. A 0 here would be a lie.
+        call_trace.set_outcome("balance_unknown")
+        raise ToolError(
+            "El resumen de Amigable no trae a este deudor, pero su listado tiene "
+            "cuentas pendientes con ese teléfono: no sé su saldo ahora. No des ninguna "
+            "cifra; di que no pudiste comprobar su saldo en este momento."
+        )
+    if not rows and not debts:
+        call_trace.set_outcome("no_match")
+    elif complete is False:
+        call_trace.set_outcome("incomplete")
     return GetDebtorByPhoneOutput(
         found=bool(rows) or bool(debts),
         total_balance=round(sum(_money(r.get("total_pending_debt")) for r in rows), 2),
         pending_accounts_count=expected,
         total_emitted=round(sum(_money(r.get("total_emitted")) for r in rows), 2),
         total_paid=round(sum(_money(r.get("total_paid")) for r in rows), 2),
-        accounts_complete=completeness(found_pending, expected, reached_end=walk.reached_end),
+        accounts_complete=complete,
         debts=debts,
     )
 
@@ -806,6 +921,8 @@ class CreateAccount(_AmigableWriteTool):
                 max_pages=MAX_WALK_PAGES,
             )
             if dupes:
+                call_trace.note(duplicates=len(dupes))
+                call_trace.set_outcome("ambiguous")
                 d = dupes[0]
                 return WriteResultOutput(
                     ok=False,
@@ -820,6 +937,7 @@ class CreateAccount(_AmigableWriteTool):
             # proof that the client is new. Ask instead of creating.
             listing_complete = await _listing_complete(client, walk)
             if listing_complete is False:
+                call_trace.set_outcome("incomplete")
                 return WriteResultOutput(
                     ok=False,
                     message=(
@@ -866,11 +984,11 @@ class FindClient(_AmigableTool):
             document=payload.document,
             max_pages=payload.max_pages,
         )
-        return FindClientOutput(
-            found=bool(matches),
-            listing_complete=await _listing_complete(client, walk),
-            matches=matches,
-        )
+        complete = await _listing_complete(client, walk)
+        call_trace.note(match_count=len(matches))
+        if complete is False:
+            call_trace.set_outcome("incomplete")
+        return FindClientOutput(found=bool(matches), listing_complete=complete, matches=matches)
 
 
 class UpdateAccount(_AmigableWriteTool):
@@ -1006,6 +1124,9 @@ class PortfolioSummary(_AmigableTool):
     async def run(self, payload: PortfolioSummaryInput) -> PortfolioSummaryOutput:  # type: ignore[override]
         client = await self._client()
         summary, rows = await client.get_resumen()
+        call_trace.note(
+            ranking_rows=len(rows), debtors_count=int(summary.get("debtors_count") or 0)
+        )
         ranking = [
             RankingEntry(
                 rank=int(r.get("rank") or i),
@@ -1057,6 +1178,7 @@ class CollectionKpis(_AmigableTool):
 
     async def run(self, payload: CollectionKpisInput) -> CollectionKpisOutput:  # type: ignore[override]
         client = await self._client()
+        call_trace.note(period=payload.period)
         raw = await client.get_kpis(payload.period)
         return CollectionKpisOutput(
             period=payload.period,
@@ -1098,6 +1220,10 @@ class ClientBalance(_AmigableTool):
             for r in rows
         ]
         count = len(matches)
+        if count == 0:
+            call_trace.set_outcome("no_match")
+        elif count > 1:
+            call_trace.set_outcome("ambiguous")
 
         def build(n: int) -> ClientBalanceOutput:
             note: str | None = None
@@ -1151,6 +1277,7 @@ class RegisterGlobalPayment(_AmigableWriteTool):
             client, name=payload.name, phone=payload.phone, document=payload.document
         )
         if not rows:
+            call_trace.set_outcome("no_match")
             return GlobalPaymentOutput(
                 ok=False,
                 message=(
@@ -1159,6 +1286,7 @@ class RegisterGlobalPayment(_AmigableWriteTool):
                 ),
             )
         if len(rows) > 1:
+            call_trace.set_outcome("ambiguous")
             return GlobalPaymentOutput(
                 ok=False,
                 message=(
@@ -1233,8 +1361,12 @@ class RegisterGlobalPayment(_AmigableWriteTool):
             }
 
         result, replayed = await _once(key, pay)
+        call_trace.note(replayed=replayed)
         if result is None:
+            call_trace.set_outcome("uncertain")
             return GlobalPaymentOutput(ok=False, message=_PAYMENT_UNCERTAIN, replayed=True)
+        if not result.get("ok"):
+            call_trace.set_outcome("rejected" if result.get("nothing_done") else "uncertain")
         fields = {k: v for k, v in result.items() if k != "nothing_done"}
         return GlobalPaymentOutput(**fields, replayed=replayed)
 

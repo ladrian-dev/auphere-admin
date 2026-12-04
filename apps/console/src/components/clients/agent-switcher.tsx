@@ -17,6 +17,7 @@ import {
   Field,
   Input,
   NativeSelect,
+  type ClockFormat,
 } from "@nexus/ui";
 
 import { archiveAgentAction, renameAgentAction } from "@/app/(console)/clients/[ref]/agents/actions";
@@ -47,7 +48,7 @@ const ERRORS: Record<string, MessageKey> = {
  * says what it shows. With one agent there is nothing to choose: only
  * «Nuevo agente», for whoever can create one.
  */
-export function AgentSwitcher({ refId, agents, canWrite }: { refId: string; agents: ClientAgent[]; canWrite: boolean }) {
+export function AgentSwitcher({ refId, agents, canWrite, clock }: { refId: string; agents: ClientAgent[]; canWrite: boolean; clock: ClockFormat }) {
   const t = useT();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -120,6 +121,7 @@ export function AgentSwitcher({ refId, agents, canWrite }: { refId: string; agen
       {canWrite ? (
         <NewAgentDialog
           refId={refId}
+          clock={clock}
           open={creating}
           onOpenChange={setCreating}
           // The new agent is a draft: its own Agent tab is where it is finished.

@@ -1,3 +1,5 @@
+import type { ClockFormat } from "@nexus/ui/lib/clock";
+
 import type { Money } from "./money-types";
 
 /**
@@ -56,6 +58,8 @@ export type ScheduleCounts = {
 
 export type SchedulePage = {
   timezone: string;
+  /** Spec 091 (contracts/api-fields.md): the business's effective format — the one chosen in its ficha, else its country's. Only the API decides it. */
+  clock: ClockFormat;
   counts: ScheduleCounts;
   /** `null` hasta que exista la partida de Consumo: un cero sería mentira. */
   spend: null;

@@ -23,6 +23,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from nexus_api.services.business.profile import ClockFormat
+
 # ── principal ──────────────────────────────────────────────────────────
 
 ConsoleVersion = Literal["v1", "v2"]
@@ -121,6 +123,9 @@ class ClientSummaryOut(BaseModel):
     name: str
     status: str
     timezone: str
+    #: Spec 091 (1.4, D7): the client's effective time format (chosen in its ficha,
+    #: else its country's). Rows, detail and the v2 row/detail inherit it.
+    clock: ClockFormat
     created_at: datetime
     updated_at: datetime
     #: Spec 016 (R2.1): the list shows the «sin cupo» dot without one scoped

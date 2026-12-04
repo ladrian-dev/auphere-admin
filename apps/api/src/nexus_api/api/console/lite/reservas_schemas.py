@@ -11,7 +11,15 @@ from datetime import date as Date  # noqa: N812 - hay campos que se llaman «dat
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SerializerFunctionWrapHandler,
+    StringConstraints,
+    model_serializer,
+)
 
 from nexus_api.api.console.schemas_business_sections import (
     HoursOut,
@@ -20,6 +28,13 @@ from nexus_api.api.console.schemas_business_sections import (
     ShiftIn,
 )
 from nexus_api.services.business import rules
+from nexus_api.services.business.profile import ClockFormat
+from nexus_api.services.reservations.settings import (
+    FIRST_NOTICE_HOURS,
+    QUIET_FROM_HOURS,
+    QUIET_UNTIL_HOURS,
+    SECOND_NOTICE_HOURS,
+)
 
 Mode = Literal["services", "capacity"]
 Status = Literal["pending", "confirmed", "arrived", "done", "noshow", "cancelled"]
@@ -76,6 +91,37 @@ class CapacitySettings(BaseModel):
     schedule: dict[str, Any]
 
 
+class NoticeSettings(BaseModel):
+    """Spec 091 (5.1): un aviso automático, en horas antes de la cita. ``min`` y
+    ``max`` los da el servidor."""
+
+    enabled: bool
+    hours: int
+    min: int
+    max: int
+
+
+class QuietSettings(BaseModel):
+    """Spec 091 (5.1, 5.6): la franja sin avisos, en horas en punto de la zona del
+    negocio, con sus márgenes. No tiene ``enabled``: no se apaga."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    from_: int = Field(alias="from")
+    until: int
+    from_min: int
+    from_max: int
+    until_min: int
+    until_max: int
+
+
+class NoticesSettings(BaseModel):
+    # Sin «NoticesOut»: ya lo usa ``lite/phones.py``, y el OpenAPI renombraría el suyo.
+    first: NoticeSettings
+    second: NoticeSettings
+    quiet: QuietSettings
+
+
 class LocationRef(BaseModel):
     id: uuid.UUID
     name: str
@@ -92,6 +138,9 @@ class SettingsOut(BaseModel):
     mode: Mode
     capacity_kind: str | None
     timezone: str
+    #: Spec 091 (1.4, D7): el formato de hora efectivo del negocio (el elegido en la
+    #: ficha o el de su país). La consola y la app pintan las horas con él.
+    clock: ClockFormat
     currency: str
     #: Spec 055: si ``currency`` se sabe de verdad; si no, el modal pide elegirla.
     currency_set: bool = True
@@ -112,7 +161,60 @@ class SettingsOut(BaseModel):
     reminder_enabled: bool
     release_unconfirmed: bool
     capacity: CapacitySettings | None
+    #: Spec 091 (5.1): solo en Servicios. En Aforo la clave no aparece: Aforo
+    #: elige sus avisos con ``confirmation.when`` (5.13).
+    notices: NoticesSettings | None = None
     version: int
+
+    # Sin anotación de vuelta a propósito: así el esquema de serialización (el
+    # OpenAPI que genera los tipos de la app) sigue siendo el de los campos. No
+    # se usa ``Field(exclude_if=...)`` porque llegó en pydantic 2.12 y el suelo
+    # del proyecto es 2.9.
+    @model_serializer(mode="wrap")
+    def _drop_absent_notices(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        data = handler(self)
+        if self.notices is None:
+            data.pop("notices", None)
+        return data
+
+
+def _range_rule(margins: tuple[int, int]) -> dict[str, Any]:
+    """Como ``DURATION_RULE``: los márgenes los comprueba ``apply_patch`` (422
+    ``{code, field, message}``); el esquema solo los publica."""
+    return {"minimum": margins[0], "maximum": margins[1]}
+
+
+class NoticePatchIn(_In):
+    enabled: bool | None = None
+    hours: int | None = None
+
+
+class FirstNoticePatchIn(NoticePatchIn):
+    hours: int | None = Field(default=None, json_schema_extra=_range_rule(FIRST_NOTICE_HOURS))
+
+
+class SecondNoticePatchIn(NoticePatchIn):
+    hours: int | None = Field(default=None, json_schema_extra=_range_rule(SECOND_NOTICE_HOURS))
+
+
+class QuietPatchIn(_In):
+    """Sin ``enabled``: la franja no se apaga (``extra="forbid"`` → 422)."""
+
+    #: ``from`` llega a ``apply_patch`` con su nombre del JSON.
+    model_config = ConfigDict(extra="forbid", serialize_by_alias=True)
+
+    from_: int | None = Field(
+        default=None, alias="from", json_schema_extra=_range_rule(QUIET_FROM_HOURS)
+    )
+    until: int | None = Field(default=None, json_schema_extra=_range_rule(QUIET_UNTIL_HOURS))
+
+
+class NoticesPatchIn(_In):
+    """Spec 091 (5.1): cada subcampo es opcional; se cambia solo lo que viene."""
+
+    first: FirstNoticePatchIn | None = None
+    second: SecondNoticePatchIn | None = None
+    quiet: QuietPatchIn | None = None
 
 
 class SettingsPatchIn(_In):
@@ -123,6 +225,7 @@ class SettingsPatchIn(_In):
     release_unconfirmed: bool | None = None
     slot_step_minutes: int | None = None
     capacity: dict[str, Any] | None = None
+    notices: NoticesPatchIn | None = None
 
 
 class BusinessHoursPatchIn(_In):

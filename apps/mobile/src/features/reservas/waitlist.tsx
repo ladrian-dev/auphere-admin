@@ -2,7 +2,8 @@ import { StyleSheet, View } from "react-native";
 
 import type { Offer, ResConfig, WaitEntry } from "@/api/reservas";
 import type { Locale, T } from "@/i18n/t";
-import { hhmm, type LocalDate } from "@/lib/reservas-model";
+import { dateOf, wallOf } from "@/lib/biz-clock";
+import { addDays, timeOf, timeStyle, type LocalDate, type TimeStyle } from "@/lib/reservas-model";
 import { useTheme } from "@/theme/theme";
 import { Badge } from "@/ui/bits";
 import { Button } from "@/ui/button";
@@ -60,6 +61,8 @@ export function WaitlistView({
 }) {
   const { colors, radius } = useTheme();
   const capacity = config.mode === "capacity";
+  // Spec 091 (R1.4, R6.2): the business's format and zone, the app's words.
+  const style = timeStyle(config, locale);
   return (
     <View style={styles.stack}>
       <View style={[styles.explain, { backgroundColor: colors.muted, borderRadius: radius.md }]}>
@@ -73,7 +76,7 @@ export function WaitlistView({
             {t("reservas.wl.offers.title")}
           </Text>
           {offers.map((o) => (
-            <OfferCard key={o.id} o={o} now={now} today={today} online={online} busy={busy} onStop={onStopOffer} t={t} locale={locale} />
+            <OfferCard key={o.id} o={o} now={now} today={today} online={online} busy={busy} onStop={onStopOffer} style={style} t={t} locale={locale} />
           ))}
         </View>
       ) : null}
@@ -86,7 +89,7 @@ export function WaitlistView({
             ? t("reservas.waitlist.wants.capacity", {
                 party: party(w.wants.partySize ?? 0, config.capacity?.unit ?? "", t),
                 day: w.wants.date ? relativeDay(w.wants.date, today, locale, t) : "",
-                time: w.wants.time != null ? hhmm(w.wants.time) : "",
+                time: w.wants.time != null ? timeOf(w.wants.time, style) : "",
               })
             : w.wants.service
               ? w.wants.pro
@@ -104,7 +107,7 @@ export function WaitlistView({
                   : w.fits === false
                     ? { label: t("reservas.waitlist.noFit"), tone: "warning" as const }
                     : { label: t("reservas.waitlist.waiting"), tone: "neutral" as const };
-          const joined = joinedWhen(w.joinedAt, today, t);
+          const joined = joinedWhen(w.joinedAt, today, config.timezone, style, t);
           const by = w.joinedBy === "agent" ? t("reservas.waitlist.by.agent", { when: joined }) : t("reservas.waitlist.by.person", { name: w.by ?? "", when: joined });
           return (
             <Card key={w.id} testID={`wait-${w.id}`}>
@@ -154,6 +157,7 @@ function OfferCard({
   online,
   busy,
   onStop,
+  style,
   t,
   locale,
 }: {
@@ -163,6 +167,7 @@ function OfferCard({
   online: boolean;
   busy: boolean;
   onStop?: (o: Offer) => void;
+  style: TimeStyle;
   t: T;
   locale: Locale;
 }) {
@@ -170,7 +175,7 @@ function OfferCard({
   const index = turn ? o.candidates.indexOf(turn) + 1 : 0;
   const minutes = turn?.deadlineAt ? Math.ceil((Date.parse(turn.deadlineAt) - now) / 60_000) : 0;
   const what = [o.slot.service, o.slot.pro ? firstName(o.slot.pro) : null].filter(Boolean).join(" · ");
-  const title = [relativeDay(o.slot.date, today, locale, t), hhmm(o.slot.start), what].filter(Boolean).join(" · ");
+  const title = [relativeDay(o.slot.date, today, locale, t), timeOf(o.slot.start, style), what].filter(Boolean).join(" · ");
   return (
     <Card testID={`offer-${o.id}`}>
       <View style={styles.offerHead}>
@@ -192,7 +197,7 @@ function OfferCard({
         <View style={styles.actions}>
           <Button
             label={t("reservas.wl.offer.stop")}
-            accessibilityLabel={t("reservas.wl.offer.stop.a11y", { time: hhmm(o.slot.start) })}
+            accessibilityLabel={t("reservas.wl.offer.stop.a11y", { time: timeOf(o.slot.start, style) })}
             variant="secondary"
             compact
             disabled={busy}
@@ -204,14 +209,18 @@ function OfferCard({
   );
 }
 
-/** «hoy, 9:05» / «ayer» / «21/10», from an ISO with the business's offset. */
-function joinedWhen(at: string, today: LocalDate, t: T): string {
-  const date = at.slice(0, 10);
-  if (date === today) return `${t("reservas.today").toLocaleLowerCase()}, ${at.slice(11, 16)}`;
-  const y = new Date(`${today}T12:00:00Z`);
-  y.setUTCDate(y.getUTCDate() - 1);
-  if (date === y.toISOString().slice(0, 10)) return t("reservas.yesterday");
-  return `${Number(date.slice(8, 10))}/${Number(date.slice(5, 7))}`;
+/**
+ * «hoy, 9:15 p. m.» / «ayer» / «21/10»: when they joined, on the business's
+ * wall clock and in its format (spec 091, R6.2) — whatever offset the API
+ * wrote the instant with. Empty when it does not parse.
+ */
+export function joinedWhen(at: string, today: LocalDate, timeZone: string, style: TimeStyle, t: T): string {
+  const w = wallOf(at, timeZone);
+  if (!w) return "";
+  const date = dateOf(w);
+  if (date === today) return `${t("reservas.today").toLocaleLowerCase(style.language)}, ${timeOf(w.hour * 60 + w.minute, style)}`;
+  if (date === addDays(today, -1)) return t("reservas.yesterday");
+  return `${w.day}/${w.month}`;
 }
 
 const styles = StyleSheet.create({

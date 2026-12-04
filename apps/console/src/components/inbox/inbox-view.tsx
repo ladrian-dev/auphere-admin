@@ -3,7 +3,7 @@
 import { Bot, WifiOff } from "lucide-react";
 import * as React from "react";
 
-import { Alert, AlertDescription, Button, ConfirmDialog, Sheet, SheetContent, SheetTitle, cn } from "@nexus/ui";
+import { Alert, AlertDescription, Button, ConfirmDialog, Sheet, SheetContent, SheetTitle, ZoneNote, cn } from "@nexus/ui";
 
 import {
   archiveReplyAction,
@@ -27,7 +27,7 @@ import {
   suggestedTagsAction,
   takeOverAction,
 } from "@/app/(console)/inbox/actions";
-import { useT } from "@/i18n/client";
+import { useLocale, useT } from "@/i18n/client";
 import type { ActionResult } from "@/lib/actions";
 import type {
   InboxCounts,
@@ -45,6 +45,7 @@ import { ContactPanel } from "./contact-panel";
 import { CorrectionDialog } from "./correction-dialog";
 import { ConversationList, INBOX_AGENT_FILTER_ID } from "./conversation-list";
 import { composerMode, initialsOf, sendErrorOf, type SendError } from "./inbox-model";
+import { InboxZoneProvider, inboxZone, type InboxBusiness } from "./inbox-zone";
 import { reloadPage } from "./reload";
 import type { RepliesApi } from "./saved-replies";
 import { Thread, ThreadSkeleton } from "./thread";
@@ -64,6 +65,12 @@ export type InboxInitial = {
   open: { detail: InboxDetail; thread: InboxThread } | null;
   replies: SavedReply[] | null;
   suggested: string[];
+  /**
+   * Spec 091 (T055): the business's zone and clock, from `liteMe().business`.
+   * `null` when it could not be read: the Inbox paints in UTC and says it does
+   * not know the zone (6.5). Never the browser's zone.
+   */
+  business?: InboxBusiness | null;
 };
 
 const PANEL_KEY = "nexus.inbox.panel";
@@ -165,6 +172,8 @@ function guard<T>(r: ActionResult<T>): ActionResult<T> {
  */
 export function InboxView({ initial }: { initial: InboxInitial }) {
   const t = useT();
+  const locale = useLocale();
+  const zone = React.useMemo(() => inboxZone(initial.business), [initial.business]);
   const [now, setNow] = React.useState(() => new Date());
   const [filter, setFilter] = React.useState<InboxFilter>(initial.filter);
   const [query, setQuery] = React.useState(initial.query);
@@ -594,185 +603,189 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   // ── render ──────────────────────────────────────────────────────────
   const initials = detail ? initialsOf(detail.contact.name) : "·";
   return (
-    <div
-      ref={frame}
-      className="flex h-[calc(100svh-8rem)] min-h-[32rem] flex-col overflow-hidden rounded-md border border-border bg-card"
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-2">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="text-base font-semibold text-balance">{t("inbox.title")}</h1>
-            {initial.agents.length > 1 ? (
-              <button
-                type="button"
-                onClick={focusAgentFilter}
-                aria-controls={INBOX_AGENT_FILTER_ID}
-                title={initial.agents.map((a) => a.name).join(" · ")}
-                className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 text-xs font-medium text-accent-foreground transition-colors duration-(--duration-fast) hover:bg-primary/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
-              >
-                <Bot className="size-3" aria-hidden="true" />
-                {t("inbox.agents.active", { count: initial.agents.length })}
-              </button>
-            ) : null}
-          </div>
-          <p className="min-w-0 text-xs text-pretty text-muted-foreground">
-            {initial.agents.length > 1 ? t("inbox.intro.many") : t("inbox.intro.one")}
-          </p>
-        </div>
-        <span role="status" className="text-xs text-muted-foreground">
-          {notice}
-        </span>
-        {live === "reconnecting" ? (
-          <span role="status" className="flex items-center gap-1 text-xs text-status-warning-text" title={t("inbox.live.reconnecting.hint")}>
-            <WifiOff className="size-3" aria-hidden="true" />
-            {t("inbox.live.reconnecting")}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="relative flex min-h-0 flex-1">
-        <div className={cn("w-full shrink-0 border-border md:flex md:w-80 md:border-r", selectedId ? "hidden" : "flex")}>
-          <ConversationList
-            page={page}
-            loading={listLoading}
-            failed={listFailed}
-            filter={filter}
-            query={query}
-            agent={agent}
-            agents={initial.agents}
-            counts={counts}
-            selectedId={selectedId}
-            now={now}
-            loadingMore={loadingMore}
-            onFilter={setFilter}
-            onQuery={setQuery}
-            onAgent={setAgent}
-            channel={channel}
-            channelKinds={channelKinds}
-            onChannel={setChannel}
-            onOpen={(id) => void open(id)}
-            onMore={() => void more()}
-            onRetry={() => void refreshList(true)}
-            onClear={() => {
-              setFilter("all");
-              setQuery("");
-              setAgent(null);
-              setChannel(null);
-            }}
-          />
-        </div>
-
-        <section
-          aria-label={detail ? detail.contact.name : t("inbox.thread")}
-          className={cn("min-w-0 flex-1 flex-col", selectedId ? "flex" : "hidden md:flex")}
-        >
-          {!selectedId ? (
-            <p className="m-auto max-w-xs p-6 text-center text-sm text-muted-foreground text-pretty">{t("inbox.pick")}</p>
-          ) : threadFailed ? (
-            <div className="m-auto flex max-w-sm flex-col items-center gap-3 p-6">
-              <Alert variant="destructive" role="alert">
-                <AlertDescription>{t("inbox.thread.error")}</AlertDescription>
-              </Alert>
-              <Button type="button" variant="outline" onClick={() => selectedId && void open(selectedId)}>
-                {t("inbox.thread.retry")}
-              </Button>
+    <InboxZoneProvider zone={zone}>
+      <div
+        ref={frame}
+        className="flex h-[calc(100svh-8rem)] min-h-[32rem] flex-col overflow-hidden rounded-md border border-border bg-card"
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-2">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 className="text-base font-semibold text-balance">{t("inbox.title")}</h1>
+              {initial.agents.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={focusAgentFilter}
+                  aria-controls={INBOX_AGENT_FILTER_ID}
+                  title={initial.agents.map((a) => a.name).join(" · ")}
+                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-primary/15 px-2 text-xs font-medium text-accent-foreground transition-colors duration-(--duration-fast) hover:bg-primary/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
+                >
+                  <Bot className="size-3" aria-hidden="true" />
+                  {t("inbox.agents.active", { count: initial.agents.length })}
+                </button>
+              ) : null}
             </div>
-          ) : !detail || threadLoading ? (
-            <ThreadSkeleton label={t("inbox.thread.loading")} />
-          ) : (
-            <>
-              <ThreadHeader
-                detail={detail}
-                initials={initials}
-                busy={busy}
-                panelOpen={panelOpen}
-                onBack={back}
-                onUnread={() => void markUnread()}
-                onResolve={() => void resolve()}
-                onReopen={() => void reopen()}
-                onTogglePanel={togglePanel}
-                onClearChat={() => {
-                  setConfirmError(null);
-                  setConfirming("clear");
-                }}
-                onDeleteChat={() => {
-                  setConfirmError(null);
-                  setConfirming("delete");
-                }}
-              />
-              <ConfirmDialog
-                open={confirming !== null}
-                onOpenChange={(o) => !o && setConfirming(null)}
-                destructive
-                title={confirming === "clear" ? t("inbox.clear.title") : t("inbox.delete.title")}
-                description={confirming === "clear" ? t("inbox.clear.body") : t("inbox.delete.body")}
-                confirmLabel={confirming === "clear" ? t("inbox.action.clear") : t("inbox.action.delete")}
-                cancelLabel={t("common.cancel")}
-                error={confirmError}
-                onConfirm={confirming === "clear" ? clearChat : deleteChat}
-              />
-              <Thread
-                items={shown}
-                hasOlder={Boolean(nextBefore)}
-                loadingOlder={loadingOlder}
-                contactId={detail.id}
-                contactInitials={initials}
-                now={now}
-                onOlder={() => void older()}
-                onCorrect={setCorrecting}
-                loadCommentPost={loadCommentPost}
-              />
-              <Composer
-                key={detail.id}
-                mode={composerMode(detail)}
-                busy={busy}
-                sendError={sendError}
-                replies={replies}
-                repliesApi={repliesApi}
-                attaching={attaching}
-                onTakeOver={() => void takeOver()}
-                onGiveBack={() => void giveBack()}
-                onReopen={() => void reopen()}
-                onSend={send}
-                onAttach={(f) => void attach(f)}
-              />
-            </>
-          )}
-        </section>
+            <p className="min-w-0 text-xs text-pretty text-muted-foreground">
+              {initial.agents.length > 1 ? t("inbox.intro.many") : t("inbox.intro.one")}
+            </p>
+            {/* Spec 091 (6.3, 6.5): whose clock the hours follow, when it is not the reader's. */}
+            <ZoneNote timeZone={zone.timeZone} language={locale} />
+          </div>
+          <span role="status" className="text-xs text-muted-foreground">
+            {notice}
+          </span>
+          {live === "reconnecting" ? (
+            <span role="status" className="flex items-center gap-1 text-xs text-status-warning-text" title={t("inbox.live.reconnecting.hint")}>
+              <WifiOff className="size-3" aria-hidden="true" />
+              {t("inbox.live.reconnecting")}
+            </span>
+          ) : null}
+        </div>
 
-        {detail && wide && panelOpen && !threadLoading ? (
-          <div className="flex w-75 shrink-0 border-l border-border">
-            <ContactPanel
-              detail={detail}
-              initials={initials}
-              suggested={suggested}
+        <div className="relative flex min-h-0 flex-1">
+          <div className={cn("w-full shrink-0 border-border md:flex md:w-80 md:border-r", selectedId ? "hidden" : "flex")}>
+            <ConversationList
+              page={page}
+              loading={listLoading}
+              failed={listFailed}
+              filter={filter}
+              query={query}
+              agent={agent}
+              agents={initial.agents}
+              counts={counts}
+              selectedId={selectedId}
               now={now}
-              onClose={togglePanel}
-              onTags={setTags}
-              onNote={setNote}
+              loadingMore={loadingMore}
+              onFilter={setFilter}
+              onQuery={setQuery}
+              onAgent={setAgent}
+              channel={channel}
+              channelKinds={channelKinds}
+              onChannel={setChannel}
+              onOpen={(id) => void open(id)}
+              onMore={() => void more()}
+              onRetry={() => void refreshList(true)}
+              onClear={() => {
+                setFilter("all");
+                setQuery("");
+                setAgent(null);
+                setChannel(null);
+              }}
             />
           </div>
-        ) : null}
-        {detail && correcting ? (
-          <CorrectionDialog key={correcting.id} conversationId={detail.id} message={correcting} onClose={() => setCorrecting(null)} />
-        ) : null}
-        {detail && !wide ? (
-          <Sheet open={sheetOpen && !threadLoading} onOpenChange={(open) => setSheetOpen(open)}>
-            <SheetContent side="right" showCloseButton={false} className="w-80 max-w-full gap-0 p-0">
-              <SheetTitle className="sr-only">{t("inbox.panel")}</SheetTitle>
+
+          <section
+            aria-label={detail ? detail.contact.name : t("inbox.thread")}
+            className={cn("min-w-0 flex-1 flex-col", selectedId ? "flex" : "hidden md:flex")}
+          >
+            {!selectedId ? (
+              <p className="m-auto max-w-xs p-6 text-center text-sm text-muted-foreground text-pretty">{t("inbox.pick")}</p>
+            ) : threadFailed ? (
+              <div className="m-auto flex max-w-sm flex-col items-center gap-3 p-6">
+                <Alert variant="destructive" role="alert">
+                  <AlertDescription>{t("inbox.thread.error")}</AlertDescription>
+                </Alert>
+                <Button type="button" variant="outline" onClick={() => selectedId && void open(selectedId)}>
+                  {t("inbox.thread.retry")}
+                </Button>
+              </div>
+            ) : !detail || threadLoading ? (
+              <ThreadSkeleton label={t("inbox.thread.loading")} />
+            ) : (
+              <>
+                <ThreadHeader
+                  detail={detail}
+                  initials={initials}
+                  busy={busy}
+                  panelOpen={panelOpen}
+                  onBack={back}
+                  onUnread={() => void markUnread()}
+                  onResolve={() => void resolve()}
+                  onReopen={() => void reopen()}
+                  onTogglePanel={togglePanel}
+                  onClearChat={() => {
+                    setConfirmError(null);
+                    setConfirming("clear");
+                  }}
+                  onDeleteChat={() => {
+                    setConfirmError(null);
+                    setConfirming("delete");
+                  }}
+                />
+                <ConfirmDialog
+                  open={confirming !== null}
+                  onOpenChange={(o) => !o && setConfirming(null)}
+                  destructive
+                  title={confirming === "clear" ? t("inbox.clear.title") : t("inbox.delete.title")}
+                  description={confirming === "clear" ? t("inbox.clear.body") : t("inbox.delete.body")}
+                  confirmLabel={confirming === "clear" ? t("inbox.action.clear") : t("inbox.action.delete")}
+                  cancelLabel={t("common.cancel")}
+                  error={confirmError}
+                  onConfirm={confirming === "clear" ? clearChat : deleteChat}
+                />
+                <Thread
+                  items={shown}
+                  hasOlder={Boolean(nextBefore)}
+                  loadingOlder={loadingOlder}
+                  contactId={detail.id}
+                  contactInitials={initials}
+                  now={now}
+                  onOlder={() => void older()}
+                  onCorrect={setCorrecting}
+                  loadCommentPost={loadCommentPost}
+                />
+                <Composer
+                  key={detail.id}
+                  mode={composerMode(detail)}
+                  busy={busy}
+                  sendError={sendError}
+                  replies={replies}
+                  repliesApi={repliesApi}
+                  attaching={attaching}
+                  onTakeOver={() => void takeOver()}
+                  onGiveBack={() => void giveBack()}
+                  onReopen={() => void reopen()}
+                  onSend={send}
+                  onAttach={(f) => void attach(f)}
+                />
+              </>
+            )}
+          </section>
+
+          {detail && wide && panelOpen && !threadLoading ? (
+            <div className="flex w-75 shrink-0 border-l border-border">
               <ContactPanel
                 detail={detail}
                 initials={initials}
                 suggested={suggested}
                 now={now}
-                onClose={() => setSheetOpen(false)}
+                onClose={togglePanel}
                 onTags={setTags}
                 onNote={setNote}
               />
-            </SheetContent>
-          </Sheet>
-        ) : null}
+            </div>
+          ) : null}
+          {detail && correcting ? (
+            <CorrectionDialog key={correcting.id} conversationId={detail.id} message={correcting} onClose={() => setCorrecting(null)} />
+          ) : null}
+          {detail && !wide ? (
+            <Sheet open={sheetOpen && !threadLoading} onOpenChange={(open) => setSheetOpen(open)}>
+              <SheetContent side="right" showCloseButton={false} className="w-80 max-w-full gap-0 p-0">
+                <SheetTitle className="sr-only">{t("inbox.panel")}</SheetTitle>
+                <ContactPanel
+                  detail={detail}
+                  initials={initials}
+                  suggested={suggested}
+                  now={now}
+                  onClose={() => setSheetOpen(false)}
+                  onTags={setTags}
+                  onNote={setNote}
+                />
+              </SheetContent>
+            </Sheet>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </InboxZoneProvider>
   );
 }

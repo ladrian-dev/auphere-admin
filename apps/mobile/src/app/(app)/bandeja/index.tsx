@@ -20,6 +20,7 @@ import { channelName, channelOf, inboxEntries, resolvedEntries, type InboxEntry,
 import { SettingsButton, SettingsToolbar } from "@/features/tab-stack";
 import { HeaderGroup } from "@/ui/header-group";
 import { useLocale, useT, type MessageKey, type T } from "@/i18n/t";
+import { useBizClockOf } from "@/lib/biz-clock";
 import { clock } from "@/lib/format";
 import { usePullRefresh } from "@/lib/use-pull-refresh";
 import { useArrival } from "@/motion/micro";
@@ -53,6 +54,8 @@ export default function Bandeja() {
   const online = useOnline();
   const live = useLiveStatus();
   const me = useMe();
+  // Spec 091 (R6.2): the business's day and format; the phone's zone only while `/me` loads.
+  const biz = useBizClockOf(me.data?.business);
   const runAction = useRowActions(t);
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [channel, setChannel] = useState<ChannelType | null>(null);
@@ -90,9 +93,9 @@ export default function Bandeja() {
   const entries = useMemo(
     () =>
       searching
-        ? [...inboxEntries(items, now, { pinWaiting: false }), ...resolvedEntries(resolvedItems)]
-        : inboxEntries(items, now, { pinWaiting: filter === "all" || filter === "unread" }),
-    [searching, items, resolvedItems, now, filter],
+        ? [...inboxEntries(items, now, biz.timeZone, { pinWaiting: false }), ...resolvedEntries(resolvedItems)]
+        : inboxEntries(items, now, biz.timeZone, { pinWaiting: filter === "all" || filter === "unread" }),
+    [searching, items, resolvedItems, now, filter, biz.timeZone],
   );
   const more = searching ? list.hasNextPage || done.hasNextPage : list.hasNextPage;
   const fetchingMore = list.isFetchingNextPage || done.isFetchingNextPage;
@@ -246,6 +249,7 @@ export default function Bandeja() {
           <ConversationRow
             c={c}
             now={now}
+            biz={biz}
             t={t}
             locale={locale}
             pinned={item.pinned}

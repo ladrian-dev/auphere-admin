@@ -38,6 +38,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nexus_api.db.models import Agent, ClientWalletEntry, Schedule, ScheduleRun
 from nexus_api.services import jobs as jobs_service
+from nexus_api.services.business.clock import load_clock
+from nexus_api.services.business.profile import ClockFormat
 from nexus_api.services.schedules import runs as runs_service
 from nexus_api.services.schedules import service, when
 from nexus_api.services.wallet.schedules import ENTRY_KIND, usage_ref_for
@@ -105,6 +107,8 @@ class ScheduleCountsOut(BaseModel):
 
 class ScheduleListOut(BaseModel):
     timezone: str
+    #: Spec 091 (1.4, D7): el formato de hora efectivo del negocio.
+    clock: ClockFormat
     counts: ScheduleCountsOut
     #: El reparto de la bolsa llega con la partida de Consumo.
     spend: None = None
@@ -185,6 +189,8 @@ class SchedulePreviewIn(BaseModel):
 class SchedulePreviewOut(BaseModel):
     next: list[datetime]
     timezone: str
+    #: Spec 091 (1.4, D7): como en la lista.
+    clock: ClockFormat
 
 
 def _encode_cursor(scheduled_for: datetime, id_: uuid.UUID) -> str:
@@ -285,7 +291,12 @@ async def list_schedules(
     )
     if state is not None:
         out = [s for s in out if s.state == state]
-    return ScheduleListOut(timezone=scope.tenant.timezone, counts=counts, schedules=out)
+    return ScheduleListOut(
+        timezone=scope.tenant.timezone,
+        clock=(await load_clock(scope.session)).clock,
+        counts=counts,
+        schedules=out,
+    )
 
 
 @router.post("", response_model=ScheduleOut, status_code=status.HTTP_201_CREATED)
@@ -323,7 +334,9 @@ async def preview(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="unknown_cadence") from exc
-    return SchedulePreviewOut(next=runs, timezone=scope.tenant.timezone)
+    return SchedulePreviewOut(
+        next=runs, timezone=scope.tenant.timezone, clock=(await load_clock(scope.session)).clock
+    )
 
 
 @router.get("/{schedule_id}", response_model=ScheduleOut)

@@ -32,6 +32,7 @@ function section(create = vi.fn(), o: { dates?: SpecialDates; archive?: SpecialD
         locations={[]}
         canWrite
         today="2026-11-07"
+        clock="24h"
         actions={{ create, archive: o.archive ?? vi.fn() }}
       />
     </LocaleProvider>,

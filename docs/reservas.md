@@ -597,15 +597,49 @@ Contrato: [`worker-y-avisos.md`](../specs/043-reservas/contracts/worker-y-avisos
 
 | Cron | Tick | Qué |
 |---|---|---|
-| `reservations-cron` | 60 s | Pide confirmación y recuerda a su hora, libera en Aforo lo no confirmado 1 h antes (solo si la pregunta salió), cierra como `done`, caduca la lista, abre ofertas de Aforo (solo con el módulo encendido) |
+| `reservations-cron` | 60 s | Pide confirmación y recuerda a su hora (ver [«Los avisos al cliente final»](#los-avisos-al-cliente-final-spec-091)), libera en Aforo lo no confirmado 1 h antes (solo si la pregunta salió), cierra como `done`, caduca la lista, abre ofertas de Aforo (solo con el módulo encendido) |
 | `reservation-offers-cron` | 15 s | Vence plazos y escribe al siguiente candidato |
-| `reservation-outbox-cron` | 10 s | Envía `reservation_outbox`: texto dentro de la ventana de 24 h, plantilla aprobada fuera; sin plantilla, teléfono, canal (también un contacto sin WhatsApp al que escribir, spec 086) o con la baja pedida, `skipped` y evento `notify_failed`; lo que ya no aplica (ya confirmó, ya se canceló), `stale` sin evento. Escribe el `Message` pendiente: lo entrega y lo mide el despachador de salida, como cualquier saliente |
+| `reservation-outbox-cron` | 10 s | Envía `reservation_outbox`: texto dentro de la ventana de 24 h, plantilla aprobada fuera; sin plantilla, teléfono, canal (también un contacto sin WhatsApp al que escribir, spec 086) o con la baja pedida, `skipped` y evento `notify_failed`; lo que ya no aplica (ya confirmó, ya se canceló, la reserva se movió a otra hora), `stale` sin evento; un aviso automático que llega pasados 15 min de su hora o dentro de la franja sin avisos, `late` con `notice_skipped` (se mira antes de cada intento, también de un reintento). Escribe el `Message` pendiente: lo entrega y lo mide el despachador de salida, como cualquier saliente |
 | `reservation-calendar-cron` | 120 s | P3: termina las autorizaciones en curso, quita los eventos que sobran, escribe los que faltan y lee el ocupado, cada parte y cada profesional con su propio fallo. Sin conexión sana deja de bloquear (ver [Google Calendar](#google-calendar-p3)). Sin `composio_api_key` no hace nada (el cliente simulado del proveedor borraría el ocupado real) |
 | `reservation-templates-cron` | 15 min | Pide a la WABA de cada cliente activo con Reservas y número de Meta las plantillas del módulo que le faltan (requisito 15). No llama a Meta si el espejo `whatsapp_template_status` ya tiene las seis |
 
 Los cuatro recorren los clientes **activos con `reservation_settings`**, tengan
 o no el módulo encendido: al apagarlo, las reservas futuras siguen recibiendo
 sus avisos; solo se dejan de abrir ofertas nuevas.
+
+### Los avisos al cliente final (spec 091)
+
+`services/reservations/automation.py` (`notice_plan`, puro) decide cuándo sale cada aviso y por qué
+no; `automatic_kind` decide qué dice (los dos interruptores de siempre, `confirm_enabled` y
+`reminder_enabled`). Migración `0249_horas_y_avisos.py`: `reservation_outbox.notice`, `send_at` y
+`for_starts_at` (con el CHECK `ck_reservation_outbox_for_starts_at`).
+
+**Servicios: dos avisos**, en horas reales antes de la cita. El primero, de 12 a 72 h (24 por defecto);
+el segundo, de 2 a 12 h (6 por defecto) y más cerca de la cita que el primero. Cada uno con su
+interruptor; el segundo nace apagado para los clientes que ya existían y encendido en los nuevos.
+La clave es `notice{1|2}:{id}:{epoch de starts_at}`: una vez por reserva, por aviso y **por hora**, así
+que una reserva movida tiene avisos nuevos y los de la hora vieja salen `stale`. Lo que salió antes
+del despliegue (`ask:{id}:auto`, `reminder:{id}`) cuenta como primer aviso hecho.
+
+**La franja sin avisos** es de cada cliente, solo en Servicios: por defecto de 21:00 a 8:00, con
+`desde` entre las 18 y las 23 y `hasta` entre las 5 y las 11, en horas en punto y en la zona del
+negocio. No se apaga: con esos márgenes siempre cruza la medianoche, y sin ella el aviso saldría de
+madrugada (por eso el contrato no lleva `enabled`). Un aviso que cae dentro sale al final de la franja.
+
+**Cuándo no sale**, cada caso con su `skip_reason` (fila `skipped`, evento `notice_skipped` en el
+historial y log `reservas.notice.skipped` con `tenant_id`, sin datos personales):
+
+| Motivo | Cuándo |
+|---|---|
+| `booked_after` | La reserva se hizo o se movió después de la hora del aviso (quien reservó acaba de hablar con el negocio: la de «hoy» o «anoche» no recibe el primero) |
+| `under_one_hour` / `night` | A la cita le faltaría menos de 1 h al salir; `night` si fue por moverlo al final de la franja |
+| `next_to_second` | El primero, movido al final de la franja, quedaría a menos de 2 h del segundo |
+| `asked_by_hand` | El equipo pidió confirmación a mano desde 2 h antes de la hora del aviso (o después): el automático no repite |
+| `late` | Su hora pasó hace más de 15 min, o es ya la franja: no se espera a su final |
+
+**Aforo conserva su aviso único** (`confirm_when`, clave `ask:{id}:auto`), sin franja y sin
+`booked_after`; solo la petición a mano y `late` lo frenan. `stale` solo se comprueba en Servicios
+(5.13: en Aforo, una petición aún pendiente de una reserva movida sale con la hora nueva; si ya salió, no se vuelve a preguntar, porque su clave ya existe). Pruebas: `tests/unit/test_091_*`.
 
 Los avisos de Reservas al **teléfono del negocio** (push) salen por el canal de
 Android `reservations_v1` y la categoría de iOS `reservations` (los crea la app;

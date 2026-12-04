@@ -1,7 +1,10 @@
 """Esquemas de ``reservas.*`` (spec 043, ``contracts/agent-tools.md``).
 
 **Ninguno tiene un campo de cliente** (spec 014): la persona es la del turno.
-Las fechas y horas son las del negocio (``date`` + ``HH:MM``).
+Las fechas y horas son las del negocio (``date`` + ``HH:MM``). Spec 091 (research
+D5): ninguna salida lleva el instante UTC, y al lado de una hora va el texto con el
+que se dice en el formato del negocio (``*_said``), omitido cuando es el mismo
+``HH:MM`` (24 h).
 
 El servicio y la persona del equipo van por id o por nombre (``service_name``,
 ``staff_name``): entre turnos el agente solo conserva el texto, y los ids de un
@@ -13,7 +16,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import date as Date  # noqa: N812 - un campo se llama «date»
-from datetime import datetime
 from typing import Any
 
 from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
@@ -150,10 +152,13 @@ class SlotOut(OutputModel):
     time: str
     staff: list[StaffRef] = Field(default_factory=list)
     left: int | None = None
+    #: Spec 091 (3.3): how ``time`` is said in the business's format; left out when it
+    #: is ``time`` itself (24 h).
+    said: str | None = None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler) -> Any:
-        return _drop_none(handler(self), ("date", "weekday"))
+        return _drop_none(handler(self), ("date", "weekday", "said"))
 
 
 class FindSlotsOutput(OutputModel):
@@ -166,7 +171,10 @@ class FindSlotsOutput(OutputModel):
     why_closed: str | None = None
     slots: list[SlotOut] = Field(default_factory=list)
     first_fit: str | None = None
+    #: Spec 091 (3.3): ``first_fit`` as the business says it; left out in 24 h.
+    first_fit_said: str | None = None
     #: Spec 064 (requisito 1.5): libres, sin empezar, y fuera solo por la antelación.
+    #: Spec 091: en ``HH:MM``; solo explica por qué no se ofrece, el modelo no lo dice.
     too_soon: list[str] = Field(default_factory=list, description=TOO_SOON_HELP)
     refused: str | None = Field(default=None, description=UNRESOLVED_HELP)
     services: list[ServiceRef] = Field(default_factory=list, description=SERVICES_OPTIONS)
@@ -174,20 +182,29 @@ class FindSlotsOutput(OutputModel):
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: SerializerFunctionWrapHandler) -> Any:
-        return _drop_none(handler(self), ("searched_from", "searched_to"))
+        return _drop_none(handler(self), ("searched_from", "searched_to", "first_fit_said"))
 
 
 class BookingBrief(OutputModel):
+    """A booking, in the business's day and hours. Spec 091 (3.3): no UTC instant
+    (``starts_at`` is gone); ``start_said``/``end_said`` say the hours in the
+    business's format and are left out when they are ``start``/``end`` (24 h)."""
+
     id: uuid.UUID
     status: str
     date: Date
     start: str
     end: str
-    starts_at: datetime
+    start_said: str | None = None
+    end_said: str | None = None
     party_size: int
     service_name: str | None = None
     staff_name: str | None = None
     note: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: SerializerFunctionWrapHandler) -> Any:
+        return _drop_none(handler(self), ("start_said", "end_said"))
 
 
 class CreateInput(InputModel):

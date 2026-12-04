@@ -25,7 +25,7 @@ import io
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -37,8 +37,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.api.deps import get_db_session
 from nexus_api.core.console_auth import ConsolePrincipal, require_console_principal
+from nexus_api.core.tenant_context import tenant_scoped_session
+from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import AuditLog, Connector, PartnerMembership, PartnerTenant
 from nexus_api.db.models.client_access import ClientMembership
+from nexus_api.services.business.clock import BusinessClock, load_clock
 from nexus_api.services.console_reporting import csv_safe, partner_mappings, reporting_transaction
 
 from . import audit_words
@@ -343,7 +346,11 @@ def summarise(
     connector_names: Mapping[str, str] | None = None,
     partner_name: str | None = None,
     actor_label: str | None = None,
+    clock: BusinessClock | None = None,
 ) -> str:
+    """``clock`` is the row's business's (spec 091): a booking hour is said in its
+    zone and format. Without it (the operator panel, which mixes businesses), as
+    stored."""
     after = row.after_json or {}
     before = row.before_json or {}
     # Spec 029: every placeholder of the vocabulary is filled in
@@ -360,6 +367,7 @@ def summarise(
         partner_name=partner_name,
         amount=_moved_amount(after, lang, before),
         target=row.target or "",
+        clock=clock,
     )
     entry = vocab.get(row.action)
     if entry is None:
@@ -367,7 +375,42 @@ def summarise(
         if _UUID_RE.search(target):
             target = str(values["client"])
         return f"{values['actor']} · {row.action} · {target}"
-    return entry.summary(lang).format_map(values)
+    # «… 3:00 p. m.» al final de la frase: el punto de la abreviatura la cierra.
+    return _MARK_THEN_DOT.sub(r"\1", entry.summary(lang).format_map(values))
+
+
+#: «p. m.» o «a. m.» seguido del punto de la frase (spec 091).
+_MARK_THEN_DOT = re.compile(r"([ap]\. m\.)\.")
+
+
+def _says_an_hour(row: AuditLog) -> bool:
+    """Only ``{when}`` says an hour, and it is read from ``after.starts_at``."""
+    return bool((row.after_json or {}).get("starts_at"))
+
+
+def _hour_tenants(rows: Iterable[AuditLog], mine: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """The businesses of the rows that say an hour, among the partner's own."""
+    return {
+        r.tenant_id
+        for r in rows
+        if r.tenant_id is not None and r.tenant_id in mine and _says_an_hour(r)
+    }
+
+
+async def _clocks(tenant_ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, BusinessClock]:
+    """Spec 091: each business's clock, to say its hours in its zone and format.
+
+    ``business_profiles`` is RLS FORCE and the reporting role does not read it:
+    each business is read with its client set (``tenant_scoped_session``), in a
+    session of its own, as ``tenants._partner_niches`` does. The ids come from
+    rows already filtered by the principal's mappings, never from the request.
+    Only the rows that say an hour need one, so most pages read none."""
+    out: dict[uuid.UUID, BusinessClock] = {}
+    sm = get_sessionmaker()
+    for tenant_id in tenant_ids:
+        async with sm() as session, tenant_scoped_session(session, tenant_id):
+            out[tenant_id] = await load_clock(session)
+    return out
 
 
 ActorKind = Literal["person", "companion", "auphere", "api_key", "machine", "system"]
@@ -646,6 +689,7 @@ async def list_audit(
 
     has_more = len(rows) > limit
     rows = rows[:limit]
+    clocks = await _clocks(_hour_tenants(rows, by_tenant))
     items: list[AuditEntryOut] = []
     keys: list[tuple[str, str, str, str]] = []
     for row in rows:
@@ -681,6 +725,7 @@ async def list_audit(
                     connector_names=connectors,
                     partner_name=principal.partner.name,
                     actor_label=actor_display(row.actor, people),
+                    clock=clocks.get(row.tenant_id) if row.tenant_id else None,
                 ),
             )
         )
@@ -756,11 +801,17 @@ async def export_audit_csv(
         yield buf.getvalue().encode("utf-8-sig")
         buf.seek(0)
         buf.truncate()
+        # Spec 091: the clocks the rows ask for, read once per business and in a
+        # session of their own (this one is streaming).
+        clocks: dict[uuid.UUID, BusinessClock] = {}
         async with reporting_transaction(session):
             result = await session.stream_scalars(stmt.execution_options(yield_per=500))
             async for row in result:
                 mapping = by_tenant.get(row.tenant_id) if row.tenant_id else None
                 client_name = mapping.client_name if mapping else None
+                wanted = _hour_tenants([row], by_tenant) - clocks.keys()
+                if wanted:
+                    clocks |= await _clocks(wanted)
                 writer.writerow(
                     [
                         csv_safe(v)
@@ -781,6 +832,7 @@ async def export_audit_csv(
                                 connector_names=connectors,
                                 partner_name=partner_name,
                                 actor_label=actor_display(row.actor, people),
+                                clock=clocks.get(row.tenant_id) if row.tenant_id else None,
                             ),
                         ]
                     ]

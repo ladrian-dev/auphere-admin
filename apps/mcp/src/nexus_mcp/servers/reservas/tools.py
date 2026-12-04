@@ -57,6 +57,7 @@ from nexus_api.db.models import (
 )
 from nexus_api.db.models.reservation import CHANNELS
 from nexus_api.services.business import services_catalog
+from nexus_api.services.business.clock import BusinessClock, load_clock
 from nexus_api.services.contacts import whatsapp_phone
 from nexus_api.services.reception import agent_for_conversation
 from nexus_api.services.reservations import waitlist
@@ -91,6 +92,7 @@ from nexus_mcp.servers.reservas.names import (
     fold,
     matches,
 )
+from nexus_mcp.servers.reservas.said import said
 from nexus_mcp.servers.reservas.schemas import (
     FIRST_FREE_TOP,
     WEEKDAYS,
@@ -164,19 +166,25 @@ async def _ctx(session: AsyncSession) -> Ctx:
     return ctx
 
 
-async def _brief(session: AsyncSession, ctx: Ctx, r: Reservation) -> BookingBrief:
+async def _brief(
+    session: AsyncSession, ctx: Ctx, clock: BusinessClock, r: Reservation
+) -> BookingBrief:
+    """La cita en el día y las horas del negocio. Spec 091 (3.3): sin el instante
+    UTC, y con el texto con el que se dicen sus horas (``clock``)."""
     staff_name: str | None = None
     if r.staff_id:
         staff = await session.get(ReservationStaff, r.staff_id)
         staff_name = staff.name if staff else None
-    start, end = ctx.local(r.starts_at), ctx.local(r.ends_at)
+    starts = ctx.local(r.starts_at)
+    start, end = starts.strftime("%H:%M"), ctx.local(r.ends_at).strftime("%H:%M")
     return BookingBrief(
         id=r.id,
         status=r.status,
-        date=start.date(),
-        start=start.strftime("%H:%M"),
-        end=end.strftime("%H:%M"),
-        starts_at=r.starts_at,
+        date=starts.date(),
+        start=start,
+        end=end,
+        start_said=said(clock, start),
+        end_said=said(clock, end),
         party_size=r.party_size,
         service_name=r.service_name,
         staff_name=staff_name,
@@ -448,6 +456,7 @@ class FindSlots(ToolBase):
         now = _now()
         async with tool_session() as session:
             ctx = await _ctx(session)
+            clock = await load_clock(session)
             if ctx.hours is None:
                 return FindSlotsOutput(date=payload.date, closed=True, why_closed="hours_missing")
             if payload.date is not None and not ctx.day_ranges(payload.date):
@@ -498,7 +507,11 @@ class FindSlots(ToolBase):
                     )
                     mine = {t: ids for t, ids in free.items() if _at(ctx, day, t) >= not_before}
                     return [
-                        SlotOut(time=t, staff=[StaffRef(id=i, name=names.get(i, "—")) for i in ids])
+                        SlotOut(
+                            time=t,
+                            staff=[StaffRef(id=i, name=names.get(i, "—")) for i in ids],
+                            said=said(clock, t),
+                        )
                         for t, ids in mine.items()
                     ], [t for t in free if t not in mine]
 
@@ -524,10 +537,11 @@ class FindSlots(ToolBase):
                     )
                     if not fit.fits:
                         continue
+                    hhmm = s.at.strftime("%H:%M")
                     if s.at < not_before:
-                        too_soon.append(s.at.strftime("%H:%M"))
+                        too_soon.append(hhmm)
                     else:
-                        slots.append(SlotOut(time=s.at.strftime("%H:%M"), left=fit.left))
+                        slots.append(SlotOut(time=hhmm, left=fit.left, said=said(clock, hhmm)))
                 return slots, too_soon, cap
 
             if payload.date is None:
@@ -539,11 +553,13 @@ class FindSlots(ToolBase):
                 return await _first_free(ctx, now, capacity_day_slots)
             slots, too_soon, cap = await capacity_on(payload.date)
             nxt = first_fit(cap.slots, cap.blocked, cap.people, cap.rules, n, now=not_before)
+            fit_at = nxt.strftime("%H:%M") if nxt else None
             return FindSlotsOutput(
                 date=payload.date,
                 closed=not cap.slots,
                 slots=slots,
-                first_fit=nxt.strftime("%H:%M") if nxt else None,
+                first_fit=fit_at,
+                first_fit_said=said(clock, fit_at) if fit_at else None,
                 too_soon=too_soon,
             )
 
@@ -613,6 +629,7 @@ class ListMine(ToolBase):
             return ListMineOutput(bookings=[])
         async with tool_session() as session:
             ctx = await _ctx(session)
+            clock = await load_clock(session)
             stmt = sa.select(Reservation).where(Reservation.customer_id == customer_id)
             if payload.only_upcoming:
                 stmt = stmt.where(
@@ -620,7 +637,9 @@ class ListMine(ToolBase):
                     Reservation.status.in_(("pending", "confirmed")),
                 )
             rows = (await session.execute(stmt.order_by(Reservation.starts_at).limit(20))).scalars()
-            return ListMineOutput(bookings=[await _brief(session, ctx, r) for r in list(rows)])
+            return ListMineOutput(
+                bookings=[await _brief(session, ctx, clock, r) for r in list(rows)]
+            )
 
 
 # ── escritura ───────────────────────────────────────────────────────────────
@@ -733,7 +752,10 @@ class Create(ToolBase):
                 if exc.code == "not_found" and staff_id is not None:
                     return CreateOutput(refused="not_offered")
                 raise ToolError(exc.code) from None
-            return CreateOutput(booking=await _brief(session, ctx, res), idempotent_replay=replay)
+            return CreateOutput(
+                booking=await _brief(session, ctx, await load_clock(session), res),
+                idempotent_replay=replay,
+            )
 
 
 class Reschedule(ToolBase):
@@ -788,7 +810,9 @@ class Reschedule(ToolBase):
                         refused=exc.code, first_fit=ff.get("time") if isinstance(ff, dict) else None
                     )
                 raise ToolError(exc.code) from None
-            return RescheduleOutput(booking=await _brief(session, ctx, res))
+            return RescheduleOutput(
+                booking=await _brief(session, ctx, await load_clock(session), res)
+            )
 
 
 class Cancel(ToolBase):
@@ -836,7 +860,8 @@ class Cancel(ToolBase):
                 )
                 offer = offers[0] if offers else None
             return CancelOutput(
-                booking=await _brief(session, ctx, res), offered_to_waitlist=offer is not None
+                booking=await _brief(session, ctx, await load_clock(session), res),
+                offered_to_waitlist=offer is not None,
             )
 
 
@@ -886,7 +911,9 @@ class ConfirmAttendance(ToolBase):
                     )
             except ReservationError as exc:
                 raise ToolError(exc.code) from None
-            return ConfirmAttendanceOutput(booking=await _brief(session, ctx, res))
+            return ConfirmAttendanceOutput(
+                booking=await _brief(session, ctx, await load_clock(session), res)
+            )
 
 
 class JoinWaitlist(ToolBase):
@@ -986,7 +1013,11 @@ class AnswerOffer(ToolBase):
             )
             return AnswerOfferOutput(
                 result=answer.result,
-                booking=await _brief(session, ctx, answer.booking) if answer.booking else None,
+                booking=(
+                    await _brief(session, ctx, await load_clock(session), answer.booking)
+                    if answer.booking
+                    else None
+                ),
             )
 
 

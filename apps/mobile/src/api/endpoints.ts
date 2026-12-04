@@ -10,8 +10,11 @@ import type { components } from "./schema.gen";
  */
 type S = components["schemas"];
 
-/** `/me` with what specs 043 (§1 `reservas`) and 045 (§4 `business`) add, optional until `openapi.json` has them. */
-export type Business = { timezone: string; hours: Record<string, { from: string; to: string }[]> | null; hours_label: string | null };
+/**
+ * `/me` with what specs 043 (§1 `reservas`) and 045 (§4 `business`) add, optional until `openapi.json` has them.
+ * Spec 091 (R1.4, D7): `clock` — how the business says its hours, beside its zone; absent reads as 24 h.
+ */
+export type Business = { timezone: string; clock?: "12h" | "24h"; hours: Record<string, { from: string; to: string }[]> | null; hours_label: string | null };
 export type Me = S["LiteMeOut"] & {
   reservas?: { mode: "services" | "capacity"; capacity_kind: string | null } | null;
   business?: Business | null;

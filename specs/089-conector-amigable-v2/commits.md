@@ -1,5 +1,7 @@
 # Guion de commits: spec 089, conector Amigable Cobro v2 (T053)
 
+> **Ya ejecutado.** Los cinco commits de este primer guion están en `develop` desde el PR 88 (2026-12-03). No se vuelven a ejecutar: con la enmienda pendiente, el 1 y el 2 se llevan sus archivos con los mensajes de la 089 original. Para la enmienda, ve a la sección [«Enmienda 2026-12-03»](#enmienda-2026-12-03-saldo-sin-ceros-mudos-y-una-traza-por-llamada-t079), al final.
+
 Lo ejecuta Luis en el worktree `089-conector-amigable-v2` (rama `089-conector-amigable-v2`): pega cada bloque en la terminal, de uno en uno.
 
 - Son cinco commits, uno por unidad.
@@ -126,3 +128,56 @@ git status --short
 - **`base_url` libre** (`cso.md`, P1): Luis aceptó el riesgo por ahora (2026-12-03). La spec de la lista de hosts queda para más adelante.
 - **Las escrituras POST que ya existían reintentan** tras un 5xx o un fallo de red, y pueden duplicar (`cso.md`, P2).
 - **`test_060` depende del orden:** falla con su archivo solo y pasa con la carpeta entera, ya en `develop` y sin relación con la 089. Si `ci` lo reparte en otro shard, puede salir en rojo de camino a `main`.
+
+---
+
+# Enmienda 2026-12-03: saldo sin ceros mudos y una traza por llamada (T079)
+
+Lo ejecuta Luis en el mismo worktree, que ya está en la rama `089-enmienda-saldo-y-trazas`, creada desde `origin/develop` d947da25 y sin upstream. Son dos commits, y ningún archivo se reparte entre los dos.
+
+## Comprobado al prepararlo (2026-12-03)
+
+- **Lint:** `./scripts/verify.sh lint` en verde (ruff y `mypy --strict`, los cuatro paquetes).
+- **`apps/mcp/tests` entero:** 416 en verde. Las pruebas nuevas o reescritas de la enmienda se vieron antes en rojo, también la de la llamada cancelada (salía `ok`).
+- **API:** 4839 en verde y 1 saltada (`inventario_v1`, ya saltada antes). Cubre `tests/isolation` entero y todo lo que nombra el conector o la cobranza, también `test_089_global_payment_once.py`. El catálogo no cambia (ni esquemas ni descripciones), así que no hay migración.
+- **Worker:** 87 en verde, con `--with lupa`: `test_cobranza_reminder_cron.py`, `test_readonly_tool_filter.py`, `test_intent_tool_filter.py`, `test_bootstrap_split.py`, `test_dispatcher_admin_gate.py` y `test_outbound_routing.py`.
+- **Logs Insights:** las consultas del runbook, comprobadas contra `/nexus/prod/runner`; compilan. La línea `amigable_cobro.call` todavía no existe en prod, así que sin datos.
+- **Seguridad:** `/cso` del diff en `cso.md` («Enmienda 2026-12-03»). 0 HIGH; un LOW informativo sobre `get_my_debt`.
+- **Sin probar contra la API real:** Amigable no acepta hoy conexiones desde AWS. T060 lo valida cuando las acepte, y con él la búsqueda en el ranking (R1).
+- **Sin aprobar:** 2.4 y 2.5 se decidieron sin Luis; la spec lo dice en su encabezado.
+
+## Guion
+
+```bash
+cd /Users/lmatos/Workspace/nexus/.claude/worktrees/089-conector-amigable-v2 && git branch --show-current
+```
+
+```bash
+# 1. La enmienda de la spec: requisitos 2.4, 2.5 y 7, las tareas T070–T079,
+#    el contrato, el /cso y este guion.
+git add specs/089-conector-amigable-v2 && \
+git commit -m "docs(specs): amend spec 089 with ranking lookups and a per-call trace"
+```
+
+```bash
+# 2. El código, sus pruebas y el runbook con las consultas de Logs Insights.
+git add \
+  apps/mcp/src/nexus_mcp/servers/amigable_cobro/trace.py \
+  apps/mcp/src/nexus_mcp/servers/amigable_cobro/client.py \
+  apps/mcp/src/nexus_mcp/servers/amigable_cobro/tools.py \
+  apps/mcp/tests/_amigable_support.py \
+  apps/mcp/tests/test_amigable_cobro_v2_unit.py \
+  apps/mcp/tests/test_amigable_cobro_trace_unit.py \
+  docs/runbooks/amigable-cobro.md && \
+git commit -m "fix(amigable): find clients in the full ranking and trace every billing call" \
+  -m "an unknown balance is an error, never a zero"
+```
+
+```bash
+# No debe quedar nada de la enmienda.
+git status --short
+```
+
+```bash
+git push -u origin 089-enmienda-saldo-y-trazas
+```

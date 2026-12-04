@@ -6,6 +6,10 @@ import { Alert, Linking, Platform } from "react-native";
 import type { ThreadItem } from "@/api/endpoints";
 import { keys } from "@/api/query";
 import { t as translate, type MessageKey } from "@/i18n/t";
+import { bizClockOf } from "@/lib/biz-clock";
+
+/** Spec 091: the phone's zone in 24 h, as these screens said before the business's clock reached them. */
+const BIZ = bizClockOf(null);
 
 /**
  * Spec 069, Requisito 11 (T033) and Historia 2: the conversation's header,
@@ -117,6 +121,7 @@ describe("«Tomar el control» (R2.3, 044 R16.7 amended)", () => {
         mode={{ kind: "waiting", reason: "Pide la seña" }}
         busy={false}
         online
+        biz={BIZ}
         t={t}
         replies={null}
         focusSignal={0}
@@ -275,7 +280,7 @@ describe("the thread (R11.6, R21.3, micro 7)", () => {
       unsent: false,
       opted_out: false,
     } as ThreadItem;
-    await render(<MessageBubble item={item} t={t} locale="es" onOpen={noop} onCorrect={noop} />);
+    await render(<MessageBubble item={item} biz={BIZ} t={t} locale="es" onOpen={noop} onCorrect={noop} />);
     expect(screen.getByText("Recepción")).toBeTruthy();
     expect(screen.queryByText(/Leído/)).toBeNull();
     expect(screen.getByRole("button", { name: "Corregir esta respuesta" })).toBeTruthy();

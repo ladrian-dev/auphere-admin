@@ -22,6 +22,17 @@ month). Where each figure comes from and why:
 - **pending_actions** — clients in ``provisioning`` (platform), pending
   invitations (platform), unread ``usage.*`` notifications (platform).
 
+**Days and months in each business's zone** (spec 091, research D8). With
+``month_start=None`` each snapshot reads its business's zone
+(``tenants.timezone``) in its own scoped session: ``daily`` buckets are that
+business's days, ``today`` is its today and the month is its own, so a
+conversation at 9 p.m. in Caracas is of that day. A caller that gives its own
+start (the partner Home, the clients list) still gets UTC days: it draws every
+business's trend against one UTC «today», and business days against it would
+drop the newest bucket of a business east of UTC until UTC midnight. The
+partner Home moves to business days when it passes ``None`` and aligns each
+series on that snapshot's ``today``.
+
 Incident definition (documented here, rendered by the console): an
 ACTIVE client whose WhatsApp channel is ``degraded``, or that has no
 ACTIVE agent version, or that has ≥ 1 ``failed`` message in the last 24 h.
@@ -35,8 +46,9 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 import structlog
@@ -55,10 +67,12 @@ from nexus_api.db.models import (
     MessageDirection,
     MessageStatus,
     PaymentReview,
+    Tenant,
     TenantCredentials,
 )
 from nexus_api.db.models.payment_review import REVIEW_PENDING
 from nexus_api.services.agent_audience import AudienceMode, count_of
+from nexus_api.services.business.clock import BusinessClock
 from nexus_api.services.console_traffic import customer_conversation_ids, customer_facing_channel
 
 log = structlog.get_logger(__name__)
@@ -100,8 +114,14 @@ class TenantSnapshot:
     stale_drafts: int = 0
     waba_ids: tuple[str, ...] = ()
     last_activity_at: datetime | None = None
-    #: ``date → conversations`` for the last ``TREND_DAYS`` UTC days.
+    #: ``date → conversations`` for the last ``TREND_DAYS`` days of the business,
+    #: cut in its zone (spec 091, D8).
     daily: dict[date, int] = field(default_factory=dict)
+    #: Spec 091: the zone ``daily`` and the month were cut in — the business's
+    #: (``UTC`` if it has none valid) with ``month_start=None``, ``UTC`` when the
+    #: caller gave a start — and «today» at ``now`` there: the trend's last day.
+    zone: str = "UTC"
+    today: date | None = None
 
     @property
     def issues(self) -> list[str]:
@@ -267,9 +287,11 @@ def _snapshot_stmt(
     )
 
 
-def _daily_stmt(since: datetime) -> sa.Select[tuple[Any, int]]:
-    """Customer conversations started per UTC day since ``since`` (D5)."""
-    day = sa.func.date_trunc("day", sa.func.timezone("UTC", Conversation.created_at))
+def _daily_stmt(since: datetime, zone: str = "UTC") -> sa.Select[tuple[Any, int]]:
+    """Customer conversations started per day of ``zone`` since ``since`` (D5;
+    spec 091, D8). One ``day`` expression for the SELECT and the GROUP BY: two
+    would be two bind parameters, and Postgres does not equate them."""
+    day = sa.func.date_trunc("day", sa.func.timezone(zone, Conversation.created_at))
     return (
         sa.select(day, sa.func.count())
         .where(
@@ -280,27 +302,49 @@ def _daily_stmt(since: datetime) -> sa.Select[tuple[Any, int]]:
     )
 
 
-def trend_start(now: datetime) -> datetime:
-    """Midnight UTC ``TREND_DAYS - 1`` days ago: today is the last bucket."""
-    today = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    return today - timedelta(days=TREND_DAYS - 1)
+def trend_start(now: datetime, zone: str = "UTC") -> datetime:
+    """Midnight ``TREND_DAYS - 1`` days ago in ``zone``: today is the last bucket."""
+    tz = ZoneInfo(zone)
+    first = now.astimezone(tz).date() - timedelta(days=TREND_DAYS - 1)
+    return datetime.combine(first, time.min, tzinfo=tz)
+
+
+def business_month_start(now: datetime, zone: str) -> datetime:
+    """Midnight of the 1st of the month of ``now`` in ``zone`` (spec 091, D8)."""
+    tz = ZoneInfo(zone)
+    local = now.astimezone(tz)
+    return datetime.combine(local.date().replace(day=1), time.min, tzinfo=tz)
+
+
+async def business_zone_of(session: Any, tenant_id: uuid.UUID) -> str:
+    """The business's zone, validated: one that does not exist falls back to UTC
+    (and logs it, like ``clock.load_clock``) instead of failing its snapshot."""
+    name = await session.scalar(sa.select(Tenant.timezone).where(Tenant.id == tenant_id))
+    zone = BusinessClock.of(name, country=None).zone_name
+    if name and zone != str(name).strip():
+        log.warning("business.clock.unknown_timezone", tenant_id=str(tenant_id), timezone=name)
+    return zone
 
 
 async def tenant_snapshots(
     tenant_ids: list[uuid.UUID],
     *,
-    month_start: datetime,
+    month_start: datetime | None,
     now: datetime | None = None,
     concurrency: int = SNAPSHOT_CONCURRENCY,
 ) -> SnapshotResult:
     """One scoped statement per tenant, ``concurrency`` at a time, each on
     its own pooled session (a session cannot run two transactions at once).
     A tenant whose query fails is reported in ``failed`` and skipped — the
-    home page degrades that block instead of failing whole."""
+    home page degrades that block instead of failing whole.
+
+    ``month_start``: the instant ``conversations_month`` counts from (a month, or
+    «the last 7 days» of the clients list); ``daily`` and ``today`` stay in UTC,
+    in step with the single UTC «today» those callers draw the trend with.
+    ``None``: the business's view (spec 091, D8) — its month, ``daily`` and
+    ``today`` in its zone. ``zone`` says which one the snapshot was cut in."""
     now = now or datetime.now(UTC)
     since_24h = now - INCIDENT_WINDOW
-    stmt = _snapshot_stmt(month_start, since_24h, now)
-    daily_stmt = _daily_stmt(trend_start(now))
     sm = get_sessionmaker()
     sem = asyncio.Semaphore(max(1, concurrency))
     result = SnapshotResult()
@@ -309,8 +353,15 @@ async def tenant_snapshots(
         async with sem:
             try:
                 async with sm() as session, tenant_scoped_session(session, tid):
-                    row = (await session.execute(stmt)).one()
-                    daily_rows = (await session.execute(daily_stmt)).all()
+                    if month_start is None:
+                        zone = await business_zone_of(session, tid)
+                        start = business_month_start(now, zone)
+                    else:
+                        zone, start = "UTC", month_start
+                    row = (await session.execute(_snapshot_stmt(start, since_24h, now))).one()
+                    daily_rows = (
+                        await session.execute(_daily_stmt(trend_start(now, zone), zone))
+                    ).all()
             except Exception as exc:
                 log.warning("console_home.snapshot_failed", tenant_id=str(tid), error=str(exc))
                 result.failed.append(tid)
@@ -334,6 +385,8 @@ async def tenant_snapshots(
             waba_ids=tuple(w for w in (row[13] or []) if w),
             last_activity_at=row[14],
             daily={d.date(): int(c) for d, c in daily_rows if d is not None},
+            zone=zone,
+            today=now.astimezone(ZoneInfo(zone)).date(),
         )
 
     await asyncio.gather(*(_one(t) for t in tenant_ids))
@@ -347,6 +400,8 @@ __all__ = [
     "TREND_DAYS",
     "SnapshotResult",
     "TenantSnapshot",
+    "business_month_start",
+    "business_zone_of",
     "tenant_snapshots",
     "trend_start",
 ]

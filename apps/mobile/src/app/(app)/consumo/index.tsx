@@ -72,6 +72,7 @@ export default function Consumo() {
             onRetry={() => void summary.refetch()}
             onWeb={() => void Promise.resolve(WebBrowser.openBrowserAsync(`${CONSOLE_URL}/usage`)).catch(() => undefined)}
             contact={me.data?.balance_contact ?? null}
+            business={me.data?.business ?? null}
           />
         ) : !online ? (
           <OfflineEmpty title={t("demo.offline.title")} body={t("demo.offline.body")} />

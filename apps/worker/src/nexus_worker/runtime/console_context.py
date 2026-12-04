@@ -36,6 +36,7 @@ from nexus_api.services.agent_console_policy import (
     render_operating_policy,
     turn_cap_reached,
 )
+from nexus_api.services.business.clock import BusinessClock
 
 from nexus_worker.runtime.turn_clock import current_now
 
@@ -56,12 +57,20 @@ def console_policy_of(policies: dict[str, Any] | None) -> ConsolePolicy | None:
         return None
 
 
-def _clock(at: datetime) -> str:
-    return at.strftime("%A %H:%M")
+def _clock(at: datetime, business: BusinessClock | None = None) -> str:
+    if business is None:
+        return at.strftime("%A %H:%M")
+    from nexus_api.services.agent_console_policy import _now_said
+
+    return str(_now_said(at, business))
 
 
 def _ficha_hours_lines(
-    raw: dict[str, Any], *, closed_message: str, now: datetime | None
+    raw: dict[str, Any],
+    *,
+    closed_message: str,
+    now: datetime | None,
+    business: BusinessClock | None = None,
 ) -> list[str] | None:
     """The business hours of the ficha (spec 047, research D15), computed for
     this turn: the phrase, «open now?» with night shifts and special dates, and
@@ -85,21 +94,22 @@ def _ficha_hours_lines(
         local = at.astimezone(h.tz)
         if state.open and state.until is not None:
             now_line = (
-                f"  Right now it is {_clock(local)} local time — the business is OPEN "
-                f"until {_clock(state.until)}."
+                f"  Right now it is {_clock(local, business)} local time — the business is OPEN "
+                f"until {_clock(state.until, business)}."
             )
         else:
-            nxt = f" It opens next on {_clock(state.next_open)}." if state.next_open else ""
-            now_line = (
-                f"  Right now it is {_clock(local)} local time — the business is CLOSED.{nxt}"
+            nxt = (
+                f" It opens next on {_clock(state.next_open, business)}." if state.next_open else ""
             )
+            now_line = f"  Right now it is {_clock(local, business)} local time — the business is CLOSED.{nxt}"
         out = [now_line]
         sp = business_hours.special_on(h, local.date())
         if sp is not None:
             what = (
                 "closed all day"
                 if sp.closed
-                else "special hours: " + business_hours.shifts_text(sp.shifts, locale=locale)
+                else "special hours: "
+                + business_hours.shifts_text(sp.shifts, locale=locale, clock=business)
             )
             name = f" ({sp.name})" if sp.name else ""
             out.append(f"  Today is a special date{name}: {what}.")
@@ -107,7 +117,7 @@ def _ficha_hours_lines(
 
     lines = [
         f"- Business hours (from the business profile, {hours.timezone}): "
-        f"{business_hours.phrase(hours.week, locale=locale)}",
+        f"{business_hours.phrase(hours.week, locale=locale, clock=business)}",
         *state_text(hours),
     ]
     if closed_message:
@@ -125,38 +135,49 @@ def _ficha_hours_lines(
             continue
         lines.append(
             f"- Location «{loc.get('name')}» has its own hours: "
-            f"{business_hours.phrase(own.week, locale=locale)}"
+            f"{business_hours.phrase(own.week, locale=locale, clock=business)}"
         )
         lines.extend(state_text(own))
     return lines
 
 
 def render_operating_policy_block(
-    policies: dict[str, Any] | None, *, now: datetime | None = None
+    policies: dict[str, Any] | None,
+    *,
+    now: datetime | None = None,
+    business: BusinessClock | None = None,
 ) -> str:
     """The operating block of the turn. Spec 047: the hours come from the
     business profile (the agent loader puts them in the bundle under
     ``business.hours.RUNTIME_KEY``), not from ``policies.console.schedule``,
-    which was one of the three copies that did not talk to each other."""
+    which was one of the three copies that did not talk to each other.
+
+    Spec 091 (7.2): ``business`` is the business's clock; the hours and «right
+    now» are said in its format. ``None`` (24 h), the block of before, byte for
+    byte."""
     from nexus_api.services.business.hours import RUNTIME_KEY
 
     policy = console_policy_of(policies)
     raw = (policies or {}).get(RUNTIME_KEY)
     closed_message = policy.schedule.closed_message if policy is not None else ""
     ficha = (
-        _ficha_hours_lines(raw, closed_message=closed_message, now=now)
+        _ficha_hours_lines(raw, closed_message=closed_message, now=now, business=business)
         if isinstance(raw, dict)
         else None
     )
     if ficha is None:
-        return render_operating_policy(policy, now=now) if policy is not None else ""
+        return (
+            render_operating_policy(policy, now=now, business=business)
+            if policy is not None
+            else ""
+        )
     if policy is None:
         head = "Operating policy (set by the business — follow it):"
     else:
         without = policy.model_copy(
             update={"schedule": SchedulePolicy(timezone=policy.schedule.timezone)}
         )
-        head = render_operating_policy(without, now=now)
+        head = render_operating_policy(without, now=now, business=business)
     return "\n".join([head, *ficha])
 
 

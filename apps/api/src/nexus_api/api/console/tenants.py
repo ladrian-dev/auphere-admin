@@ -91,10 +91,13 @@ from nexus_api.services.attention import Attention, list_order
 from nexus_api.services.attention import attention as attention_of
 from nexus_api.services.business import reader as business_reader
 from nexus_api.services.business import sources as business_sources
+from nexus_api.services.business.clock import load_clock
 from nexus_api.services.business.links import DetectedLink, detect_links, link_from_choice
 from nexus_api.services.business.profile import (
     COUNTRIES,
+    ClockFormat,
     Deduction,
+    business_clock,
     deduce_settings,
     eu_by_default,
     fold,
@@ -208,6 +211,8 @@ _IDEMPOTENCY_TTL_S = 24 * 3600
 _NICHES_TTL_S = 300
 _NICHES_MAX_CLIENTS = 300
 _NICHES_CONCURRENCY = 8
+#: Spec 091: el formato de hora de cada fila de una página, leído con su cliente.
+_CLOCKS_CONCURRENCY = 8
 
 _SORTABLE = {
     "created_at": Tenant.created_at,
@@ -218,18 +223,55 @@ _SORTABLE = {
 
 
 def _summary(
-    mapping: PartnerTenant, tenant: Tenant, *, out_of_quota: bool = False
+    mapping: PartnerTenant, tenant: Tenant, *, clock: ClockFormat, out_of_quota: bool = False
 ) -> ClientSummaryOut:
     return ClientSummaryOut(
         external_client_ref=mapping.external_client_ref,
         name=tenant.name,
         status=tenant.status.value,
         timezone=tenant.timezone,
+        clock=clock,
         created_at=tenant.created_at,
         updated_at=tenant.updated_at,
         out_of_quota=out_of_quota,
         unlimited_consumption=bool(tenant.unlimited_consumption),
     )
+
+
+async def _clocks(tenant_ids: list[uuid.UUID]) -> dict[uuid.UUID, ClockFormat]:
+    """Spec 091 (D7): el formato de hora efectivo de cada cliente de una página
+    (``business_clock`` con el país y el formato elegido de su ficha).
+
+    ``business_profiles`` va con RLS FORCE: se lee con cada cliente puesto
+    (``tenant_scoped_session``), unos pocos a la vez, como ``_partner_niches``.
+    Solo los de la página: la lista nunca lee a todos. Uno que falla, o sin
+    ficha, cae en el de sin país (24 h) y no esconde a los demás."""
+    sm = get_sessionmaker()
+    sem = asyncio.Semaphore(_CLOCKS_CONCURRENCY)
+    out: dict[uuid.UUID, ClockFormat] = {}
+
+    async def one(tenant_id: uuid.UUID) -> None:
+        async with sem:
+            try:
+                async with sm() as session, tenant_scoped_session(session, tenant_id):
+                    row = (
+                        await session.execute(
+                            sa.select(BusinessProfile.country, BusinessProfile.time_format).where(
+                                BusinessProfile.tenant_id == tenant_id
+                            )
+                        )
+                    ).first()
+            except Exception as exc:  # uno que falla no esconde a los demás
+                log.warning(
+                    "console.clients.clock_read_failed",
+                    tenant_id=str(tenant_id),
+                    error=type(exc).__name__,
+                )
+                row = None
+        out[tenant_id] = business_clock(row[0], chosen=row[1]) if row else business_clock(None)
+
+    await asyncio.gather(*(one(t) for t in dict.fromkeys(tenant_ids)))
+    return out
 
 
 async def active_audience(session: AsyncSession) -> ClientAudienceOut | None:
@@ -263,7 +305,8 @@ async def _detail(scope: ClientScope) -> ClientOut:
         quota=not no_quota,
         active=scope.tenant.status is TenantStatus.ACTIVE,
     )
-    summary = _summary(scope.mapping, scope.tenant, out_of_quota=no_quota).model_dump(
+    clock = (await load_clock(scope.session)).clock
+    summary = _summary(scope.mapping, scope.tenant, clock=clock, out_of_quota=no_quota).model_dump(
         exclude={"setup", "quota", "audience"}
     )
     return ClientOut(
@@ -353,12 +396,13 @@ async def list_clients(
     # by the page size, never one HTTP call per row).
     allocations = await allocations_for(principal.partner.id, ids)
     snap = await tenant_snapshots(ids, month_start=datetime.now(UTC) - timedelta(days=7))
+    clocks = await _clocks(ids)
 
     def _row(mapping: PartnerTenant, tenant: Tenant) -> ClientSummaryOut:
         s = snap.snapshots.get(tenant.id)
         no_quota = quota.get(tenant.id, True)
         allocation = allocations.get(tenant.id)
-        return _summary(mapping, tenant, out_of_quota=no_quota).model_copy(
+        return _summary(mapping, tenant, clock=clocks[tenant.id], out_of_quota=no_quota).model_copy(
             update={
                 "setup": client_setup(
                     agent=bool(s and s.agent_version is not None),
@@ -457,9 +501,10 @@ def _row_v2(
     detail: ClientDetail | None,
     bag: blocks.BagBlock | None,
     found: Attention,
+    clock: ClockFormat,
 ) -> ClientListRowOut:
     archived = tenant.status is TenantStatus.ARCHIVED
-    summary = _summary(mapping, tenant, out_of_quota=bool(bag and bag.empty))
+    summary = _summary(mapping, tenant, clock=clock, out_of_quota=bool(bag and bag.empty))
     return ClientListRowOut(
         **summary.model_dump(),
         niche=detail.niche if detail else None,
@@ -537,9 +582,10 @@ async def _list_v2(
     by_ref = {e[0].external_client_ref: e for e in entries}
     ordered = [by_ref[f.ref] for f in list_order(e[4] for e in entries)]
     page = ordered[offset : offset + limit]
+    clocks = await _clocks([e[1].id for e in page])
     return ClientListOut(
         items=[
-            _row_v2(m, t, principal=principal, detail=d, bag=b, found=a)
+            _row_v2(m, t, principal=principal, detail=d, bag=b, found=a, clock=clocks[t.id])
             for m, t, d, b, _f, a in page
         ],
         total=len(ordered),
@@ -1132,8 +1178,25 @@ async def update_client(
             tell_runtime = bool({"name", "timezone"} & set(edited.changed))
         else:
             before = {k: getattr(tenant, k) for k in changes}
-            for key, value in changes.items():
-                setattr(tenant, key, value)
+            # v1 only edits ``{name, timezone}`` (checked above).
+            if "name" in changes:
+                tenant.name = changes["name"]
+            if "timezone" in changes:
+                # Spec 091 (7.1, 7.3): the zone has one writer: it also moves the
+                # ficha and the schedules, and recompiles and tells the worker
+                # after commit.
+                try:
+                    await profile_edits.set_business_zone(
+                        session,
+                        tenant.id,
+                        changes["timezone"],
+                        actor=Actor(kind="partner_member", id=principal.user_id, origin="console"),
+                    )
+                except profile_edits.InvalidField as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail={"code": exc.code, "field": exc.field},
+                    ) from exc
             if "name" in changes:
                 mapping.client_name = changes["name"]
             if changes and any(before[k] != changes[k] for k in changes):

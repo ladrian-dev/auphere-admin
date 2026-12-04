@@ -4,6 +4,7 @@ import { EmptyState, Section, StatusBadge } from "@nexus/ui";
 
 import { ReadError } from "@/components/states/read-error";
 import { backend, type TemplateMessageRowOut } from "@/lib/backend";
+import { fullDateTime, tenantZone, type BusinessZone } from "@/lib/format";
 import { FAILURE_LABEL, templateMessageStatus } from "@/lib/send-only";
 
 import { ApiKeysPanel } from "./keys-panel";
@@ -13,7 +14,6 @@ export const metadata = { title: "Envío por API" };
 
 const API_URL = "https://api.auphere.com/v1/messages/template";
 const TONE = { positive: "positive", neutral: "muted", danger: "danger" } as const;
-const TIME = new Intl.DateTimeFormat("es", { dateStyle: "short", timeStyle: "medium" });
 
 /**
  * Spec 077 (requisitos 5 y 10): «Envío por API» of a client. Its keys, how
@@ -37,7 +37,7 @@ export default async function TenantApiPage({ params }: { params: Promise<{ id: 
     <div className="flex flex-col gap-8">
       <ApiKeysPanel tenantId={id} tenantName={tenant.name} keys={keys} />
       <HowItCalls template={exampleTemplate} />
-      <LastSends sends={sends} />
+      <LastSends sends={sends} zone={tenantZone(tenant)} />
     </div>
   );
 }
@@ -117,7 +117,8 @@ function HowItCalls({ template }: { template: string }) {
   );
 }
 
-function LastSends({ sends }: { sends: TemplateMessageRowOut[] | null }) {
+/** Spec 091 (6.2): each send at the business's hour, in its format. */
+function LastSends({ sends, zone }: { sends: TemplateMessageRowOut[] | null; zone: BusinessZone }) {
   return (
     <Section title="Últimos envíos" description="Los 50 últimos envíos de plantillas. El destinatario va enmascarado." padded={false}>
       {sends === null ? (
@@ -164,7 +165,7 @@ function LastSends({ sends }: { sends: TemplateMessageRowOut[] | null }) {
                 return (
                   <tr key={s.id}>
                     <td className="px-6 py-2 whitespace-nowrap text-muted-foreground tabular-nums">
-                      <time dateTime={s.created_at}>{TIME.format(new Date(s.created_at))}</time>
+                      <time dateTime={s.created_at}>{fullDateTime(s.created_at, zone)}</time>
                     </td>
                     <td className="px-3 py-2 font-mono text-xs whitespace-nowrap tabular-nums">{s.to_masked}</td>
                     <td className="px-3 py-2 font-mono text-xs">

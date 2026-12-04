@@ -3,6 +3,8 @@
  * checks a ref or an id passes before it reaches a backend path. Pure (no
  * `server-only`): the pages, the client components and the tests share it.
  */
+import { timeSaid } from "@nexus/ui";
+
 import type {
   AdminTicketFilters,
   AdminTicketRow,
@@ -11,6 +13,7 @@ import type {
   TicketStatus,
   TicketView,
 } from "./backend";
+import { UTC_LABEL, dayMonth, monthYearOf, wallTimeIn } from "./format";
 
 // ── validation ──────────────────────────────────────────────────────────────
 
@@ -202,28 +205,26 @@ export function span(ms: number): string {
 }
 
 const DUE_DATE = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", timeZone: "UTC" });
-const MOMENT = new Intl.DateTimeFormat("es", {
-  day: "numeric",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "Europe/Madrid",
-});
-const MONTH_YEAR = new Intl.DateTimeFormat("es", { month: "short", year: "numeric", timeZone: "Europe/Madrid" });
 
 /** A due date (`2026-12-15`) as «15 dic». In UTC: it is a date, not an instant. */
 export function dueDate(isoDate: string): string {
   return DUE_DATE.format(new Date(`${isoDate.slice(0, 10)}T00:00:00Z`)).replace(".", "");
 }
 
-/** «30 nov, 10:12», Madrid time (Auphere's hours). */
+/**
+ * «30 nov, 10:12 UTC». Tickets mix businesses and partners, so their hours
+ * are UTC, labelled (spec 091, 6.2), never one office's zone.
+ */
 export function moment(iso: string): string {
-  return MOMENT.format(new Date(iso)).replace(".", "");
+  const at = wallTimeIn(iso, "UTC");
+  if (!at) return "—";
+  return `${dayMonth(at)}, ${timeSaid(at.hour, at.minute, { clock: "24h", language: "es" })} ${UTC_LABEL}`;
 }
 
-/** «sept 2026». */
+/** «sept 2026», the month in UTC. */
 export function monthYear(iso: string): string {
-  return MONTH_YEAR.format(new Date(iso)).replace(".", "");
+  const at = wallTimeIn(iso, "UTC");
+  return at ? monthYearOf(at) : "—";
 }
 
 export type SlaCell = { text: string; tone: "danger" | "muted" | "default"; icon: "clock" | "calendar" | "pause" | null };

@@ -3,8 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { AuditLogOut } from "@/lib/backend";
+import type { BusinessZone } from "@/lib/format";
 
 import { AuditRow } from "../audit-row";
+
+/** Spec 091: the business's zone the component now needs; not what these tests read. */
+const ZONE: BusinessZone = { timeZone: "UTC", clock: "24h" };
 
 function entry(overrides: Partial<AuditLogOut> = {}): AuditLogOut {
   return {
@@ -22,19 +26,19 @@ function entry(overrides: Partial<AuditLogOut> = {}): AuditLogOut {
 
 describe("AuditRow — humanizes action names", () => {
   it("translates known actions to verb phrases", () => {
-    render(<AuditRow entry={entry({ action: "connector.connected" })} />);
+    render(<AuditRow zone={ZONE} entry={entry({ action: "connector.connected" })} />);
     expect(screen.getByText(/conectó el connector/)).toBeInTheDocument();
   });
 
   it("falls back to raw action when unknown", () => {
-    render(<AuditRow entry={entry({ action: "weird.custom.event" })} />);
+    render(<AuditRow zone={ZONE} entry={entry({ action: "weird.custom.event" })} />);
     expect(screen.getByText("weird.custom.event")).toBeInTheDocument();
   });
 });
 
 describe("AuditRow — expand/collapse", () => {
   it("row without diff is not clickable to expand", () => {
-    render(<AuditRow entry={entry({ before_json: null, after_json: null })} />);
+    render(<AuditRow zone={ZONE} entry={entry({ before_json: null, after_json: null })} />);
     const row = screen.getByTestId("audit-row-row-1");
     const button = row.querySelector("button");
     expect(button).toBeDisabled();
@@ -43,7 +47,7 @@ describe("AuditRow — expand/collapse", () => {
 
   it("row with diff toggles the diff panel on click", async () => {
     render(
-      <AuditRow
+      <AuditRow zone={ZONE}
         entry={entry({
           before_json: { runtime_memory_tool: false },
           after_json: { runtime_memory_tool: true },
@@ -59,7 +63,7 @@ describe("AuditRow — expand/collapse", () => {
 
   it("renders only the 'after' side when before_json is null", async () => {
     render(
-      <AuditRow
+      <AuditRow zone={ZONE}
         entry={entry({
           action: "connector.connected",
           before_json: null,
@@ -74,7 +78,7 @@ describe("AuditRow — expand/collapse", () => {
 
   it("renders only the 'before' side when after_json is null", async () => {
     render(
-      <AuditRow
+      <AuditRow zone={ZONE}
         entry={entry({
           action: "tenant.deleted",
           before_json: { status: "active" },
@@ -90,12 +94,12 @@ describe("AuditRow — expand/collapse", () => {
 
 describe("AuditRow — content surfaces", () => {
   it("shows actor as a badge", () => {
-    render(<AuditRow entry={entry({ actor: "admin:abc12345" })} />);
+    render(<AuditRow zone={ZONE} entry={entry({ actor: "admin:abc12345" })} />);
     expect(screen.getByText("admin:abc12345")).toBeInTheDocument();
   });
 
   it("shows target as code", () => {
-    render(<AuditRow entry={entry({ target: "connector:woocommerce" })} />);
+    render(<AuditRow zone={ZONE} entry={entry({ target: "connector:woocommerce" })} />);
     expect(screen.getByText("connector:woocommerce")).toBeInTheDocument();
   });
 });

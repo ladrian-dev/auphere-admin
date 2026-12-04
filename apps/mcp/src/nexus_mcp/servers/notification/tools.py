@@ -40,6 +40,7 @@ from nexus_api.db.models import (
     WhatsAppTemplateStatus,
 )
 from nexus_api.repositories.agent_config import AgentConfigRepository
+from nexus_api.services.business.clock import load_clock
 from nexus_api.services.reception import agent_for_conversation
 from sqlalchemy import String, cast, func, select, text
 
@@ -69,6 +70,7 @@ from nexus_mcp.servers.notification.schemas import (
     SendVideoInput,
     SendVideoOutput,
 )
+from nexus_mcp.servers.reservas.said import in_zone, said_at
 
 log = structlog.get_logger(__name__)
 
@@ -628,9 +630,11 @@ class ScheduleReminder(ToolBase):
     async def run(self, payload: InputModel) -> OutputModel:
         assert isinstance(payload, ScheduleReminderInput)
         tenant_id = require_current_tenant()
-        # Stored as UTC; a run_at without offset is read as UTC too.
-        run_at = payload.run_at if payload.run_at.tzinfo else payload.run_at.replace(tzinfo=UTC)
         async with tool_session() as session:
+            # Spec 091 (3.4): a run_at without offset is the business's hour, never
+            # UTC; with an offset it is kept. Stored as an instant (UTC).
+            clock = await load_clock(session)
+            run_at = in_zone(payload.run_at, clock)
             conv = await session.get(Conversation, payload.conversation_id)
             if conv is None:
                 raise ToolError(f"conversation {payload.conversation_id} not found for this tenant")
@@ -681,7 +685,13 @@ class ScheduleReminder(ToolBase):
             await session.refresh(job)
             job_id = job.id
             run_at = job.run_at
-        return ScheduleReminderOutput(reminder_id=job_id, run_at=run_at, status="scheduled")
+        # Spec 091 (3.3): back to the model in the business's zone, never UTC.
+        return ScheduleReminderOutput(
+            reminder_id=job_id,
+            run_at=clock.local(run_at),
+            run_at_said=said_at(clock, run_at),
+            status="scheduled",
+        )
 
 
 # ── cancel_scheduled ─────────────────────────────────────────────────────────

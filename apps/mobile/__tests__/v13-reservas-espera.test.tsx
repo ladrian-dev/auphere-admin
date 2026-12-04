@@ -128,7 +128,7 @@ describe("booking settings the web already changed (R17.1, R17.3)", () => {
   it("the reminders", async () => {
     const onPatch = jest.fn();
     await render(<ReservasSettings config={{ ...servicesConfig, reminders: true }} online saving={false} onPatch={onPatch} onUnblock={noop} onBlock={noop} t={t} locale="es" />);
-    await fireEvent(screen.getByLabelText("Recordatorio por WhatsApp 24 horas antes"), "valueChange", false);
+    await fireEvent(screen.getByLabelText("Recordatorio por WhatsApp"), "valueChange", false);
     expect(onPatch).toHaveBeenCalledWith({ reminders: false });
   });
 

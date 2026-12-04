@@ -10,6 +10,10 @@ import { Composer } from "@/features/inbox/thread/composer";
 import { ControlCard } from "@/features/inbox/thread/control";
 import { useConversationActions } from "@/features/inbox/thread/use-conversation";
 import { t as translate, type MessageKey } from "@/i18n/t";
+import { bizClockOf } from "@/lib/biz-clock";
+
+/** Spec 091: the phone's zone in 24 h, as these screens said before the business's clock reached them. */
+const BIZ = bizClockOf(null);
 
 /**
  * Spec 031 (T075, R6.1–R6.7, R14.9): taking control and answering.
@@ -28,7 +32,7 @@ describe("the control card (R6.1)", () => {
   it("says why it waits before «Tomar el control», which is at the bottom", async () => {
     const onTakeOver = jest.fn();
     await render(
-      <ControlCard mode={{ kind: "waiting", reason: "Pide hablar con alguien" }} busy={false} online t={t} onTakeOver={onTakeOver} onReopen={jest.fn()} />,
+      <ControlCard mode={{ kind: "waiting", reason: "Pide hablar con alguien" }} busy={false} online biz={BIZ} t={t} onTakeOver={onTakeOver} onReopen={jest.fn()} />,
     );
     const tree = JSON.stringify(screen.toJSON());
     expect(tree.indexOf("Pide hablar con alguien")).toBeGreaterThan(-1);
@@ -38,7 +42,7 @@ describe("the control card (R6.1)", () => {
   });
 
   it("offline, nothing that writes is offered", async () => {
-    await render(<ControlCard mode={{ kind: "agent" }} busy={false} online={false} t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />);
+    await render(<ControlCard mode={{ kind: "agent" }} busy={false} online={false} biz={BIZ} t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />);
     expect(screen.getByRole("button", { name: "Tomar el control" }).props.accessibilityState).toMatchObject({ disabled: true });
   });
 });
@@ -97,6 +101,7 @@ describe("the foot of the thread is one surface (spec 042, T049–T051, R2.1, R2
       mode={mode}
       busy={false}
       online
+      biz={BIZ}
       t={t}
       replies={null}
       focusSignal={0}
@@ -230,13 +235,13 @@ describe("attending (spec 044, R11)", () => {
 
   it("the waiting card says since when and who asked, before «Tomar el control»", async () => {
     await render(
-      <ControlCard mode={{ kind: "waiting", reason: "Pide la seña", since, agent: "Soporte" }} busy={false} online t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />,
+      <ControlCard mode={{ kind: "waiting", reason: "Pide la seña", since, agent: "Soporte" }} busy={false} online biz={BIZ} t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />,
     );
     expect(screen.getByText("Espera hace 12 min · lo pidió Soporte")).toBeTruthy();
   });
 
   it("while the agent answers, it says what stepping in does", async () => {
-    await render(<ControlCard mode={{ kind: "agent", agent: "Ventas" }} busy={false} online t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />);
+    await render(<ControlCard mode={{ kind: "agent", agent: "Ventas" }} busy={false} online biz={BIZ} t={t} onTakeOver={jest.fn()} onReopen={jest.fn()} />);
     expect(screen.getByText("Responde Ventas. Si entras, deja de responder.")).toBeTruthy();
   });
 

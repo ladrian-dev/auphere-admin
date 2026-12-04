@@ -263,6 +263,10 @@ NOT_TOOL_SOURCES: dict[str, str] = {
         "nunca añadirlas: el filtro del handler solo itera nombres de ``tools``."
     ),
     "timezone": "La zona horaria del negocio, para la nota de la hora.",
+    "clock": (
+        "Spec 091: el formato de hora del negocio (12 h o 24 h), para la nota de la "
+        "hora y la de herramientas; se lee de su propia ficha y no pone herramientas."
+    ),
     "runtime_outcome_grader": "Activa el grader, que no expone herramientas al modelo.",
     "grader_mode": "Cuándo corre el grader.",
     "grader_sample_rate": "Con qué muestreo corre el grader.",

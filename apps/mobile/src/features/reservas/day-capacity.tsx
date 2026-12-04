@@ -10,9 +10,13 @@ import {
   isClosed,
   lateBy,
   occupancyLevel,
+  timeOf,
+  timeStyle,
   type LocalDate,
+  type TimeStyle,
   type WallTime,
 } from "@/lib/reservas-model";
+import { oneFullStop, wireTime } from "@/lib/biz-clock";
 import { CARD_RADIUS, useTheme } from "@/theme/theme";
 import type { Palette } from "@/theme/tokens.gen";
 import { Button } from "@/ui/button";
@@ -22,7 +26,7 @@ import { pillOf } from "@/ui/pill";
 import { EmptyState } from "@/ui/states";
 import { Text } from "@/ui/text";
 
-import { hhmm, nameOf, party, spoken } from "./format";
+import { nameOf, party, spoken } from "./format";
 import { StatePill } from "./res-pill";
 
 /**
@@ -67,6 +71,8 @@ export function DayCapacity({
   const sum = daySummary(day);
   const daySlots = slots.filter((s) => s.date === date).sort((a, b) => a.time - b.time);
   const unit = cap.unit;
+  // Spec 091 (R1.4): the business's format, the app's words.
+  const style = timeStyle(config, locale);
 
   if (isClosed(config, date) && day.length === 0) return <EmptyState icon={icons.calendar} title={t("reservas.day.closed")} />;
 
@@ -102,6 +108,7 @@ export function DayCapacity({
               s={s}
               gap={i > 0 && s.time - (daySlots[i - 1]?.time ?? s.time) > 60}
               on={slot === s.time}
+              style={style}
               now={under === s.time}
               t={t}
               onPress={() => onSlot(slot === s.time ? null : s.time)}
@@ -113,7 +120,7 @@ export function DayCapacity({
       {slot !== null ? (
         <View style={styles.filter}>
           <Text variant="subhead" tone="mutedForeground" style={styles.flex}>
-            {t("reservas.slot.only", { time: hhmm(slot) })}
+            {t("reservas.slot.only", { time: timeOf(slot, style) })}
           </Text>
           <Button label={t("reservas.slot.all")} variant="ghost" compact onPress={() => onSlot(null)} />
         </View>
@@ -121,7 +128,7 @@ export function DayCapacity({
 
       {visible.length === 0 ? (
         // Filtered to a slot, it is that hour that is empty; «Ver todo el día» is just above.
-        <EmptyState icon={icons.calendar} title={slot !== null ? t("reservas.day.empty.slot", { time: hhmm(slot) }) : t("reservas.day.empty")} />
+        <EmptyState icon={icons.calendar} title={slot !== null ? oneFullStop(t("reservas.day.empty.slot", { time: timeOf(slot, style) })) : t("reservas.day.empty")} />
       ) : (
         times.map((time) => {
           const group = visible.filter((r) => r.start === time);
@@ -129,7 +136,7 @@ export function DayCapacity({
           const people = live.reduce((a, r) => a + (r.partySize ?? 0), 0);
           const s = daySlots.find((x) => x.time === time);
           const head = [
-            hhmm(time),
+            timeOf(time, style),
             under === time ? t("reservas.group.now") : null,
             live.length === 1 ? t("reservas.group.head.one", { people, unit }) : t("reservas.group.head", { n: live.length, people, unit }),
             s ? t("reservas.group.of", { inside: s.inside, capacity: s.capacity }) : null,
@@ -149,12 +156,12 @@ export function DayCapacity({
   );
 }
 
-function SlotCell({ s, gap, on, now, t, onPress }: { s: Slot; gap: boolean; on: boolean; now: boolean; t: T; onPress: () => void }) {
+function SlotCell({ s, gap, on, now, style, t, onPress }: { s: Slot; gap: boolean; on: boolean; now: boolean; style: TimeStyle; t: T; onPress: () => void }) {
   const { colors, radius } = useTheme();
   const level = occupancyLevel(s.inside, s.capacity);
   const fill: keyof Palette = level === "full" ? "danger" : level === 3 ? "warningSolid" : "positive";
   const pct = Math.min(1, s.capacity > 0 ? s.inside / s.capacity : 0);
-  const said = s.blocked ? t("reservas.slot.a11y.blocked", { time: hhmm(s.time), reason: s.blocked }) : t("reservas.slot.a11y", { time: hhmm(s.time), inside: s.inside, capacity: s.capacity });
+  const said = s.blocked ? t("reservas.slot.a11y.blocked", { time: timeOf(s.time, style), reason: s.blocked }) : t("reservas.slot.a11y", { time: timeOf(s.time, style), inside: s.inside, capacity: s.capacity });
   // The slot under way is said and drawn apart (dashed) from the chosen one (solid): in dark,
   // `primary` and `primaryText` are the same green (gate review).
   const label = now ? t("reservas.slot.now", { label: said }) : said;
@@ -178,7 +185,7 @@ function SlotCell({ s, gap, on, now, t, onPress }: { s: Slot; gap: boolean; on: 
       ]}
     >
       <Text variant="caption" tone="mutedForeground" maxFontSizeMultiplier={1.4}>
-        {hhmm(s.time)}
+        {timeOf(s.time, style)}
       </Text>
       <View style={[styles.track, { backgroundColor: colors.muted, borderRadius: radius.sm }]}>
         {s.blocked ? (
@@ -219,13 +226,14 @@ function CapacityRow({
   const late = r.lateMinutes ?? lateBy(r, now, stay);
   const look = pillOf(r, "capacity", late, t);
   const unit = config.capacity?.unit ?? "";
-  const sub = r.arrivedLocal ? t("reservas.arrivedAt", { time: r.arrivedLocal }) : t(`reservas.channel.${r.channel}`);
+  const style = timeStyle(config, locale);
+  const sub = r.arrivedLocal ? t("reservas.arrivedAt", { time: wireTime(r.arrivedLocal, style.clock, locale) }) : t(`reservas.channel.${r.channel}`);
   const ink = r.state === "cancelled" || r.state === "noshow" || r.state === "done" ? "mutedForeground" : "foreground";
   return (
     <View testID={`res-${r.id}`} style={styles.rowWrap}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${spoken(r, look.label, t, unit)}, ${sub}`}
+        accessibilityLabel={`${spoken(r, look.label, t, unit, style)}, ${sub}`}
         onPress={() => onOpen(r)}
         android_ripple={{ color: colors.ripple, foreground: true }}
         style={({ pressed }) => [styles.row, pressed ? { backgroundColor: colors.muted } : null]}
@@ -259,7 +267,8 @@ const styles = StyleSheet.create({
   stack: { gap: 16 },
   flex: { flex: 1, minWidth: 0 },
   strip: { gap: 6, paddingVertical: 2 },
-  slot: { width: 56, alignItems: "center", gap: 4, paddingVertical: 8 },
+  // Spec 091: «1:30 p. m.» is wider than «13:30» — the cell grows with its time, never narrower than before.
+  slot: { minWidth: 56, alignItems: "center", gap: 4, paddingVertical: 8, paddingHorizontal: 6 },
   slotGap: { marginLeft: 12 },
   track: { width: 14, height: 44, justifyContent: "flex-end", overflow: "hidden" },
   fill: { width: "100%" },

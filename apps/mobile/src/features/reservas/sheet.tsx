@@ -3,7 +3,8 @@ import { StyleSheet, View } from "react-native";
 import type { MoreAction, ResEvent, Reservation, ResAction, ResConfig } from "@/api/reservas";
 import { initialsOf } from "@/features/inbox/model";
 import type { Locale, T } from "@/i18n/t";
-import { wallClock, type LocalDate } from "@/lib/reservas-model";
+import { dateOf, wallOf } from "@/lib/biz-clock";
+import { timeOf, timeStyle, type LocalDate, type TimeStyle } from "@/lib/reservas-model";
 import { useTheme } from "@/theme/theme";
 import { Avatar } from "@/ui/bits";
 import { Button } from "@/ui/button";
@@ -12,7 +13,7 @@ import { icons } from "@/ui/icon";
 import { ConflictPill } from "@/ui/pill";
 import { Text } from "@/ui/text";
 
-import { duration, hhmm, nameOf, party, price, when } from "./format";
+import { duration, nameOf, party, price, when } from "./format";
 import { ResPill, StatePill } from "./res-pill";
 
 /**
@@ -58,6 +59,8 @@ export function ReservaSheet({
   const { colors } = useTheme();
   const capacity = config.mode === "capacity";
   const unit = config.capacity?.unit ?? "";
+  // Spec 091 (R1.4): the business's format, the app's words.
+  const style = timeStyle(config, locale);
   const subtitle = r.service
     ? [r.service.name, duration(r.service.durationMin, t), r.service.price !== null ? price(r.service.price, config.currency, locale) : null].filter(Boolean).join(" · ")
     : r.partySize != null
@@ -115,7 +118,7 @@ export function ReservaSheet({
       </View>
 
       <Group>
-        <Row label={t("reservas.sheet.when")} value={when(r, today, locale, t)} />
+        <Row label={t("reservas.sheet.when")} value={when(r, today, locale, t, style)} />
         {capacity ? (
           <Row label={t("reservas.sheet.stay")} value={duration(config.capacity?.stayMin ?? 90, t)} />
         ) : r.pro ? (
@@ -182,7 +185,7 @@ export function ReservaSheet({
               <View style={[styles.dot, { backgroundColor: colors.border }]} />
               <Text variant="footnote" style={styles.flex}>
                 {h.text}
-                <Text variant="footnote" tone="mutedForeground">{` · ${historyTime(h.at, config.timezone, today, t)}`}</Text>
+                <Text variant="footnote" tone="mutedForeground">{` · ${historyTime(h.at, config.timezone, today, t, style)}`}</Text>
               </Text>
             </View>
           ))}
@@ -192,14 +195,16 @@ export function ReservaSheet({
   );
 }
 
-/** «Hoy, 9:00» / «21/10, 22:14», in the business's zone (the API writes instants in UTC). */
-function historyTime(at: string, tz: string, today: LocalDate, t: T): string {
-  const d = new Date(at);
-  if (Number.isNaN(d.getTime())) return "";
-  const w = wallClock(tz, d);
-  const time = hhmm(w.minutes);
-  if (w.date === today) return `${t("reservas.today")}, ${time}`;
-  return `${Number(w.date.slice(8, 10))}/${Number(w.date.slice(5, 7))}, ${time}`;
+/**
+ * «Hoy, 9:00 p. m.» / «21/10, 22:14»: when it happened, in the business's
+ * zone and format (spec 091, R6.2) — the API writes instants in UTC.
+ */
+export function historyTime(at: string, tz: string, today: LocalDate, t: T, style: TimeStyle): string {
+  const w = wallOf(at, tz);
+  if (!w) return "";
+  const time = timeOf(w.hour * 60 + w.minute, style);
+  if (dateOf(w) === today) return `${t("reservas.today")}, ${time}`;
+  return `${w.day}/${w.month}, ${time}`;
 }
 
 /**
@@ -208,6 +213,10 @@ function historyTime(at: string, tz: string, today: LocalDate, t: T): string {
  */
 export function eventText(e: ResEvent, mode: ResConfig["mode"], t: T): string | null {
   const who = e.actor ?? "";
+  // Spec 091 (R5.10): which automatic notice it was. Aforo has one, so it has no number;
+  // an event from before the deploy has none and reads as it did.
+  const n = e.data.notice === 1 || e.data.notice === 2 ? e.data.notice : null;
+  const notice = n !== null && mode !== "capacity" ? t(n === 1 ? "reservas.event.notice.1" : "reservas.event.notice.2") : null;
   switch (e.kind) {
     case "created": {
       const origin = e.data.origin;
@@ -219,9 +228,9 @@ export function eventText(e: ResEvent, mode: ResConfig["mode"], t: T): string | 
     case "confirmed":
       return who ? t("reservas.event.confirmed.by", { name: who }) : t("reservas.event.confirmed");
     case "confirmation_requested":
-      return t("reservas.event.confirmation_requested");
+      return notice ? t("reservas.event.confirmation_requested.notice", { notice }) : t("reservas.event.confirmation_requested");
     case "reminder_sent":
-      return t("reservas.event.reminder_sent");
+      return notice ? t("reservas.event.reminder_sent.notice", { notice }) : t("reservas.event.reminder_sent");
     case "replied_yes":
       return t("reservas.event.replied_yes");
     case "replied_no":
@@ -247,7 +256,14 @@ export function eventText(e: ResEvent, mode: ResConfig["mode"], t: T): string | 
     case "waitlist_accepted":
       return t("reservas.event.waitlist_accepted");
     case "notified":
-      return t("reservas.event.notified");
+      return notice ? t("reservas.event.notified.notice", { notice }) : t("reservas.event.notified");
+    case "notice_skipped": {
+      const which = notice ?? t("reservas.event.notice.any");
+      const why = e.data.why;
+      return why === "booked_after" || why === "under_one_hour" || why === "night" || why === "next_to_second" || why === "asked_by_hand" || why === "late"
+        ? t(`reservas.event.notice_skipped.${why}`, { notice: which })
+        : t("reservas.event.notice_skipped", { notice: which });
+    }
     case "notify_failed":
       return t("reservas.event.notify_failed");
     case "released":

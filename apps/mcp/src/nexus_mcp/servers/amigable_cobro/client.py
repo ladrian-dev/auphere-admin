@@ -41,6 +41,7 @@ from nexus_mcp.servers.amigable_cobro.errors import (
     AmigableCobroUnavailable,
     AmigableCobroValidationError,
 )
+from nexus_mcp.servers.amigable_cobro.trace import record_request
 
 log = structlog.get_logger(__name__)
 
@@ -114,6 +115,29 @@ class AmigableCobroClient(BaseHTTPConnectorClient):
         if 400 <= status < 500:
             raise AmigableCobroValidationError(message, status_code=status)
         raise AmigableCobroUnavailable(message, status_code=status)
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any | None = None,
+        data: dict[str, Any] | None = None,
+        files: list[tuple[str, tuple[str, bytes, str]]] | None = None,
+    ) -> tuple[httpx.Response, dict[str, Any] | list[Any] | None]:
+        """The base request, noted in the trace of the call in progress
+        (spec 089, requisito 7): resource, HTTP status or network failure."""
+        try:
+            result = await super().request(
+                method, path, params=params, json=json, data=data, files=files
+            )
+        except BaseException as exc:
+            # BaseException: a request cut by a cancelled turn still counts.
+            record_request(self.base_url, method, path, exc)
+            raise
+        record_request(self.base_url, method, path, None)
+        return result
 
     # ── high-level helpers used by tools ─────────────────────────────────
 

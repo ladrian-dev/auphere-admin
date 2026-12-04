@@ -81,6 +81,7 @@ function mount(initial: AgentDraft = draft(), { withSettings = false, canWrite =
             }}
             canWrite={canWrite}
             actor="console:lucia@demo.test"
+            clock="24h"
           />
         ) : null}
         <DraftSaveBar />

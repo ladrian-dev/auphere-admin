@@ -95,6 +95,7 @@ export default async function SchedulesPage({
       refId={client}
       agents={choices}
       timezone={page.timezone}
+      clock={page.clock}
       locale={principal.locale}
     />
   ) : undefined;

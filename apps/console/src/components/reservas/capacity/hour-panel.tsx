@@ -56,7 +56,7 @@ export function HourPanel({ date, time, onClose }: { date: string; time: string;
         <SheetHeader className="pr-12">
           <Eyebrow>{slot?.shift ? t("reservas.hour.eyebrow", { day: dayLabel(date, locale), shift: slot.shift }) : dayLabel(date, locale)}</Eyebrow>
           <SheetTitle className="text-balance">
-            {t("reservas.hour.title", { time, present: slot?.present ?? 0, seats, unit: words.unit })}
+            {t("reservas.hour.title", { time: words.time(time), present: slot?.present ?? 0, seats, unit: words.unit })}
           </SheetTitle>
           <SheetDescription>{sentence}</SheetDescription>
         </SheetHeader>
@@ -65,7 +65,7 @@ export function HourPanel({ date, time, onClose }: { date: string; time: string;
             <Meter
               value={slot.present}
               max={seats}
-              label={t("reservas.hour.meter", { time })}
+              label={t("reservas.hour.meter", { theTime: words.theTime(time) })}
               labelHidden
               valueLabel={t("reservas.kpi.ofSeats", { count: slot.present, seats })}
               thresholds={{ warning: 85, danger: 100 }}
@@ -96,7 +96,7 @@ export function HourPanel({ date, time, onClose }: { date: string; time: string;
           ) : null}
 
           <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">{t("reservas.hour.arrivals", { time, bookings: words.bookings(arrivals.length) })}</h3>
+            <h3 className="text-sm font-medium">{t("reservas.hour.arrivals", { theTime: words.theTime(time), bookings: words.bookings(arrivals.length) })}</h3>
             {arrivals.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("reservas.hour.arrivals.empty")}</p>
             ) : (

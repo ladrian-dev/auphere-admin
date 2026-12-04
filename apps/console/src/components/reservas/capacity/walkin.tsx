@@ -119,7 +119,7 @@ export function WalkinBox({ onDone, onDirty, bare = false }: { onDone?: () => vo
     const { phone: written, ...rest } = contact;
     const payload = { name: name.trim(), phone: written ?? null, party_size: people, date: today, time, in_person: true, ...rest };
     const res = await write(() => addWaitlistAction({ ...payload, idempotencyKey: key.take(payload) }), {
-      success: t("reservas.walkin.waitlisted", { time }),
+      success: t("reservas.walkin.waitlisted", { theTime: words.theTime(time) }),
     });
     setBusy(false);
     if (res.ok) {
@@ -134,7 +134,7 @@ export function WalkinBox({ onDone, onDirty, bare = false }: { onDone?: () => vo
     <div className="flex min-w-0 flex-col gap-3">
       {verdict && verdict.kind !== "closed" && cap ? (
         <p className="text-xs text-muted-foreground">
-          {t("reservas.walkin.context", { time: verdict.time, present: verdict.present, seats: cap.seats })}
+          {t("reservas.walkin.context", { theTime: words.theTime(verdict.time), present: verdict.present, seats: cap.seats })}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -188,16 +188,16 @@ export function WalkinBox({ onDone, onDirty, bare = false }: { onDone?: () => vo
             </Button>
           </span>
         ) : verdict?.kind === "fits" ? (
-          t("reservas.walkin.fits", { left: verdict.leftAfter, until: verdict.until })
+          t("reservas.walkin.fits", { left: verdict.leftAfter, theTime: words.theTime(verdict.until) })
         ) : verdict?.kind === "full" ? (
           verdict.firstFit ? (
-            t("reservas.walkin.noFit", { count: people, unit: words.unitFor(people), time: verdict.firstFit })
+            t("reservas.walkin.noFit", { count: people, unit: words.unitFor(people), time: words.time(verdict.firstFit) })
           ) : (
             t("reservas.walkin.noFitToday", { count: people, unit: words.unitFor(people) })
           )
         ) : verdict?.kind === "closed" ? (
           verdict.next ? (
-            t("reservas.walkin.closed", { time: verdict.next })
+            t("reservas.walkin.closed", { theTime: words.theTime(verdict.next) })
           ) : (
             t("reservas.walkin.closedToday")
           )

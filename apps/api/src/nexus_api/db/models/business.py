@@ -130,6 +130,11 @@ class BusinessProfile(Base):
             "AND char_length(sector->>'label') BETWEEN 1 AND 40)",
             name="ck_business_profiles_sector",
         ),
+        # Spec 091 (0249, ``data-model.md`` §4b).
+        CheckConstraint(
+            "time_format IS NULL OR time_format IN ('12h','24h')",
+            name="ck_business_profiles_time_format",
+        ),
     )
 
     tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -141,6 +146,9 @@ class BusinessProfile(Base):
     country: Mapped[str | None] = mapped_column(String(2), nullable=True)
     #: IANA, validada con ``zoneinfo``.
     timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    #: Spec 091 (0249): ``'12h'`` o ``'24h'``; ``None`` es «Según el país». Se
+    #: escribe solo desde ``set_business_clock`` (research D9).
+    time_format: Mapped[str | None] = mapped_column(String(3), nullable=True)
     #: ISO 4217 de los precios del negocio (no la moneda de la bolsa).
     price_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     #: Por defecto, cierto si el país es de la UE o del EEE (research D22).

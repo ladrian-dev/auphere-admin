@@ -1,3 +1,5 @@
+import { formatTime, wallTime, zoneOrUtc, type Locale, type ZonedFormat } from "@nexus/ui";
+
 import type { InboxAuthor, InboxDetail, InboxThreadItem } from "@/lib/backend/inbox";
 
 /**
@@ -67,45 +69,62 @@ export function checkAttachment(file: { type: string; size: number }): AttachChe
 }
 
 // ── time ──────────────────────────────────────────────────────────────
+//
+// Spec 091 (T055; requisitos 6.2–6.4): every day and hour of the Inbox is the
+// business's — its zone and its format (`zone`, from `liteMe().business`) — and
+// never the browser's or the server's. Without a zone, UTC, and the header says
+// it does not know it (6.5). The same instant gives the same text anywhere.
 
-function sameDay(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-}
+type Day = { n: number; year: number };
 
-function dayBefore(d: Date): Date {
-  const out = new Date(d);
-  out.setDate(out.getDate() - 1);
-  return out;
+/** The calendar day of `at` in the business's zone (days since 1970), or `null` if it is not an instant. */
+function dayOf(at: string | Date, zone: ZonedFormat): Day | null {
+  const d = typeof at === "string" ? new Date(at) : at;
+  if (Number.isNaN(d.getTime())) return null;
+  const w = wallTime(d, zoneOrUtc(zone.timeZone));
+  return { n: Date.UTC(w.year, w.month - 1, w.day) / 86_400_000, year: w.year };
 }
 
 export type DayLabel = { kind: "today" } | { kind: "yesterday" } | { kind: "date"; text: string };
 
-/** The day separator of the thread: «Hoy», «Ayer» or the date. */
-export function dayLabel(at: string, now: Date, locale: string): DayLabel {
-  const d = new Date(at);
-  if (sameDay(d, now)) return { kind: "today" };
-  if (sameDay(d, dayBefore(now))) return { kind: "yesterday" };
-  const sameYear = d.getFullYear() === now.getFullYear();
+/** The day separator of the thread: «Hoy», «Ayer» or the date, in the business's calendar. */
+export function dayLabel(at: string, now: Date, locale: Locale, zone: ZonedFormat): DayLabel {
+  const day = dayOf(at, zone);
+  const today = dayOf(now, zone);
+  if (!day || !today) return { kind: "date", text: "—" };
+  if (day.n === today.n) return { kind: "today" };
+  if (day.n === today.n - 1) return { kind: "yesterday" };
+  const sameYear = day.year === today.year;
   return {
     kind: "date",
-    text: d.toLocaleDateString(locale, { day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }) }),
+    text: new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "long",
+      ...(sameYear ? {} : { year: "numeric" }),
+      timeZone: zoneOrUtc(zone.timeZone),
+    }).format(new Date(at)),
   };
 }
 
 /** The time in a row of the list: the hour today, then «Ayer», then the date. */
-export function listTime(at: string, now: Date, locale: string): DayLabel | { kind: "time"; text: string } {
-  const d = new Date(at);
-  if (sameDay(d, now)) return { kind: "time", text: clock(at, locale) };
-  return dayLabel(at, now, locale);
+export function listTime(at: string, now: Date, locale: Locale, zone: ZonedFormat): DayLabel | { kind: "time"; text: string } {
+  const day = dayOf(at, zone);
+  const today = dayOf(now, zone);
+  if (day && today && day.n === today.n) return { kind: "time", text: clock(at, locale, zone) };
+  return dayLabel(at, now, locale, zone);
 }
 
 /** Spec 049 (7.3): «sábado, 27 de noviembre, 11:00» — until when a person can still answer. */
-export function untilLabel(at: string, locale: string): string {
-  return new Date(at).toLocaleString(locale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+export function untilLabel(at: string, locale: Locale, zone: ZonedFormat): string {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return "—";
+  const date = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", timeZone: zoneOrUtc(zone.timeZone) }).format(d);
+  return `${date}${locale === "en" ? " at " : ", "}${clock(at, locale, zone)}`;
 }
 
-export function clock(at: string, locale: string): string {
-  return new Date(at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+/** «9:15 p. m.» or «21:15»: the hour in the business's zone and format. */
+export function clock(at: string, locale: Locale, zone: ZonedFormat): string {
+  return formatTime(at, locale, zone);
 }
 
 /** Spec 045 (R3.1): how long a conversation has waited for a person, in whole units. */
@@ -123,17 +142,17 @@ export function waitingFor(since: string, now: Date): WaitingFor | null {
   return { unit: "d", n: Math.floor(hours / 24) };
 }
 
-/** Thread items with a separator wherever the day changes. */
+/** Thread items with a separator wherever the business's day changes. */
 export type ThreadRow = { kind: "day"; key: string; at: string } | { kind: "item"; key: string; item: InboxThreadItem };
 
-export function withDaySeparators(items: InboxThreadItem[]): ThreadRow[] {
+export function withDaySeparators(items: InboxThreadItem[], zone: ZonedFormat): ThreadRow[] {
   const rows: ThreadRow[] = [];
-  let last: Date | null = null;
+  let last: number | null | undefined;
   for (const item of items) {
-    const d = new Date(item.at);
-    if (!last || !sameDay(last, d)) rows.push({ kind: "day", key: `day-${item.at}`, at: item.at });
+    const day = dayOf(item.at, zone)?.n ?? null;
+    if (last === undefined || day !== last) rows.push({ kind: "day", key: `day-${item.at}`, at: item.at });
     rows.push({ kind: "item", key: item.id, item });
-    last = d;
+    last = day;
   }
   return rows;
 }

@@ -4,10 +4,15 @@
 Por cada fila pendiente que ya toca de ``reservation_outbox`` (bajo candado,
 ``SKIP LOCKED``, 50 por pasada):
 
-1. ¿Sigue siendo verdad? Una pregunta a quien ya confirmó, o el recordatorio de
-   una reserva cancelada, no sale (``skipped`` / ``stale``, sin evento: no es un
+1. ¿Sigue siendo verdad? Una pregunta a quien ya confirmó, el recordatorio de
+   una reserva cancelada o, en Servicios, el aviso de la hora vieja de una reserva
+   movida (spec 091, 5.9) no sale (``skipped`` / ``stale``, sin evento: no es un
    fallo de aviso).
-2. A quién (spec 086): el teléfono sale de la regla única
+2. ¿Llega a tiempo? (spec 091, 5.6 y 5.14). Un aviso automático tomado pasados 15
+   min de su hora o, en Servicios, ya dentro de la franja sin avisos, no sale
+   (``skipped`` / ``late``, con ``notice_skipped`` en el historial: es una
+   decisión, no un fallo). Se mira antes de cada intento, también de un reintento.
+3. A quién (spec 086): el teléfono sale de la regla única
    (``contacts.reach.whatsapp_phone``): el de la cita; si no, el guardado del
    contacto; si no, su identificador solo si es un teléfono de WhatsApp. Nunca el
    id de Meta de Instagram o Messenger, ni un BSUID. Sin teléfono ni contacto,
@@ -15,15 +20,15 @@ Por cada fila pendiente que ya toca de ``reservation_outbox`` (bajo candado,
    ``no_channel``. Con la baja pedida (en cualquiera de los números del negocio),
    ``opted_out``. El contacto del aviso es el de ese teléfono, con la regla única
    (``find_person``): si la cita lleva el teléfono de otro contacto, a ese otro.
-3. Desde qué número: el de la conversación del agente que reservó o, si no, la
+4. Desde qué número: el de la conversación del agente que reservó o, si no, la
    línea del agente (``channel_routing``, rol ``agent``: la persona responde SÍ
    o NO al agente). Sin número, ``no_channel``.
-4. **Dentro de la ventana de 24 h, texto; fuera, la plantilla aprobada** del
+5. **Dentro de la ventana de 24 h, texto; fuera, la plantilla aprobada** del
    número para ese aviso. Sin plantilla aprobada, ``no_template``. En todos los
-   ``skipped`` (menos ``stale``), el historial de la reserva lo dice
+   ``skipped`` menos ``stale`` y ``late``, el historial de la reserva lo dice
    (``notify_failed``): nunca se da por avisado a quien no lo fue. Y nada a
    medias: un aviso que no sale no crea contacto ni conversación.
-5. Se escribe el ``Message`` pendiente (``actor_kind = system``), igual que
+6. Se escribe el ``Message`` pendiente (``actor_kind = system``), igual que
    ``cobranza_reminder_cron``; el despachador de salida lo entrega. La fila
    queda ``sent`` con su ``message_id`` y la reserva, con ``notified`` (o
    ``reminder_sent``).
@@ -117,6 +122,12 @@ class _Sender:
         notice = await automation.compose(s, self.ctx, row, now)
         if notice.stale:
             return self._skip(row, automation.SKIP_STALE, notice)
+        if notice.late:
+            # Spec 091 (5.6, 5.14): antes de cada intento, también de un reintento.
+            # Un aviso automático pasados sus 15 minutos o, en Servicios, ya dentro
+            # de la franja sin avisos, no sale: ``late`` con ``notice_skipped``, sin
+            # ``Message``.
+            return self._skip(row, automation.SKIP_LATE, notice)
         if notice.phone is None:
             # Spec 086 (4.2): un contacto sin un WhatsApp al que escribir no tiene
             # canal; sin contacto ni teléfono, falta el teléfono.

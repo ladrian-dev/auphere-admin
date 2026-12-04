@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { Badge } from "@nexus/ui";
 import type { AuditLogOut } from "@/lib/backend";
-import { fullDateTime } from "@/lib/format";
+import { fullDateTime, type BusinessZone } from "@/lib/format";
 
 /**
  * One row of the audit timeline. Renders:
@@ -17,8 +17,10 @@ import { fullDateTime } from "@/lib/format";
  *
  * The whole row is a button so clicking anywhere expands the diff —
  * matches the Stripe / Linear audit-log UX.
+ *
+ * Spec 091 (6.2): the timestamp in the business's zone and format (`zone`).
  */
-export function AuditRow({ entry }: { entry: AuditLogOut }) {
+export function AuditRow({ entry, zone }: { entry: AuditLogOut; zone: BusinessZone }) {
   const [open, setOpen] = useState(false);
   const hasDiff =
     entry.before_json !== null || entry.after_json !== null;
@@ -40,7 +42,7 @@ export function AuditRow({ entry }: { entry: AuditLogOut }) {
       >
         <div className="flex items-center gap-3 min-w-0">
           <span className="text-[10px] font-mono text-muted-foreground tabular-nums whitespace-nowrap">
-            {fullDateTime(entry.created_at)}
+            {fullDateTime(entry.created_at, zone)}
           </span>
           <Badge variant="outline" className="font-mono text-[10px]">
             {entry.actor}

@@ -26,6 +26,7 @@ from _amigable_support import (
 from nexus_api.core.tenant_context import tenant_context
 from pydantic import ValidationError
 
+from nexus_mcp.base import ToolError
 from nexus_mcp.http import HTTPConnectorUnavailable
 from nexus_mcp.servers.amigable_cobro.client import DEFAULT_BASE_URL, AmigableCobroClient
 from nexus_mcp.servers.amigable_cobro.errors import (
@@ -396,23 +397,53 @@ async def test_two_clients_with_one_name_stay_apart(tenant_ctx: Any) -> None:
     assert c.calls == [], "el saldo de un cliente no recorre el listado"
 
 
+_WHOLE = {"client_name": None, "client_phone": None, "search": None}
+
+
 async def test_a_phone_finds_its_client_in_any_format(tenant_ctx: Any) -> None:
-    c = _use([_CLIENTS])
+    # Enmienda 2.4: Amigable filtra el teléfono tal como está escrito, así que en
+    # otro formato no lo encuentra. El ranking completo sí, por los últimos dígitos.
+    c = _use([_CLIENTS], phone_filter="exact")
     out = await ClientBalance().run(ClientBalanceInput(phone="0414-111-0000"))
     assert out.match_count == 1
     match = out.matches[0]
     assert match.client_name == "Ana Gómez"
     assert match.total_pending_debt == 150.0
     assert match.pending_accounts_count == 2
-    assert c.resumen_calls[0]["client_phone"] == "0414-111-0000"
+    assert c.resumen_calls == [_WHOLE], "una sola lectura del resumen, sin filtro"
 
 
-async def test_a_document_uses_search_and_keeps_only_the_exact_one(tenant_ctx: Any) -> None:
+async def test_a_document_is_found_exactly_in_the_whole_ranking(tenant_ctx: Any) -> None:
     c = _use([_CLIENTS])
-    out = await ClientBalance().run(ClientBalanceInput(document="V-111"))
-    assert c.resumen_calls[0]["search"] == "V-111"
-    assert [m.client_name for m in out.matches] == ["Ana Gómez"]
+    out = await ClientBalance().run(ClientBalanceInput(document="v 111"))
+    assert [m.client_name for m in out.matches] == ["Ana Gómez"], "V-1110 no es V-111"
     assert out.match_count == 1
+    assert c.resumen_calls == [_WHOLE]
+
+
+async def test_a_cut_ranking_falls_back_to_amigables_filter(tenant_ctx: Any) -> None:
+    # El ranking sin filtro trae 1 de 4 deudores: Luis no está, así que se le busca
+    # con el filtro de Amigable, y lo que devuelve se compara igual.
+    c = _use([_CLIENTS], ranking_cap=1)
+    out = await ClientBalance().run(ClientBalanceInput(phone="0414-333-0000"))
+    assert [m.client_name for m in out.matches] == ["Luis Mora"]
+    assert c.resumen_calls == [
+        _WHOLE,
+        {"client_name": None, "client_phone": "0414-333-0000", "search": None},
+    ]
+
+
+async def test_a_cut_ranking_looks_a_document_up_with_search(tenant_ctx: Any) -> None:
+    c = _use([_CLIENTS], ranking_cap=1)
+    out = await ClientBalance().run(ClientBalanceInput(document="V-1110"))
+    assert [m.client_name for m in out.matches] == ["Ana Pérez"]
+    assert c.resumen_calls[1] == {"client_name": None, "client_phone": None, "search": "V-1110"}
+
+
+async def test_a_name_still_uses_amigables_partial_match(tenant_ctx: Any) -> None:
+    c = _use([_CLIENTS])
+    await ClientBalance().run(ClientBalanceInput(name="Pérez"))
+    assert c.resumen_calls == [{"client_name": "Pérez", "client_phone": None, "search": None}]
 
 
 @pytest.mark.parametrize(
@@ -449,6 +480,23 @@ async def test_the_debtor_by_phone_is_complete_when_it_adds_up(tenant_ctx: Any) 
     out = await GetDebtorByPhone().run(GetDebtorByPhoneInput(phone="+584141110000"))
     assert sorted(d.id for d in out.debts) == [11, 12]
     assert out.accounts_complete is True
+
+
+async def test_a_debtor_the_summary_misses_gets_no_balance(tenant_ctx: Any) -> None:
+    # Enmienda 2.5: el resumen no trae a Luis, pero el listado tiene una cuenta suya
+    # pendiente. Un 0 aquí sería mentira: la herramienta dice que no sabe el saldo.
+    _use([_CLIENTS], truth=[_ANA_1, _ANA_2, _ANA_P])
+    with pytest.raises(ToolError) as caught:
+        await GetDebtorByPhone().run(GetDebtorByPhoneInput(phone="+584143330000"))
+    assert "no sé su saldo" in str(caught.value)
+
+
+async def test_a_phone_with_nothing_pending_is_not_found(tenant_ctx: Any) -> None:
+    _use([[_ANA_1]], truth=[_ANA_1])
+    out = await GetDebtorByPhone().run(GetDebtorByPhoneInput(phone="+584149990000"))
+    assert out.found is False
+    assert out.total_balance == 0.0
+    assert out.debts == []
 
 
 async def test_no_summary_no_debtor_balance(tenant_ctx: Any) -> None:

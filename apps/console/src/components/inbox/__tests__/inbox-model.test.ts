@@ -74,20 +74,26 @@ describe("checkAttachment (R10.3)", () => {
 });
 
 describe("days and people", () => {
+  // Spec 091: the business's zone (here Madrid's), never the process's.
+  const zone = { timeZone: "Europe/Madrid" };
+
   it("reads today, yesterday and a date", () => {
-    expect(dayLabel("2026-10-08T09:00:00Z", NOW, "es").kind).toBe("today");
-    expect(dayLabel("2026-10-07T09:00:00Z", NOW, "es").kind).toBe("yesterday");
-    const d = dayLabel("2026-09-20T09:00:00Z", NOW, "es");
+    expect(dayLabel("2026-10-08T09:00:00Z", NOW, "es", zone).kind).toBe("today");
+    expect(dayLabel("2026-10-07T09:00:00Z", NOW, "es", zone).kind).toBe("yesterday");
+    const d = dayLabel("2026-09-20T09:00:00Z", NOW, "es", zone);
     expect(d).toEqual({ kind: "date", text: "20 de septiembre" });
-    expect(dayLabel("2025-09-20T09:00:00Z", NOW, "es")).toEqual({ kind: "date", text: "20 de septiembre de 2025" });
+    expect(dayLabel("2025-09-20T09:00:00Z", NOW, "es", zone)).toEqual({ kind: "date", text: "20 de septiembre de 2025" });
   });
 
   it("puts a separator wherever the day changes", () => {
-    const rows = withDaySeparators([
-      message({ id: "a", at: "2026-10-07T10:00:00Z" }),
-      message({ id: "b", at: "2026-10-07T11:00:00Z" }),
-      message({ id: "c", at: "2026-10-08T09:00:00Z" }),
-    ]);
+    const rows = withDaySeparators(
+      [
+        message({ id: "a", at: "2026-10-07T10:00:00Z" }),
+        message({ id: "b", at: "2026-10-07T11:00:00Z" }),
+        message({ id: "c", at: "2026-10-08T09:00:00Z" }),
+      ],
+      zone,
+    );
     expect(rows.map((r) => r.kind)).toEqual(["day", "item", "item", "day", "item"]);
   });
 

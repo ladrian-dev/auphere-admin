@@ -16,7 +16,7 @@ import { keys, unwrap } from "@/lib/query";
 import { useReservas, useWords } from "./context";
 import { formatMinutes } from "./model/dates";
 import { bookingSpan } from "./model/day-grid";
-import { eventLine, originLine } from "./model/events";
+import { eventLine, noticeWordKey, originLine } from "./model/events";
 import { actionButtons, channelKey } from "./model/vocab";
 import { BookingStatus, Initials, useWrite } from "./shared";
 
@@ -191,7 +191,7 @@ function DetailBody({
       {b.clash && b.staff ? (
         <p role="note" className="flex gap-2 rounded-md border border-status-warning-border bg-status-warning-bg px-3 py-2 text-sm text-pretty">
           <AlertTriangle className="mt-1 size-4 shrink-0 text-warning" aria-hidden="true" />
-          {t("reservas.detail.clash", { name: b.staff.name, from: b.clash.local.start, to: b.clash.local.end })}
+          {t("reservas.detail.clash", { name: b.staff.name, from: words.time(b.clash.local.start), to: words.time(b.clash.local.end) })}
         </p>
       ) : null}
 
@@ -201,7 +201,7 @@ function DetailBody({
           <span className="sr-only">{t("reservas.detail.when")}</span>
         </dt>
         <dd className="min-w-0">
-          {t("reservas.when.span", { day: words.dayTitle(b.local.date), from: b.local.start, to: b.local.end })}
+          {t("reservas.when.span", { day: words.dayTitle(b.local.date), from: words.time(b.local.start), to: words.time(b.local.end) })}
           <span className="text-muted-foreground"> · {formatMinutes(span.to - span.from)}</span>
         </dd>
         {b.staff ? (
@@ -295,6 +295,7 @@ function History({ detail: b }: { detail: BookingDetail }) {
     },
     why: (w: string) => t(`reservas.why.${WHY.has(w) ? w : "send_failed"}` as MessageKey),
     channel: (c: string) => t(channelKey(c as Booking["channel"])),
+    notice: (n: 1 | 2 | null) => t(noticeWordKey(n)),
   };
   const events = [...b.events].sort((x, y) => y.at.localeCompare(x.at));
   return (

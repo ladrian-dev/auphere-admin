@@ -199,6 +199,12 @@ export type Tenant = {
   status: TenantStatus;
   market: string | null;
   timezone: string;
+  /**
+   * Spec 091 (D7): the business's effective time format, on the detail
+   * (`GET /admin/tenants/{id}`). Absent in the lists that mix businesses,
+   * which paint in UTC; a missing one reads as 24 h.
+   */
+  clock?: "12h" | "24h" | null;
   business_hours: Record<string, unknown> | null;
   owner_phone: string | null;
   owner_email: string | null;

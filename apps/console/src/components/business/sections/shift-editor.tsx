@@ -3,20 +3,28 @@
 import { Plus, X } from "lucide-react";
 import * as React from "react";
 
-import { Button, Input } from "@nexus/ui";
+import { Button, TimeField, type ClockFormat } from "@nexus/ui";
 
-import { useT } from "@/i18n/client";
+import { timeLabel } from "@/components/reservas/model/dates";
+import { useLocale, useT } from "@/i18n/client";
 
 import { MAX_SHIFTS, isOvernight, newKey, type DraftShift } from "./hours-model";
 
 const DASH = "–";
 
-/** «09:00–14:00» y, si cierra al día siguiente, su rótulo. */
-export function ShiftText({ open, close }: { open: string; close: string }) {
+/**
+ * «09:00–14:00» (24 h) o «9:00 a. m. – 2:00 p. m.» (12 h, spec 091) y, si
+ * cierra al día siguiente, su rótulo.
+ */
+export function ShiftText({ open, close, clock }: { open: string; close: string; clock: ClockFormat }) {
   const t = useT();
+  const language = useLocale();
+  const style = { clock, language };
+  // En 12 h cada hora lleva su «a. m.»: el guion sin espacios las pegaría.
+  const dash = clock === "12h" ? ` ${DASH} ` : DASH;
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2">
-      <span className="tabular-nums">{`${open}${DASH}${close}`}</span>
+      <span className="tabular-nums">{`${timeLabel(open, style)}${dash}${timeLabel(close, style)}`}</span>
       {isOvernight(open, close) ? <span className="text-xs text-muted-foreground">{t("business.hours.overnight")}</span> : null}
     </span>
   );
@@ -26,6 +34,10 @@ export function ShiftText({ open, close }: { open: string; close: string }) {
  * Los turnos de un día (o de un bloque): abrir y cerrar, «Nocturno · cierra al
  * día siguiente» cuando el cierre es igual o anterior a la apertura, añadir
  * hasta {@link MAX_SHIFTS} y quitar. Sin turnos, el día está cerrado.
+ *
+ * Spec 091 (2.2): las horas se escriben a mano («3pm», «15:00», «3 de la
+ * tarde») y se leen en el formato del negocio (`clock`). El cierre acepta
+ * «24:00» o «medianoche», que es como la API guarda el cierre a medianoche.
  */
 export function ShiftEditor({
   legend,
@@ -33,6 +45,7 @@ export function ShiftEditor({
   onChange,
   canWrite,
   note,
+  clock,
 }: {
   legend: string;
   shifts: DraftShift[];
@@ -40,8 +53,11 @@ export function ShiftEditor({
   canWrite: boolean;
   /** Spec 056 (5.5): «Revísalo» junto al nombre del día. */
   note?: React.ReactNode;
+  /** El formato del negocio, de la API (spec 091). */
+  clock: ClockFormat;
 }) {
   const t = useT();
+  const language = useLocale();
   const base = React.useId();
   const full = shifts.length >= MAX_SHIFTS;
 
@@ -65,32 +81,33 @@ export function ShiftEditor({
               const openId = `${base}-${n}-open`;
               const closeId = `${base}-${n}-close`;
               return (
-                <div key={s.key} className="flex min-w-0 flex-wrap items-center gap-2">
-                  <label htmlFor={openId} className="sr-only">
-                    {t("business.hours.open", { n })}
-                  </label>
-                  <Input
+                <div key={s.key} className="flex min-w-0 flex-wrap items-start gap-2">
+                  <TimeField
                     id={openId}
-                    type="time"
-                    step={300}
+                    label={t("business.hours.open", { n })}
+                    hideLabel
                     value={s.open}
-                    onChange={(e) => update(i, { open: e.target.value })}
-                    className="w-28"
+                    onValueChange={(open) => update(i, { open })}
+                    clock={clock}
+                    language={language}
+                    className={clock === "12h" ? "w-32" : "w-28"}
                   />
-                  <span aria-hidden="true">{DASH}</span>
-                  <label htmlFor={closeId} className="sr-only">
-                    {t("business.hours.close", { n })}
-                  </label>
-                  <Input
+                  <span aria-hidden="true" className="pt-2">
+                    {DASH}
+                  </span>
+                  <TimeField
                     id={closeId}
-                    type="time"
-                    step={300}
-                    value={s.close === "24:00" ? "00:00" : s.close}
-                    onChange={(e) => update(i, { close: e.target.value })}
-                    className="w-28"
+                    label={t("business.hours.close", { n })}
+                    hideLabel
+                    value={s.close}
+                    onValueChange={(close) => update(i, { close })}
+                    clock={clock}
+                    language={language}
+                    allowEndOfDay
+                    className={clock === "12h" ? "w-32" : "w-28"}
                   />
                   {isOvernight(s.open, s.close) ? (
-                    <span className="text-xs text-muted-foreground">{t("business.hours.overnight")}</span>
+                    <span className="pt-2 text-xs text-muted-foreground">{t("business.hours.overnight")}</span>
                   ) : null}
                   <Button
                     type="button"
@@ -106,7 +123,7 @@ export function ShiftEditor({
             })
           : shifts.map((s) => (
               <p key={s.key} className="text-sm">
-                <ShiftText open={s.open} close={s.close} />
+                <ShiftText open={s.open} close={s.close} clock={clock} />
               </p>
             ))}
         {canWrite ? (

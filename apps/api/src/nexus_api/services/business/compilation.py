@@ -32,9 +32,9 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import sqlalchemy as sa
 import structlog
@@ -52,6 +52,11 @@ from nexus_api.db.models import (
     Tenant,
 )
 from nexus_api.db.models.business import BusinessProfile
+
+if TYPE_CHECKING:
+    from nexus_api.services.business.clock import BusinessClock
+    from nexus_api.services.business.hours import SpecialDay
+    from nexus_api.services.business.profile import ClockFormat
 
 log = structlog.get_logger(__name__)
 
@@ -111,6 +116,11 @@ class Facts:
     services: tuple[str, ...] = ()
     policies: tuple[tuple[str, str], ...] = ()
     faqs: tuple[tuple[str, str], ...] = field(default=())
+    #: Spec 091 (research D4 y D6): el formato **efectivo** del negocio (el de la
+    #: ficha si lo eligió; si no, el de su país). No se escribe en el bloque: el
+    #: horario ya va dicho en él, y la línea de formato la pone ``now_note`` en
+    #: cada turno. Lo lee la revisión del constructor (``incoherences``).
+    clock: ClockFormat = "24h"
 
 
 def render_facts(facts: Facts) -> str:
@@ -170,10 +180,35 @@ def _date(d: Any) -> str:
     return f"{d.day:02d}/{d.month:02d}/{d.year}"
 
 
+def special_date_line(
+    sp: SpecialDay,
+    *,
+    names: Mapping[uuid.UUID, str],
+    locale: str,
+    clock: BusinessClock | None = None,
+) -> str:
+    """Una línea de «Fechas especiales»: «24/12/2026 (Nochebuena): de 10:00 a
+    14:00.». Con el reloj del negocio, sus turnos en su formato (spec 091); en
+    12 h, el punto de «p. m.» cierra también la línea. En 24 h, la de hoy."""
+    from nexus_api.services.business import hours
+
+    when = _date(sp.date_from)
+    if sp.date_to != sp.date_from:
+        when += f" a {_date(sp.date_to)}"
+    if sp.name:
+        when += f" ({sp.name})"
+    what = "cerrado" if sp.closed else hours.shifts_text(sp.shifts, locale=locale, clock=clock)
+    place = names.get(sp.location_id) if sp.location_id is not None else None
+    where = f" · solo en {place}" if place is not None else ""
+    end = "" if not where and what.endswith(".") else "."
+    return f"{when}: {what}{where}{end}"
+
+
 async def load_facts(session: AsyncSession, agent: Agent) -> Facts:
     """La ficha del cliente del contexto, para ``agent``: sus servicios, no los
     de sus hermanos (garantía 9)."""
     from nexus_api.services.business import faqs, hours, locations, services_catalog
+    from nexus_api.services.business.clock import BusinessClock
     from nexus_api.services.business.special_dates import list_special_dates
 
     tenant_id = require_current_tenant()
@@ -181,20 +216,20 @@ async def load_facts(session: AsyncSession, agent: Agent) -> Facts:
     profile = await session.get(BusinessProfile, tenant_id)
     locale = await hours.business_locale(session, tenant_id)
     business = await hours.load_hours(session, tenant_id=tenant_id)
+    # Spec 091 (research D4): el horario se dice en el formato efectivo del
+    # negocio, el que también lee ``load_clock`` (país y ``time_format``).
+    clock = BusinessClock.of(
+        business.timezone,
+        country=profile.country if profile else None,
+        chosen=profile.time_format if profile else None,
+    )
 
     names = {loc.id: loc.name for loc in await locations.list_locations(session, archived=True)}
     specials: list[str] = []
     for _row, sp in await list_special_dates(session):
         if sp is None:
             continue
-        when = _date(sp.date_from)
-        if sp.date_to != sp.date_from:
-            when += f" a {_date(sp.date_to)}"
-        if sp.name:
-            when += f" ({sp.name})"
-        what = "cerrado" if sp.closed else hours.shifts_text(sp.shifts, locale=locale)
-        where = f" · solo en {names[sp.location_id]}" if sp.location_id in names else ""
-        specials.append(f"{when}: {what}{where}.")
+        specials.append(special_date_line(sp, names=names, locale=locale, clock=clock))
 
     places: list[str] = []
     own = await locations.with_own_hours(session)
@@ -206,7 +241,7 @@ async def load_facts(session: AsyncSession, agent: Agent) -> Facts:
             parts.append(loc.phone_e164)
         if loc.id in own:
             week = await hours.load_week(session, location_id=loc.id, tenant_id=tenant_id)
-            parts.append(f"Horario propio: {hours.phrase(week, locale=locale)}")
+            parts.append(f"Horario propio: {hours.phrase(week, locale=locale, clock=clock)}")
         else:
             parts.append("Horario: el del negocio")
         places.append(" · ".join(parts))
@@ -235,12 +270,13 @@ async def load_facts(session: AsyncSession, agent: Agent) -> Facts:
         niche=profile.niche if profile else "",
         info=(profile.info or "") if profile else "",
         timezone=business.timezone,
-        hours=hours.phrase(business.week, locale=locale),
+        hours=hours.phrase(business.week, locale=locale, clock=clock),
         special_dates=tuple(specials),
         locations=tuple(places),
         services=tuple(offered),
         policies=tuple((label, str(policy[key])) for key, label in _POLICIES if policy.get(key)),
         faqs=tuple((f.q, f.a) for f in await faqs.list_faqs(session) if not f.suggested),
+        clock=clock.clock,
     )
 
 
@@ -368,5 +404,6 @@ __all__ = [
     "recompile_active_versions",
     "render_facts",
     "sha256",
+    "special_date_line",
     "tools_hash",
 ]

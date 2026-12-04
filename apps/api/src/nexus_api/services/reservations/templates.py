@@ -5,7 +5,8 @@ requisito 15; ``contracts/worker-y-avisos.md`` §Plantillas).
 texto de partida, sus variables con nombre y una muestra por variable; idioma
 ``es``, categoría UTILITY. ``automation.TEMPLATE_VARIABLES`` —lo que el outbox
 manda con cada una— sale de aquí: lo que se pide a Meta y lo que se le manda
-no pueden separarse (15.8).
+no pueden separarse (15.8). La muestra de ``{{cuando}}`` dice la hora como el
+negocio que pide la plantilla (spec 091, 4.4); los cuerpos no cambian (4.3).
 
 **La pasada** (:func:`ensure_templates`), dentro de la sesión acotada al cliente
 (``reservation-templates-cron``, cada 15 min):
@@ -45,7 +46,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal, Protocol
 
 import sqlalchemy as sa
@@ -64,6 +65,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexus_api.core.tenant_context import require_current_tenant
 from nexus_api.db.models import ClientAccess, TenantCredentials, WhatsAppTemplateStatus
 from nexus_api.repositories.audit import AuditRepository
+from nexus_api.services.business.clock import load_clock, when_said
+from nexus_api.services.business.profile import ClockFormat
 from nexus_api.services.whatsapp_templates import invalidate_template_cache
 
 log = structlog.get_logger(__name__)
@@ -116,29 +119,50 @@ def is_spanish(language: str | None) -> bool:
 # ── el catálogo ─────────────────────────────────────────────────────────────
 
 
+#: La cita de la muestra de ``{{cuando}}``: el jueves 23 a las 20:30, dicha una
+#: semana antes (ni «hoy» ni «mañana»).
+_SAMPLE_AT: Final = datetime(2026, 4, 23, 20, 30, tzinfo=UTC)
+
+
+def examples(clock: ClockFormat = "24h") -> dict[str, str]:
+    """Una muestra por variable para Meta. La de ``{{cuando}}`` lleva el formato
+    del negocio que pide la plantilla (spec 091, 4.4): «el jueves 23 a las 8:30
+    p. m.» en 12 h y «el jueves 23 a las 20:30» en 24 h, la de siempre."""
+    return {
+        "nombre": "Camila",
+        "negocio": "Barbería Centro",
+        "cuando": when_said(
+            _SAMPLE_AT, now=_SAMPLE_AT - timedelta(days=7), zone=UTC, clock=clock, language="es"
+        ),
+        "detalle": "Corte con Lucía",
+        "minutos": "15",
+    }
+
+
 @dataclass(frozen=True, eq=False)
 class TemplateSpec:
-    """Una plantilla del contrato: su nombre, su texto y una muestra por variable."""
+    """Una plantilla del contrato: su nombre y su texto. La muestra de cada
+    variable sale de :func:`examples` al pedirla, con el formato del negocio."""
 
     name: str
     body: str
-    examples: Mapping[str, str]
 
     @property
     def variables(self) -> tuple[str, ...]:
         return variables_of(self.body)
 
-    def create_payload(self) -> dict[str, Any]:
+    def create_payload(self, clock: ClockFormat = "24h") -> dict[str, Any]:
         """Lo que se manda a ``POST /{waba_id}/message_templates``. Lo arma el
         mismo esquema que usa el formulario de plantillas de la consola."""
         from nexus_api.api.console.schemas_channels import TemplateCreateIn
 
+        sample = examples(clock)
         form = TemplateCreateIn(
             name=self.name,
             language=LANGUAGE,
             category=CATEGORY,
             body_text=self.body,
-            examples=dict(self.examples),
+            examples={v: sample[v] for v in self.variables},
         )
         return {
             "name": self.name,
@@ -149,19 +173,8 @@ class TemplateSpec:
         }
 
 
-_EXAMPLES: Final[Mapping[str, str]] = {
-    "nombre": "Camila",
-    "negocio": "Barbería Centro",
-    "cuando": "el jueves 23 a las 20:30",
-    "detalle": "Corte con Lucía",
-    "minutos": "15",
-}
-
-
 def _spec(name: str, body: str) -> TemplateSpec:
-    return TemplateSpec(
-        name=name, body=body, examples={v: _EXAMPLES[v] for v in variables_of(body)}
-    )
+    return TemplateSpec(name=name, body=body)
 
 
 #: Los textos de partida del contrato, con dos arreglos de la enmienda del
@@ -415,6 +428,7 @@ async def ensure_templates(
 
     out = Outcome()
     audit = AuditRepository(session)
+    clock = (await load_clock(session)).clock
     for spec in missing:
         there = live.get(spec.name)
         if there is not None:
@@ -432,7 +446,7 @@ async def ensure_templates(
             )
             out.existing.append(spec.name)
             continue
-        payload = spec.create_payload()
+        payload = spec.create_payload(clock)
         try:
             result = await client.create_template(
                 waba_id=creds.waba_id, access_token=creds.bisuat, **payload
@@ -647,6 +661,7 @@ __all__ = [
     "TemplatesClient",
     "TemplatesView",
     "ensure_templates",
+    "examples",
     "is_spanish",
     "rejection_of",
     "state_of",

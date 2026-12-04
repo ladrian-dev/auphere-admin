@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Any, ClassVar
 
@@ -73,7 +73,6 @@ class CountingReserve(ToolBase):
                 date=date(2026, 11, 13),
                 start="18:00",
                 end="18:30",
-                starts_at=datetime(2026, 11, 13, 17, 0, tzinfo=UTC),
                 party_size=1,
                 service_name="Corte",
             )

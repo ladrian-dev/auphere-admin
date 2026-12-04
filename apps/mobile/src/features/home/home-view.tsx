@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 
 import type { Conversation, Counts, Home } from "@/api/endpoints";
 import type { Locale, T } from "@/i18n/t";
+import { bizClockOf } from "@/lib/biz-clock";
 import { formatNumber } from "@/lib/format";
 import { Card } from "@/ui/card";
 import { Icon, icons } from "@/ui/icon";
@@ -75,6 +76,8 @@ export function HomeView({
 
   if (home === null) return <ErrorState body={t("common.error.backend")} onRetry={onRetry} />;
 
+  // Spec 091 (R6.1): the month is the business's; the phone's zone only without `business`.
+  const zone = bizClockOf(me.business).timeZone;
   const tiles = homeTiles({
     home,
     modules,
@@ -84,6 +87,7 @@ export function HomeView({
     t,
     locale,
     now,
+    timeZone: zone,
     onReservas,
     onInbox,
     onUsage,
@@ -140,7 +144,7 @@ export function HomeView({
       </View>
       <View style={styles.foot}>
         {someoneWaits && hasInbox ? null : calm ? (
-          <CalmCard body={balanceLastsMonth(home.balance, now) ? t("v13.home.calm.body") : t("v13.home.calm.body.noBalance")} t={t} />
+          <CalmCard body={balanceLastsMonth(home.balance, now, zone) ? t("v13.home.calm.body") : t("v13.home.calm.body.noBalance")} t={t} />
         ) : null}
       </View>
     </View>

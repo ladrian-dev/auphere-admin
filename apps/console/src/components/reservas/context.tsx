@@ -17,7 +17,7 @@ import type {
   WaitlistPage,
 } from "@/lib/backend/reservas";
 
-import { capitalize, instantLocal, relativeDay } from "./model/dates";
+import { capitalize, instantLocal, isOneOClock, relativeDay, timeLabel } from "./model/dates";
 import type { ReservasUrl } from "./model/url-state";
 import { kindOf } from "./model/vocab";
 
@@ -120,15 +120,26 @@ export function useWords() {
     };
     /** «Hoy», «Mañana», «Jue 8» — a chip or a heading. */
     const dayTitle = (date: string) => capitalize(relativeDay(date, today, locale, rel));
-    const at = (date: string, time: string) => t("reservas.when.at", { day: day(date), time });
+    /** «3:00 p. m.» or «15:00»: an `HH:MM` of the business in its format (spec 091, 1.4). */
+    const time = (hhmm: string) => timeLabel(hhmm, { clock: settings.clock, language: locale });
+    /**
+     * The hour with its article where the language has one: «las 3:00 p. m.»,
+     * «la 1:00 p. m.» (only the 1 in 12 h, contracts/clock.md), «las 15:00»;
+     * «3:00 PM» in English. The sentences that say «a las…», «hasta las…» take
+     * it as `{theTime}`.
+     */
+    const theTime = (hhmm: string) =>
+      t(isOneOClock(hhmm, { clock: settings.clock }) ? "reservas.when.theTime.one" : "reservas.when.theTime", { time: time(hhmm) });
+    /** «mañana a las 10:00», «hoy a la 1:00 p. m.». */
+    const at = (date: string, hhmm: string) => t("reservas.when.at", { day: day(date), theTime: theTime(hhmm) });
     const instant = (iso: string) => {
       const local = instantLocal(iso, settings.timezone);
-      return t("reservas.when.instant", { day: day(local.date), time: local.time });
+      return t("reservas.when.instant", { day: day(local.date), time: time(local.time) });
     };
     const unitKeyFor = (n: number) => (n === 1 ? `reservas.kind.${kind}.one` : `reservas.kind.${kind}.unit`) as MessageKey;
     /** «4 comensales», «1 plaza». */
     const people = (n: number) => t("reservas.people", { count: n, unit: t(unitKeyFor(n)) });
     const bookings = (n: number) => (n === 1 ? t("reservas.count.bookings.one") : t("reservas.count.bookings.other", { count: n }));
-    return { day, dayTitle, at, instant, people, bookings, unit: t(unitKeyFor(2)), unitFor: (n: number) => t(unitKeyFor(n)) };
-  }, [t, locale, today, settings.timezone, kind]);
+    return { day, dayTitle, time, theTime, at, instant, people, bookings, unit: t(unitKeyFor(2)), unitFor: (n: number) => t(unitKeyFor(n)) };
+  }, [t, locale, today, settings.timezone, settings.clock, kind]);
 }

@@ -21,6 +21,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
+from nexus_api.services.business.clock import ClockFormat, ClockLanguage, time_said
+
 #: Lo más largo que viaja de un texto libre (R9.2).
 MAX_TEXT = 100
 
@@ -183,14 +185,27 @@ _DAYS = {
 
 
 def reservas(
-    *, kind: str, at: datetime, party: int | None, changed: bool, locale: str
+    *,
+    kind: str,
+    at: datetime,
+    party: int | None,
+    changed: bool,
+    locale: str,
+    clock: ClockFormat = "24h",
 ) -> NoticeText:
     """Spec 043: los avisos de Reservas. La hora y, en Aforo, cuántos; **nunca**
-    el nombre del cliente final ni la nota (R9.2 de la 031)."""
+    el nombre del cliente final ni la nota (R9.2 de la 031).
+
+    ``at`` llega en la hora del negocio, y la hora se dice en su formato
+    (``clock``, spec 091) con las palabras del idioma del teléfono: «4:00 p. m.»,
+    «4:00 PM» o «16:00»."""
     lang = _lang(locale)
     en = lang == "en"
+    language: ClockLanguage = "en" if en else "es"
     day = _DAYS[lang][at.weekday()]
-    hour = at.strftime("%H:%M")
+    hour = time_said(at.hour, at.minute, clock=clock, language=language)
+    # «a la 1:00 p. m.»: la 1 en 12 h; en 24 h, «a las 13:00», como siempre.
+    the = "la" if clock == "12h" and at.hour % 12 == 1 else "las"
     people = ""
     if party is not None:
         people = f" · {party} people" if en else f" · {party} personas"
@@ -203,7 +218,7 @@ def reservas(
         body = (
             f"The agent booked {day} {at.day} at {hour}{people}"
             if en
-            else f"El agente reservó para el {day} {at.day} a las {hour}{people}"
+            else f"El agente reservó para el {day} {at.day} a {the} {hour}{people}"
         )
         return NoticeText(title=title, body=body)
     if kind == "reservas.cancelled_today":
@@ -211,11 +226,11 @@ def reservas(
             title="Today's cancellation" if en else "Cancelación de hoy",
             body=f"The {hour} booking is free again{people}"
             if en
-            else f"Se liberó la reserva de las {hour}{people}",
+            else f"Se liberó la reserva de {the} {hour}{people}",
         )
     return NoticeText(
         title="Waitlist" if en else "Lista de espera",
-        body=f"Someone took the {hour} slot" if en else f"Alguien aceptó el hueco de las {hour}",
+        body=f"Someone took the {hour} slot" if en else f"Alguien aceptó el hueco de {the} {hour}",
     )
 
 

@@ -78,6 +78,7 @@ from nexus_api.core.tenant_context import (
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import TurnSource
 from nexus_api.services.activations import ToolPolicy, allowed_names
+from nexus_api.services.business.clock import BusinessClock
 from nexus_api.services.inbox_stream import publish_inbox_event
 from nexus_api.services.router_catalog import CatalogSnapshot, ProfilePolicy, record_anomaly
 from nexus_mcp import MCPRegistry, build_default_registry
@@ -1557,6 +1558,7 @@ def make_classify_node(loader: AgentLoader, llm: LLMRouter) -> NodeFn:
                 tenant_id,
                 state.get("conversation_id"),
                 exclude_message_id=state.get("inbound_message_id"),
+                clock=_business_clock_of(bundle),
             )
             routed = await _classify_routed(state, bundle, history, llm)
             if routed is not None:
@@ -1658,6 +1660,31 @@ _GENDER_NEUTRAL_NOTE = (
 )
 
 
+def _turn_now_note(bundle: AgentBundle) -> str:
+    """The turn's date and hour in the business's format (spec 091, research D4).
+
+    A business in 24 h makes the call of before 091, with the zone alone, and gets
+    the same bytes; only one in 12 h passes its ``clock``. Whatever stands in for
+    ``_now_note`` (the tests replace it with a one-argument function) sees the call
+    it always saw unless the business speaks in 12 h."""
+    if bundle.clock == "24h":
+        return _now_note(bundle.timezone)
+    return _now_note(bundle.timezone, clock=bundle.clock)
+
+
+def _business_clock_of(bundle: AgentBundle) -> BusinessClock:
+    """The business's zone and format together, for the hours the turn writes
+    besides ``now_note`` (the tool note, spec 091 T025). The language is the one of
+    the turn's notes, Spanish, like ``now_note``; an unknown zone falls back to UTC.
+
+    Read with ``getattr``: the classify node is also driven with stand-ins of the
+    bundle that only carry what it read before 091 (``model_bindings``,
+    ``policies``). Those get UTC in 24 h."""
+    return BusinessClock.of(
+        getattr(bundle, "timezone", None), country=None, chosen=getattr(bundle, "clock", None)
+    )
+
+
 def _build_handler_messages(
     state: AgentState,
     bundle: AgentBundle,
@@ -1680,10 +1707,15 @@ def _build_handler_messages(
             "role": "system",
             "content": _channel_format_note(state.get("channel_type") or "whatsapp"),
         },
-        {"role": "system", "content": _now_note(bundle.timezone)},
+        {"role": "system", "content": _turn_now_note(bundle)},
         {"role": "system", "content": _GENDER_NEUTRAL_NOTE},
     ]
-    operating_policy = render_operating_policy_block(bundle.policies)
+    # Spec 091 (7.2): the clock always goes, so «open or closed right now» is read in
+    # the business's zone; the policy only changes its wording for a business in 12 h.
+    operating_policy = render_operating_policy_block(
+        bundle.policies,
+        business=_business_clock_of(bundle),
+    )
     if operating_policy:
         messages.append({"role": "system", "content": operating_policy})
     if kg_snapshot:
@@ -2814,6 +2846,7 @@ async def _load_recent_history(
     *,
     exclude_message_id: str | None = None,
     limit: int = 20,
+    clock: BusinessClock | None = None,
 ) -> list[dict[str, str]]:
     """Load the recent turns of a conversation as LLM ``messages``.
 
@@ -2830,6 +2863,9 @@ async def _load_recent_history(
     before the graph runs, and the caller appends the live ``user_message``
     itself. Returns ``[]`` when there is no conversation yet (first turn),
     so the single-turn path is unchanged.
+
+    ``clock`` is the business's (spec 091): the note of the tools already used
+    says when each one ran in its zone and format. Without one, in UTC as before.
     """
     if not conversation_id:
         return []
@@ -2888,7 +2924,7 @@ async def _load_recent_history(
             continue
         role = "user" if m.direction == MessageDirection.INBOUND else "assistant"
         history.append({"role": role, "content": content})
-    note = _tools_already_used(done)
+    note = _tools_already_used(done, clock=clock)
     notes = [note] if note else []
     if cut is not None and cut[0] is not None:
         notes.append(_contact_note(cut[1]))
@@ -3039,11 +3075,34 @@ def _contact_note(raw_name: str | None) -> dict[str, str]:
 _TOOLS_REMEMBERED: Final = 10
 
 
-def _tools_already_used(turns: Iterable[Iterable[Any]]) -> dict[str, str] | None:
+def _when_it_ran(executed_at: str, clock: BusinessClock | None) -> str:
+    """When a tool ran, as the start of its line in the tool note.
+
+    Spec 091 (requisito 3.3): with the business's clock, the local date and the
+    hour as the business says it («2026-11-04 2:27 p. m. · »), never «UTC». An
+    envelope's time is ``datetime.now(UTC).isoformat()`` (``nexus_mcp.base``): one
+    without an offset is UTC, and one empty or unreadable says no time rather than
+    a wrong one. Without a clock, the UTC line of before 091."""
+    if clock is None:
+        return f"{executed_at[:16].replace('T', ' ')} UTC · "
+    try:
+        at = datetime.fromisoformat(executed_at)
+    except ValueError:
+        return ""
+    if at.tzinfo is None or at.utcoffset() is None:
+        at = at.replace(tzinfo=UTC)
+    local = clock.local(at)
+    return f"{local.date().isoformat()} {clock.time_said(local.hour, local.minute)} · "
+
+
+def _tools_already_used(
+    turns: Iterable[Iterable[Any]], *, clock: BusinessClock | None = None
+) -> dict[str, str] | None:
     """What the agent did with its tools earlier in the conversation, as a system
     note. History only keeps the text of each message, so a later turn read its own
     «your appointment is booked» with nothing behind it and took it back. Only the
-    tool, its status and when: never its arguments nor what it returned."""
+    tool, its status and when: never its arguments nor what it returned. «When» is
+    in the business's zone and format if ``clock`` is given (spec 091)."""
     seen: dict[tuple[str, str], str] = {}
     for calls in turns:
         for call in calls:
@@ -3055,7 +3114,7 @@ def _tools_already_used(turns: Iterable[Iterable[Any]]) -> dict[str, str] | None
     if not seen:
         return None
     lines = [
-        f"- {executed_at[:16].replace('T', ' ')} UTC · {tool}: {status}"
+        f"- {_when_it_ran(executed_at, clock)}{tool}: {status}"
         for (tool, executed_at), status in list(seen.items())[-_TOOLS_REMEMBERED:]
     ]
     return {

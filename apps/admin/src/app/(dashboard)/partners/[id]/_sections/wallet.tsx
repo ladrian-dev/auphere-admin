@@ -19,7 +19,7 @@ import {
 } from "@nexus/ui";
 
 import { backend } from "@/lib/backend";
-import { formatCents, fullDateTime } from "@/lib/format";
+import { formatCents, utcDateTime } from "@/lib/format";
 import { LEDGER_KIND_LABEL, isCredit } from "@/lib/money";
 
 import { RechargeWalletForm } from "./recharge-form";
@@ -134,7 +134,8 @@ export default async function PartnerWalletPage({ params }: { params: Promise<{ 
                 <TableBody>
                   {ledger.map((row) => (
                     <TableRow key={row.id}>
-                      <TableCell className="text-sm text-muted-foreground tabular-nums">{fullDateTime(row.created_at)}</TableCell>
+                      {/* Spec 091 (6.2): one row per client, each in its own zone, so UTC, labelled. */}
+                      <TableCell className="text-sm text-muted-foreground tabular-nums">{utcDateTime(row.created_at)}</TableCell>
                       <TableCell className="text-sm">{LEDGER_KIND_LABEL[row.kind] ?? row.kind}</TableCell>
                       <TableCell className="hidden md:table-cell text-sm">
                         {row.tenant_id ? (

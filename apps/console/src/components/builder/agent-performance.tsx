@@ -13,9 +13,11 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  ZoneNote,
   cn,
   formatDateTime,
   formatNumber,
+  type ZonedFormat,
 } from "@nexus/ui";
 
 import { conversationsAction, performanceAction } from "@/app/(console)/clients/[ref]/agents/improve-actions";
@@ -40,6 +42,9 @@ const SERVER_ACTIONS: PerformanceActions = {
 
 /** El resumen de arriba es de 30 días (51.1 y 63.2), elija lo que elija la gráfica. */
 const SUMMARY_DAYS = 30;
+
+/** No zone given: the business's zone is not known (6.5). */
+const UNKNOWN_ZONE: ZonedFormat = { timeZone: null };
 
 /**
  * La pestaña Rendimiento del agente (spec 047, T174; requisitos 51.1 y 51.2),
@@ -66,6 +71,7 @@ export function AgentPerformancePanel({
   cap = null,
   suggestions = null,
   actions = SERVER_ACTIONS,
+  zone = UNKNOWN_ZONE,
 }: {
   refId: string;
   agentId: string;
@@ -76,6 +82,11 @@ export function AgentPerformancePanel({
   /** La columna derecha: «Correcciones del negocio» (spec 047, 51.7). */
   suggestions?: React.ReactNode;
   actions?: PerformanceActions;
+  /**
+   * Spec 091 (6.2, 6.5): the business's zone and clock (`ClientDetailV2`), for the
+   * start of each conversation. Missing: unknown — UTC, and the list says so.
+   */
+  zone?: ZonedFormat;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -244,6 +255,7 @@ export function AgentPerformancePanel({
           <div className="grid gap-1">
             <h3 className="text-sm font-semibold">{t("improve.conversations.title")}</h3>
             <p className="text-xs text-pretty text-muted-foreground">{t("improve.conversations.privacy")}</p>
+            <ZoneNote timeZone={zone.timeZone} language={locale} />
           </div>
           {page === null ? (
             <ErrorState className="py-6" title={t("improve.conversations.error")} onRetry={() => void more(true)} retryLabel={t("improve.retry")} />
@@ -276,7 +288,7 @@ export function AgentPerformancePanel({
                       const reason = reasonKey(c.handoff_reason);
                       return (
                         <TableRow key={c.id}>
-                          <TableCell className="whitespace-nowrap tabular-nums">{formatDateTime(c.started_at, locale)}</TableCell>
+                          <TableCell className="whitespace-nowrap tabular-nums">{formatDateTime(c.started_at, locale, zone)}</TableCell>
                           <TableCell>{channelLabel(t, c.channel_type)}</TableCell>
                           <TableCell className="tabular-nums">{durationText(t, c.duration_seconds)}</TableCell>
                           <TableCell className="text-right tabular-nums">{n(c.messages_count)}</TableCell>

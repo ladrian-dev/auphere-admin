@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge, Button, Card, EmptyState, Money } from "@nexus/ui";
+import { Badge, Button, Card, EmptyState, Money, type ClockFormat } from "@nexus/ui";
 import * as React from "react";
 
 import { useT } from "@/i18n/client";
@@ -25,6 +25,7 @@ export function RunThread({
   first,
   canRun,
   timezone,
+  clock,
   locale,
 }: {
   refId: string;
@@ -32,6 +33,8 @@ export function RunThread({
   first: ScheduleRunPage;
   canRun: boolean;
   timezone: string;
+  /** Spec 091: el formato del negocio, de la API. */
+  clock: ClockFormat;
   locale: string;
 }) {
   const t = useT();
@@ -100,7 +103,7 @@ export function RunThread({
         <ol className="space-y-3">
           {runs.map((run) => (
             <li key={run.id}>
-              <RunCard run={run} timezone={timezone} locale={locale} />
+              <RunCard run={run} timezone={timezone} clock={clock} locale={locale} />
             </li>
           ))}
         </ol>
@@ -125,10 +128,12 @@ const TONE: Record<ScheduleRun["status"], "default" | "secondary" | "destructive
 function RunCard({
   run,
   timezone,
+  clock,
   locale,
 }: {
   run: ScheduleRun;
   timezone: string;
+  clock: ClockFormat;
   locale: string;
 }) {
   const t = useT();
@@ -136,7 +141,7 @@ function RunCard({
     <Card className="space-y-2 p-4">
       <header className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <time dateTime={run.scheduled_for} className="tabular-nums">
-          {atTheBusiness(run.scheduled_for, timezone, locale)}
+          {atTheBusiness(run.scheduled_for, timezone, locale, clock)}
         </time>
         <Badge variant={TONE[run.status]}>{t(`schedules.run.status.${run.status}`)}</Badge>
         <span>{t(`schedules.run.trigger.${run.trigger}`)}</span>
