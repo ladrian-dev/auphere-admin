@@ -24,6 +24,7 @@ import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { Group } from "@/ui/group";
 import { Icon, icons, type IconName } from "@/ui/icon";
+import { labelValue } from "@/ui/label-value";
 import { useOnline } from "@/ui/online";
 import { OfflineBanner } from "@/ui/states";
 import { Text } from "@/ui/text";
@@ -550,10 +551,10 @@ function Line({ icon, label, value, onPress, disabled = false }: { icon: IconNam
   const body = (
     <>
       <Icon name={icon} size={20} tone="mutedForeground" />
-      <Text variant="bodyStrong" style={styles.flex}>
+      <Text variant="bodyStrong" style={labelValue.label}>
         {label}
       </Text>
-      <Text variant="callout" tone="mutedForeground" style={styles.value}>
+      <Text variant="callout" tone="mutedForeground" style={labelValue.value}>
         {value}
       </Text>
       {onPress ? <Icon name={icons.chevron} size={14} tone="subtle" /> : null}
@@ -610,7 +611,6 @@ const styles = StyleSheet.create({
   appearance: { padding: 12, gap: 10 },
   flag: { fontSize: 22, lineHeight: 28 },
   channel: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: TOUCH, paddingHorizontal: 16, paddingVertical: 10, flexWrap: "wrap" },
-  value: { flexShrink: 1, textAlign: "right" },
   state: { flexDirection: "row", alignItems: "center", gap: 6 },
   stateDot: { width: 8, height: 8, borderRadius: 4 },
   inboxBody: { paddingHorizontal: 16, paddingVertical: 12, gap: 10, alignItems: "flex-start" },
