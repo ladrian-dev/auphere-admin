@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
-import { ConfirmDialog, StatusBadge, Switch } from "@nexus/ui";
+import { Callout, ConfirmDialog, StatusBadge, Switch } from "@nexus/ui";
 import type { UnlimitedConsumption } from "@/lib/backend";
 
 import { setUnlimitedConsumptionAction } from "../../actions";
@@ -33,6 +33,10 @@ export function UnlimitedCard({
   const [error, setError] = useState<string | null>(null);
   const on = state.unlimited;
   const partner = state.partner_name ?? "su partner";
+  // Spec 088 (8.1, D8): turning it off with nothing to spend leaves the agent
+  // mute. `null` (unreadable) and an older API that does not say warn too.
+  const stopRisk = state.would_stop === false ? null : state.would_stop === true ? "stops" : "unknown";
+  const warnStop = confirm === false && stopRisk !== null;
 
   async function apply(next: boolean) {
     setError(null);
@@ -100,11 +104,27 @@ export function UnlimitedCard({
             ? `El agente de ${tenantName} no se parará por saldo ni por tope, y su consumo lo pagará Auphere, no ${partner}. ${partner} lo verá en su consola.`
             : `${tenantName} volverá a gastar del saldo de ${partner} y su agente se parará si se queda sin saldo o sin tope.`
         }
-        confirmLabel={confirm ? "Activar" : "Desactivar"}
+        confirmLabel={confirm ? "Activar" : warnStop ? "Desactivar igualmente" : "Desactivar"}
         destructive={confirm === false}
         onConfirm={() => apply(Boolean(confirm))}
         error={error ?? undefined}
-      />
+      >
+        {warnStop ? (
+          <Callout
+            tone="warning"
+            className="wrap-anywhere"
+            title={
+              stopRisk === "stops"
+                ? `El agente de ${tenantName} dejará de responder`
+                : `No se pudo comprobar el saldo de ${tenantName}`
+            }
+          >
+            {stopRisk === "stops"
+              ? `No tiene saldo disponible en ${partner}, o llegó a su tope. Desde el próximo mensaje no responderá hasta que ${partner} le asigne saldo.`
+              : `Si no tiene saldo disponible en ${partner}, el agente dejará de responder desde el próximo mensaje, hasta que ${partner} le asigne saldo.`}
+          </Callout>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

@@ -16,9 +16,10 @@
 
 import { revalidatePath } from "next/cache";
 
-import { toFailure, type Result } from "@/lib/action-result";
+import { toCodedFailure, toFailure, type Result } from "@/lib/action-result";
 import { BackendError, backend } from "@/lib/backend";
 import { clearImpersonateCookie, setImpersonateCookie } from "@/lib/impersonate";
+import { PARTNER_MOVE_ERRORS, assignRefusalText, refusalBlockers, refusalText } from "@/lib/partner-move";
 import { requireOperator } from "@/lib/session";
 import type {
   PartnerApiKeyCreatedOut,
@@ -55,6 +56,18 @@ function err(e: unknown): { ok: false; error: string } {
     };
   }
   return { ok: false, error: e instanceof Error ? e.message : String(e) };
+}
+
+/** Spec 088: a coded refusal of the client's ownership, in words; anything else as before. */
+function ownershipError(e: unknown, { assigning = false }: { assigning?: boolean } = {}): { ok: false; error: string } {
+  const coded = toCodedFailure(e, PARTNER_MOVE_ERRORS);
+  if (coded.code && PARTNER_MOVE_ERRORS[coded.code]) {
+    // `repair_requires_move` says each of its reasons too; an assignment's `move_blocked`, only its reasons.
+    const blockers = e instanceof BackendError ? refusalBlockers(e.body) : [];
+    const say = assigning ? assignRefusalText : refusalText;
+    return { ok: false, error: say(coded.code, blockers) };
+  }
+  return err(e);
 }
 
 // ── partner CRUD ─────────────────────────────────────────────────────────────
@@ -155,14 +168,15 @@ export async function linkPartnerTenantAction(
   partnerId: string,
   body: PartnerTenantLinkInput,
 ): Promise<ActionResult<PartnerTenantOut>> {
-  await requireOperator("people");
+  const operator = await requireOperator("money");
   try {
-    const r = await backend.linkPartnerTenant(partnerId, body);
+    const r = await backend.linkPartnerTenant(partnerId, body, operator.id);
     if (!r) return { ok: false, error: "Respuesta vacía del backend" };
     revalidatePath(`/partners/${partnerId}`, "layout");
     return { ok: true, data: r };
   } catch (e) {
-    return err(e);
+    // Spec 088 (1.4): `use_move` comes as `{code}`; the assignment's refusals as `move_blocked` with their reasons.
+    return ownershipError(e, { assigning: true });
   }
 }
 
@@ -350,7 +364,8 @@ function paymentError(e: unknown): { ok: false; error: string } {
     const detail = (e.body as { detail?: unknown } | null)?.detail;
     if (typeof detail === "string") return { ok: false, error: detail };
   }
-  return err(e);
+  // Spec 088 (5.4): `payment_partner_changed` comes as `{code}`.
+  return ownershipError(e);
 }
 
 function revalidatePartnerMoney(partnerId: string, tenantId?: string) {

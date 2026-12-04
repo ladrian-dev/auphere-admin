@@ -15,8 +15,18 @@
 
 import { revalidatePath } from "next/cache";
 
-import { BackendError, backend, type TenantStatus } from "@/lib/backend";
-import { toCodedFailure } from "@/lib/action-result";
+import {
+  BackendError,
+  backend,
+  type PartnerMoveInput,
+  type PartnerMovePreview,
+  type PartnerMoveResult,
+  type TenantBillingOut,
+  type TenantBillingUpdateInput,
+  type TenantStatus,
+} from "@/lib/backend";
+import { toCodedFailure, type Failure, type Result } from "@/lib/action-result";
+import { PARTNER_MOVE_ERRORS, assignRefusalText, refusalBlockers, refusalText } from "@/lib/partner-move";
 import { SEND_ONLY_ERRORS } from "@/lib/send-only";
 import { requireOperator } from "@/lib/session";
 
@@ -99,10 +109,39 @@ export async function deleteTenantAction(
 
 // ── Facturación ──────────────────────────────────────────────────────────────
 
+/**
+ * Spec 088: a refusal of the partner's ownership, in words and with its code
+ * (the screen branches on `ref_taken`, `preview_stale`…). An uncoded refusal
+ * keeps the API's sentence, as before.
+ */
+function ownershipFailure(e: unknown, { assigning = false }: { assigning?: boolean } = {}): Failure {
+  const coded = toCodedFailure(e, PARTNER_MOVE_ERRORS);
+  if (coded.code && PARTNER_MOVE_ERRORS[coded.code]) {
+    const blockers = e instanceof BackendError ? refusalBlockers(e.body) : [];
+    // Assigning or repairing answers `move_blocked` too: its reasons, kept so the screen can mark the reference.
+    if (assigning && coded.code === "move_blocked") {
+      return { ...coded, error: assignRefusalText(coded.code, blockers), blockers };
+    }
+    // `repair_requires_move` says each of its reasons too.
+    return { ...coded, error: refusalText(coded.code, blockers) };
+  }
+  if (e instanceof BackendError) {
+    const detail = (e.body as { detail?: unknown } | null)?.detail;
+    if (typeof detail === "string") return { ok: false, error: detail };
+    return coded;
+  }
+  return err(e);
+}
+
+/**
+ * Spec 088 (3): with the same partner it repairs an incoherent client and says
+ * what (`repaired`); without one, it assigns with `external_client_ref` or the
+ * proposed one. Another partner is a move: `move_requires_preview`.
+ */
 export async function updateTenantBillingAction(
   tenantId: string,
-  body: import("@/lib/backend").TenantBillingUpdateInput,
-): Promise<ActionResult<import("@/lib/backend").TenantBillingOut>> {
+  body: TenantBillingUpdateInput,
+): Promise<Result<TenantBillingOut>> {
   const operator = await requireOperator("money");
   try {
     const r = await backend.updateTenantBilling(tenantId, body, operator.id);
@@ -111,7 +150,50 @@ export async function updateTenantBillingAction(
     revalidatePath(`/tenants/${tenantId}`);
     return { ok: true, data: r };
   } catch (e) {
-    return err(e);
+    return ownershipFailure(e, { assigning: true });
+  }
+}
+
+/**
+ * Spec 088 (1.1, 6): what moving the client to `toPartnerId` would do. Writes
+ * nothing, but it is the door to the move, so it asks for the same permission.
+ * `ref`: the operator's reference when the proposed one is taken (3.5).
+ */
+export async function previewPartnerMoveAction(
+  tenantId: string,
+  toPartnerId: string,
+  ref?: string,
+): Promise<Result<PartnerMovePreview>> {
+  const operator = await requireOperator("money");
+  try {
+    const r = await backend.getPartnerMovePreview(tenantId, toPartnerId, ref?.trim() || undefined, operator.id);
+    if (!r) return { ok: false, error: "empty response" };
+    return { ok: true, data: r };
+  } catch (e) {
+    return ownershipFailure(e);
+  }
+}
+
+/**
+ * Spec 088 (2.1): the move, all or nothing, with the hash of the preview the
+ * operator saw. `preview_stale` and `move_blocked` keep their code: the dialog
+ * reads the preview again.
+ */
+export async function confirmPartnerMoveAction(
+  tenantId: string,
+  body: PartnerMoveInput,
+): Promise<Result<PartnerMoveResult>> {
+  const operator = await requireOperator("money");
+  try {
+    const r = await backend.confirmPartnerMove(tenantId, body, operator.id);
+    if (!r) return { ok: false, error: "empty response" };
+    revalidatePath(`/tenants/${tenantId}`, "layout");
+    revalidatePath("/tenants");
+    revalidatePath(`/partners/${r.from_partner_id}`, "layout");
+    revalidatePath(`/partners/${r.to_partner_id}`, "layout");
+    return { ok: true, data: r };
+  } catch (e) {
+    return ownershipFailure(e);
   }
 }
 
@@ -158,7 +240,8 @@ export async function voidTenantPaymentAction(
     revalidatePath("/tenants");
     return { ok: true, data: r };
   } catch (e) {
-    return err(e);
+    // Spec 088 (5.4): `payment_partner_changed` comes as `{code}`.
+    return ownershipFailure(e);
   }
 }
 

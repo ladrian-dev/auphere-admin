@@ -17,6 +17,8 @@ import {
 } from "@nexus/ui";
 import { backend } from "@/lib/backend";
 import { relativeTime } from "@/lib/format";
+import { can } from "@/lib/permissions";
+import { requirePageOperator } from "@/lib/session";
 
 import { LinkTenantForm } from "./link-tenant-form";
 
@@ -32,10 +34,14 @@ export default async function PartnerTenantsPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [partner, mappings] = await Promise.all([
+  const [partner, mappings, operator] = await Promise.all([
     backend.getPartner(id),
     backend.listPartnerTenants(id),
+    requirePageOperator("read"),
   ]);
+  // Spec 088 (1.5): linking a client changes who owns it. Without `money` the
+  // API refuses it, so the form is not drawn (constitution §V).
+  const canLink = can(operator, "money");
   if (!partner) notFound();
 
   return (
@@ -104,19 +110,21 @@ export default async function PartnerTenantsPage({
         </CardContent>
       </Card>
 
+      {canLink && (
       <Card>
         <CardHeader>
           <Eyebrow>Alta manual</Eyebrow>
           <CardTitle>Mapear cliente a tenant</CardTitle>
           <CardDescription>
-            Para migraciones o correcciones. Un mismo ref no puede apuntar a
-            dos tenants — el backend responde 409 si ya está mapeado.
+            Para un cliente sin partner. Si ya es de otro partner, se traslada
+            desde su Facturación.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <LinkTenantForm partnerId={partner.id} />
         </CardContent>
       </Card>
+      )}
     </div>
   );
 }
