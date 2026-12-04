@@ -187,7 +187,10 @@ async def usage_summary(
         mapping = await _mapping(session, principal)
         # Spec 047 (46.7): con bolsas el turno se cobra solo de la bolsa y el libro
         # de la cuenta no lo ve (bug ``gasto-del-mes-a-cero-con-bolsas``).
-        from_bag = await bag_spend(principal.partner.id, tid, since=since, now=now)
+        # Spec 088 (D9): el cliente ve todo su historial, también el de otro partner.
+        from_bag = await bag_spend(
+            principal.partner.id, tid, since=since, now=now, whole_history=True
+        )
         if from_bag is not None:
             block = _bag_month(from_bag, mapping, since=since, until=until, now=now)
             spent, projected, currency = block.cents, block.projected_cents, from_bag.currency
@@ -337,6 +340,8 @@ async def usage_spend(
         principal.tenant_id,
         since=min(datetime.combine(day_list[0], time.min, tzinfo=UTC), month_start),
         now=now,
+        # Spec 088 (D9): el cliente ve todo su historial, también el de otro partner.
+        whole_history=True,
     )
     if from_bag is not None:
         per_day = dict.fromkeys(day_list, 0)

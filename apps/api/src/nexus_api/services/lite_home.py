@@ -341,7 +341,8 @@ async def lite_home(
     try:
         # Spec 047 (46.7): con bolsas el turno se cobra solo de la bolsa y el libro
         # de la cuenta no lo ve (bug ``gasto-del-mes-a-cero-con-bolsas``).
-        charged = await bag_spend(partner_id, tenant_id, since=since, now=now)
+        # Spec 088 (D9): el cliente ve todo su historial, también el de otro partner.
+        charged = await bag_spend(partner_id, tenant_id, since=since, now=now, whole_history=True)
         by_agent: Mapping[uuid.UUID | None, int] | None = None
         if charged is not None:
             month_credits = charged.month

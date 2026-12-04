@@ -14,8 +14,8 @@ mismo libro; un miembro de otro partner no ve ni que existe.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 
 from sqlalchemy import text
@@ -84,6 +84,52 @@ async def apply_partner_to_session(
     )
 
 
+@asynccontextmanager
+async def partner_declared(
+    session: AsyncSession, partner_id: object, *, workstation_manager: bool = False
+) -> AsyncIterator[None]:
+    """Nombra el partner de esta transacción **sin dejar el rol de plataforma**,
+    solo mientras dura el bloque. El gemelo de ``declare_tenant``.
+
+    Para el código de plataforma (el panel) que, dentro de su transacción y con
+    el rol de conexión, lee filas de UN partner en tablas que la RLS filtra por
+    ``app.partner_id`` (``workflow_packs``, ``partner_allocations``,
+    ``partner_model_allowlist``…) y después sigue escribiendo como plataforma:
+    :func:`apply_partner_to_session` bajaría a ``nexus_app`` para el resto de la
+    transacción. En local el rol de conexión es superusuario y no ve la
+    diferencia; en Aurora es el dueño de las tablas sin ``BYPASSRLS`` y ``FORCE``
+    le aplica las políticas: sin el GUC, la lectura ve cero filas y sin error.
+
+    ``workstation_manager`` abre además ``partner_devices`` (las máquinas del
+    partner, como las ve quien las gestiona). Cada consulta sigue filtrando por
+    ``partner_id`` ella misma. Al salir deja los dos GUC como estaban; si algo
+    falla dentro, la transacción se pierde y el ``SET LOCAL`` con ella.
+    """
+    previous = (
+        await session.execute(
+            text(
+                "SELECT coalesce(current_setting('app.partner_id', true), ''), "
+                "       coalesce(current_setting('app.workstation_manager', true), '')"
+            )
+        )
+    ).one()
+    await session.execute(
+        text(
+            "SELECT set_config('app.partner_id', :pid, true), "
+            "       set_config('app.workstation_manager', :manager, true)"
+        ),
+        {"pid": str(partner_id), "manager": "true" if workstation_manager else ""},
+    )
+    yield
+    await session.execute(
+        text(
+            "SELECT set_config('app.partner_id', :pid, true), "
+            "       set_config('app.workstation_manager', :manager, true)"
+        ),
+        {"pid": previous[0], "manager": previous[1]},
+    )
+
+
 async def apply_admin_to_session(session: AsyncSession) -> None:
     """Fija ``app.is_admin`` para esta transacción. Sin BYPASSRLS.
 
@@ -105,5 +151,6 @@ __all__ = [
     "apply_partner_to_session",
     "get_current_partner",
     "partner_context",
+    "partner_declared",
     "require_current_partner",
 ]

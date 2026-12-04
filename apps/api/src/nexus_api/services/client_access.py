@@ -46,6 +46,7 @@ from nexus_api.db.models import (
     ClientMemberStatus,
     ClientModule,
     ConsoleAccount,
+    MembershipStatus,
     Partner,
     PartnerMembership,
     PartnerTenant,
@@ -358,6 +359,29 @@ async def _home_of(session: AsyncSession, user_id: str) -> str | None:
     return f"client:{tenant_id}" if tenant_id else None
 
 
+async def _revoked_here(
+    session: AsyncSession, user_id: str, tenant_id: uuid.UUID
+) -> ClientMembership | None:
+    """La fila de una persona **retirada de este mismo cliente**, o ``None``.
+
+    Spec 088 (I23, Luis 2026-12-03: «Todas fuera, se reinvitan»): una persona
+    retirada, a mano o por un traslado, se puede volver a invitar al mismo
+    cliente, y al aceptar se reactiva su fila (``user_id`` es único). Una activa
+    sigue siendo ``already_member``; la de otro cliente, ``account_is_other_client``.
+    """
+    member: ClientMembership | None = await session.scalar(
+        sa.select(ClientMembership)
+        .where(
+            ClientMembership.user_id == user_id,
+            ClientMembership.tenant_id == tenant_id,
+            ClientMembership.status == ClientMemberStatus.REVOKED.value,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return member
+
+
 async def invite(
     session: AsyncSession,
     tenant_id: uuid.UUID,
@@ -380,8 +404,9 @@ async def invite(
         if home == "partner":
             raise ClientAccessError("account_is_partner_member", 409)
         if home == f"client:{tenant_id}":
-            raise ClientAccessError("already_member", 409)
-        if home is not None:
+            if await _revoked_here(session, str(account.id), tenant_id) is None:
+                raise ClientAccessError("already_member", 409)
+        elif home is not None:
             raise ClientAccessError("account_is_other_client", 409)
     # Una invitación viva por correo y cliente: la anterior se retira.
     await session.execute(
@@ -486,6 +511,137 @@ async def revoke(
         await session.flush()
 
 
+@dataclass(frozen=True)
+class PeopleClosed:
+    """Lo que :func:`close_everyone` cerró del cliente."""
+
+    people: int
+    invitations: int
+    phones: int
+    sessions: int
+    #: Personas que además son de un partner: su sesión web no se tocó.
+    partner_sessions_kept: int
+
+
+async def close_everyone(
+    session: AsyncSession, tenant_id: uuid.UUID, *, actor: str
+) -> PeopleClosed:
+    """Spec 088 (I23, Luis 2026-12-03: «Todas fuera, se reinvitan»): todas las
+    personas del cliente pierden el acceso, como en :func:`revoke` una a una.
+
+    - cada persona activa pasa a ``revoked`` (la fila se queda: ningún dato se
+      pierde, y es la que se reactiva si la vuelven a invitar);
+    - cada invitación pendiente pasa a ``revoked``, también una vencida sin
+      marcar;
+    - los teléfonos vivos del cliente se cierran con ``member_removed``
+      (``client_phones.revoke_where``);
+    - las sesiones web de esas personas se cierran
+      (``console_identity.end_all_sessions``), **salvo** las de quien además es
+      miembro activo de un partner: un principal con dos papeles conserva su
+      sesión del partner, y su acceso de persona del cliente se cierra igual,
+      porque ``resolve_client_principal`` exige la membresía activa;
+    - una línea ``client_member.revoked`` por persona e invitación, firmada por
+      ``actor``, como la retirada de siempre.
+
+    No abre transacción: corre en la del llamante, con el cliente declarado
+    (``client_phones`` y ``audit_log`` tienen la RLS forzada por tenant) y con
+    el rol de conexión (``console_auth.*`` no es de ``nexus_app``).
+    """
+    from nexus_api.services import client_phones
+
+    # ``client_phones`` tiene la RLS forzada: sin el cliente declarado, en Aurora
+    # se cerrarían cero teléfonos sin error (T100).
+    declared = await session.scalar(
+        sa.text("SELECT NULLIF(current_setting('app.tenant_id', true), '')")
+    )
+    if declared != str(tenant_id):
+        raise RuntimeError("close_everyone: the client must be declared (declare_tenant)")
+    now = _now()
+    members = (
+        await session.scalars(
+            sa.select(ClientMembership)
+            .where(
+                ClientMembership.tenant_id == tenant_id,
+                ClientMembership.status == ClientMemberStatus.ACTIVE.value,
+            )
+            .order_by(ClientMembership.id)
+            .with_for_update()
+        )
+    ).all()
+    invitations = (
+        await session.scalars(
+            sa.select(ClientInvitation)
+            .where(
+                ClientInvitation.tenant_id == tenant_id,
+                ClientInvitation.status == ClientInvitationStatus.PENDING.value,
+            )
+            .order_by(ClientInvitation.id)
+            .with_for_update()
+        )
+    ).all()
+    user_ids = [m.user_id for m in members]
+    with_partner = (
+        set(
+            (
+                await session.scalars(
+                    sa.select(PartnerMembership.user_id).where(
+                        PartnerMembership.user_id.in_(user_ids),
+                        PartnerMembership.status == MembershipStatus.ACTIVE.value,
+                    )
+                )
+            ).all()
+        )
+        if user_ids
+        else set()
+    )
+
+    for member in members:
+        member.status = ClientMemberStatus.REVOKED.value
+        member.updated_at = now
+        _audit(
+            session,
+            tenant_id=tenant_id,
+            actor=actor,
+            action="client_member.revoked",
+            after={"email": member.email},
+        )
+    for invitation in invitations:
+        invitation.status = ClientInvitationStatus.REVOKED.value
+        _audit(
+            session,
+            tenant_id=tenant_id,
+            actor=actor,
+            action="client_member.revoked",
+            after={"email": invitation.email},
+        )
+    phones = await client_phones.revoke_where(
+        session, reason="member_removed", by="system", tenant_id=tenant_id
+    )
+    sessions = 0
+    for raw in user_ids:
+        if raw in with_partner:
+            continue
+        try:
+            principal_id = uuid.UUID(raw)
+        except ValueError:  # pragma: no cover - las cuentas siempre son uuid
+            continue
+        sessions += await console_identity.end_all_sessions(session, principal_id)
+    await session.flush()
+    if with_partner:
+        log.warning(
+            "client_access.close_everyone.partner_sessions_kept",
+            tenant_id=str(tenant_id),
+            count=len(with_partner),
+        )
+    return PeopleClosed(
+        people=len(members),
+        invitations=len(invitations),
+        phones=phones,
+        sessions=sessions,
+        partner_sessions_kept=len(with_partner),
+    )
+
+
 async def pending_invitation(session: AsyncSession, token: str) -> ClientInvitation | None:
     """La invitación de cliente viva detrás de un token, o ``None``."""
     invitation = await session.scalar(
@@ -526,25 +682,63 @@ async def accept_invitation(
     display_name: str | None,
 ) -> ClientMembership:
     """Convierte la invitación en membresía. ``already_member`` si la cuenta ya
-    es de un partner o de un cliente (la invariante entre tablas)."""
+    es de un partner o de un cliente (la invariante entre tablas), salvo una
+    persona retirada de este mismo cliente: su fila se reactiva (I23). Sus
+    teléfonos siguen cerrados; vuelve a entrar en la app."""
     if account.email.strip().lower() != invitation.email:
         raise ClientAccessError("email_mismatch", 409)
     await _lock_email(session, invitation.email)
-    if await _home_of(session, str(account.id)) is not None:
+    # Spec 088 (T100): con el dueño retenido, un traslado en vuelo termina antes
+    # y lo que sigue lo ve. La invitación se vuelve a leer fresca: el traslado
+    # (o una retirada) puede haberla anulado desde que la ruta la cargó.
+    from nexus_api.services.client_ownership import owner_of
+
+    owner = await owner_of(session, invitation.tenant_id)
+    fresh = await session.scalar(
+        sa.select(ClientInvitation)
+        .where(ClientInvitation.id == invitation.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        fresh is None
+        or fresh.status != ClientInvitationStatus.PENDING.value
+        or fresh.partner_id != owner
+    ):
+        raise ClientAccessError("invitation_gone", 404)
+    invitation = fresh
+    home = await _home_of(session, str(account.id))
+    revoked = (
+        await _revoked_here(session, str(account.id), invitation.tenant_id)
+        if home == f"client:{invitation.tenant_id}"
+        else None
+    )
+    if home is not None and revoked is None:
         raise ClientAccessError("already_member", 409)
     now = _now()
-    member = ClientMembership(
-        id=uuid.uuid4(),
-        partner_id=invitation.partner_id,
-        tenant_id=invitation.tenant_id,
-        user_id=str(account.id),
-        email=invitation.email,
-        display_name=display_name or invitation.display_name or account.display_name,
-        status=ClientMemberStatus.ACTIVE.value,
-        invited_by=invitation.invited_by,
-        accepted_at=now,
-    )
-    session.add(member)
+    name = display_name or invitation.display_name or account.display_name
+    if revoked is not None:
+        member = revoked
+        member.partner_id = invitation.partner_id
+        member.email = invitation.email
+        member.display_name = name or member.display_name
+        member.status = ClientMemberStatus.ACTIVE.value
+        member.invited_by = invitation.invited_by
+        member.accepted_at = now
+        member.updated_at = now
+    else:
+        member = ClientMembership(
+            id=uuid.uuid4(),
+            partner_id=invitation.partner_id,
+            tenant_id=invitation.tenant_id,
+            user_id=str(account.id),
+            email=invitation.email,
+            display_name=name,
+            status=ClientMemberStatus.ACTIVE.value,
+            invited_by=invitation.invited_by,
+            accepted_at=now,
+        )
+        session.add(member)
     await session.flush()
     invitation.status = ClientInvitationStatus.ACCEPTED.value
     invitation.accepted_at = now
@@ -564,8 +758,10 @@ __all__ = [
     "AccessView",
     "ClientAccessError",
     "MemberRow",
+    "PeopleClosed",
     "accept_invitation",
     "client_name",
+    "close_everyone",
     "invite",
     "partner_of",
     "pending_invitation",

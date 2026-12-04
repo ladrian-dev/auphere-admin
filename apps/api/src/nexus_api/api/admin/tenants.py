@@ -21,21 +21,24 @@ from typing import Any
 import sqlalchemy as sa
 import structlog
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.api.admin.operator import operator_actor, operator_from_header
+from nexus_api.api.admin.partner_move import money_operator_or_refuse, refusal, transient
 from nexus_api.api.deps import get_db_session, scoped_session_from_path
 from nexus_api.core.security import require_admin_token
 from nexus_api.core.tenant_context import (
     _current_tenant,
     apply_tenant_to_session,
+    declare_tenant,
 )
 from nexus_api.db.models import (
     AgentSale,
     AuditLog,
     BillingPlan,
     Channel,
+    OperatorAccount,
     Partner,
     Tenant,
     TenantPlan,
@@ -44,6 +47,7 @@ from nexus_api.db.models import (
 )
 from nexus_api.repositories import AuditRepository, ChannelRepository, TenantRepository
 from nexus_api.schemas.billing import (
+    TenantBillingClosedOut,
     TenantBillingOut,
     TenantBillingUpdateIn,
 )
@@ -55,8 +59,11 @@ from nexus_api.schemas.tenant import (
     TenantOut,
     TenantUpdateIn,
 )
+from nexus_api.services import client_ownership
 from nexus_api.services.channel_routing import channel_agent_enabled, channel_role
+from nexus_api.services.client_ownership import OwnershipError, ownership_state
 from nexus_api.services.tenant_lifecycle import TenantDeleteBlocked, hard_delete_tenant
+from nexus_api.services.wallet import fx
 
 router = APIRouter()
 log = structlog.get_logger()
@@ -490,13 +497,27 @@ _ = Channel
 # ── billing (Facturación tab) ───────────────────────────────────────────────
 
 
-async def _billing_view(session: AsyncSession, tenant: Tenant) -> TenantBillingOut:
-    """Resolve a tenant's billing config (partner + plan) for the panel."""
+async def _billing_view(
+    session: AsyncSession,
+    tenant: Tenant,
+    *,
+    repaired: tuple[str, ...] = (),
+    closed: dict[str, int] | None = None,
+) -> TenantBillingOut:
+    """Resolve a tenant's billing config (partner + plan) for the panel.
+
+    Spec 088: the partner is the client's owner (``client_ownership``), the
+    same answer as everywhere else, with its reference in that partner."""
+    state = await ownership_state(session, tenant.id)
+    owner = state.owner if state is not None else None
+    ref = (
+        next((ln.ref for ln in state.links if ln.partner_id == owner), None)
+        if state is not None
+        else None
+    )
     partner_name: str | None = None
-    if tenant.partner_id is not None:
-        partner_name = await session.scalar(
-            sa.select(Partner.name).where(Partner.id == tenant.partner_id)
-        )
+    if owner is not None:
+        partner_name = await session.scalar(sa.select(Partner.name).where(Partner.id == owner))
     plan_name: str | None = None
     plan_amount: int | None = None
     if tenant.billing_plan_id is not None:
@@ -516,14 +537,20 @@ async def _billing_view(session: AsyncSession, tenant: Tenant) -> TenantBillingO
             tenant.price_override_cents if tenant.price_override_cents is not None else plan_amount
         )
     else:
-        has_sales = await session.scalar(sa.select(AgentSale.id).limit(1)) is not None
+        # The tenant filter is explicit: the PUT runs as the platform, without RLS.
+        has_sales = (
+            await session.scalar(
+                sa.select(AgentSale.id).where(AgentSale.tenant_id == tenant.id).limit(1)
+            )
+            is not None
+        )
         model = "commission" if has_sales else "inactive"
         effective = None
 
     return TenantBillingOut(
         tenant_id=tenant.id,
         tenant_name=tenant.name,
-        partner_id=tenant.partner_id,
+        partner_id=owner,
         partner_name=partner_name,
         billing_plan_id=tenant.billing_plan_id,
         plan_name=plan_name,
@@ -532,6 +559,9 @@ async def _billing_view(session: AsyncSession, tenant: Tenant) -> TenantBillingO
         billing_effective_from=tenant.billing_effective_from,
         effective_monthly_cents=effective,
         model=model,
+        external_client_ref=ref,
+        repaired=list(repaired),
+        closed=TenantBillingClosedOut(**(closed or {})),
     )
 
 
@@ -547,75 +577,158 @@ async def get_tenant_billing(
     return await _billing_view(session, tenant)
 
 
+async def _settle_partner(
+    session: AsyncSession,
+    tenant: Tenant,
+    partner_id: uuid.UUID | None,
+    ref: str | None,
+    operator: OperatorAccount | None,
+) -> tuple[tuple[str, ...], dict[str, int] | None]:
+    """Spec 088, the table of contracts/admin-api.md §3. Returns what it
+    repaired and what the repair closed (T097). Assigning and repairing need
+    ``money`` (D17); the refusals and a client that needs nothing do not.
+
+    A repair with something of another partner still hanging from the client
+    is ``409 repair_requires_move`` (``client_ownership.repair``), answered as
+    the service says, like ``move_blocked``."""
+    if partner_id is not None and await session.get(Partner, partner_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {"code": "unknown_partner"})
+    state = await ownership_state(session, tenant.id)
+    assert state is not None
+    if state.owner is None:
+        if partner_id is None:
+            return (), None
+        who = money_operator_or_refuse(operator)
+        try:
+            await client_ownership.assign_partner(
+                session,
+                tenant_id=tenant.id,
+                partner_id=partner_id,
+                ref=ref,
+                actor=operator_actor(who),
+            )
+        except OwnershipError as err:
+            # Someone gave it a partner in between: now it is a move.
+            if err.code == "has_partner":
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, {"code": "move_requires_preview"}
+                ) from None
+            raise
+        return (), None
+    if partner_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "partner_required"})  # 1.3
+    if partner_id != state.owner:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "move_requires_preview"})  # 1.1
+    if not state.issues:
+        return (), None
+    who = money_operator_or_refuse(operator)
+    try:
+        done = await client_ownership.repair(
+            session, tenant_id=tenant.id, partner_id=partner_id, ref=ref, actor=operator_actor(who)
+        )
+    except OwnershipError as err:
+        if err.code == "not_owner":
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, {"code": "move_requires_preview"}
+            ) from None
+        raise
+    return done.repaired, done.closed
+
+
 @router.put("/tenants/{tenant_id}/billing", response_model=TenantBillingOut)
 async def update_tenant_billing(
     tenant_id: uuid.UUID,
     body: TenantBillingUpdateIn,
-    session: AsyncSession = Depends(scoped_session_from_path),
+    session: AsyncSession = Depends(get_db_session),
     actor: str = Depends(require_admin_token),
     x_operator_id: str | None = Header(default=None, alias="X-Operator-Id"),
 ) -> TenantBillingOut:
     """Set a tenant's partner / plan / price override / start date. PATCH
-    semantics — only fields present in the body change; send ``null`` to
-    clear one (e.g. detach the partner)."""
-    tenant = await TenantRepository(session).get(tenant_id)
-    if tenant is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"tenant {tenant_id} not found")
+    semantics — only fields present in the body change.
 
+    Spec 088: ``partner_id`` follows contracts/admin-api.md §3 through
+    ``services/client_ownership.py``, the only writer of a client's ownership:
+    assign (no partner yet), repair (the same partner), and refuse the rest
+    (``partner_required``, ``move_requires_preview``). One platform transaction
+    with the client declared: the ownership records have no RLS. A deadlock or
+    a serialization failure (a charge or a move on the same client at once) is
+    ``503 client_busy``: nothing was written and saving again is enough."""
     payload = body.model_dump(exclude_unset=True)
+    ref = payload.pop("external_client_ref", None)
     # Spec 077: the partner now also decides whose balance pays a membership,
     # so the change is audited, with the operator when the panel names one.
     operator = await operator_from_header(x_operator_id)
-    before = {
-        "partner_id": str(tenant.partner_id) if tenant.partner_id else None,
-        "billing_plan_id": str(tenant.billing_plan_id) if tenant.billing_plan_id else None,
-        "price_override_cents": tenant.price_override_cents,
-    }
+    try:
+        async with session.begin():
+            await declare_tenant(session, tenant_id)
+            tenant = await session.get(Tenant, tenant_id)
+            if tenant is None:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, f"tenant {tenant_id} not found")
+            before = await _billing_audit(session, tenant)
 
-    if "partner_id" in payload:
-        pid = payload["partner_id"]
-        if pid is not None and not await session.scalar(
-            sa.select(Partner.id).where(Partner.id == pid)
-        ):
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"partner {pid} not found")
-        tenant.partner_id = pid
-    if "billing_plan_id" in payload:
-        plan_id = payload["billing_plan_id"]
-        if plan_id is not None and not await session.scalar(
-            sa.select(BillingPlan.id).where(BillingPlan.id == plan_id)
-        ):
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_ENTITY, f"billing plan {plan_id} not found"
-            )
-        tenant.billing_plan_id = plan_id
-    if "price_override_cents" in payload:
-        tenant.price_override_cents = payload["price_override_cents"]
-    if "billing_effective_from" in payload:
-        tenant.billing_effective_from = payload["billing_effective_from"]
+            repaired: tuple[str, ...] = ()
+            closed: dict[str, int] | None = None
+            if "partner_id" in payload:
+                repaired, closed = await _settle_partner(
+                    session, tenant, payload["partner_id"], ref, operator
+                )
+            if "billing_plan_id" in payload:
+                plan_id = payload["billing_plan_id"]
+                if plan_id is not None and not await session.scalar(
+                    sa.select(BillingPlan.id).where(BillingPlan.id == plan_id)
+                ):
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_ENTITY, f"billing plan {plan_id} not found"
+                    )
+                tenant.billing_plan_id = plan_id
+            if "price_override_cents" in payload:
+                tenant.price_override_cents = payload["price_override_cents"]
+            if "billing_effective_from" in payload:
+                tenant.billing_effective_from = payload["billing_effective_from"]
 
-    await session.flush()
-    after = {
-        "partner_id": str(tenant.partner_id) if tenant.partner_id else None,
-        "billing_plan_id": str(tenant.billing_plan_id) if tenant.billing_plan_id else None,
-        "price_override_cents": tenant.price_override_cents,
-    }
-    if before != after:
-        session.add(
-            AuditLog(
-                tenant_id=tenant_id,
-                actor=operator_actor(operator) if operator else f"admin:{actor[:8]}",
-                action="tenant.billing_updated",
-                target=f"tenant:{tenant_id}",
-                before_json=before,
-                after_json=after,
-            )
-        )
-        await session.flush()
+            await session.flush()
+            after = await _billing_audit(session, tenant)
+            if before != after:
+                if repaired:
+                    after["repaired"] = list(repaired)
+                session.add(
+                    AuditLog(
+                        tenant_id=tenant_id,
+                        actor=operator_actor(operator) if operator else f"admin:{actor[:8]}",
+                        action="tenant.billing_updated",
+                        target=f"tenant:{tenant_id}",
+                        before_json=before,
+                        after_json=after,
+                    )
+                )
+                await session.flush()
+            view = await _billing_view(session, tenant, repaired=repaired, closed=closed)
+    except OwnershipError as err:
+        raise refusal(err) from None
+    except (DBAPIError, fx.FxUnavailable) as err:
+        busy = transient(err)
+        if busy is None:
+            raise
+        raise busy from None
     log.info(
         "tenant.billing_updated",
         tenant_id=str(tenant_id),
-        partner_id=str(tenant.partner_id) if tenant.partner_id else None,
-        billing_plan_id=str(tenant.billing_plan_id) if tenant.billing_plan_id else None,
-        price_override_cents=tenant.price_override_cents,
+        partner_id=str(view.partner_id) if view.partner_id else None,
+        billing_plan_id=str(view.billing_plan_id) if view.billing_plan_id else None,
+        price_override_cents=view.price_override_cents,
+        repaired=list(repaired),
     )
-    return await _billing_view(session, tenant)
+    return view
+
+
+async def _billing_audit(session: AsyncSession, tenant: Tenant) -> dict[str, Any]:
+    """What the audit of a billing change compares: the two ownership records
+    (``tenants.partner_id`` and the owner's reference) and the plan."""
+    state = await ownership_state(session, tenant.id)
+    links = state.links if state is not None else ()
+    return {
+        "partner_id": str(tenant.partner_id) if tenant.partner_id else None,
+        "external_client_ref": links[0].ref if links else None,
+        "billing_plan_id": str(tenant.billing_plan_id) if tenant.billing_plan_id else None,
+        "price_override_cents": tenant.price_override_cents,
+    }

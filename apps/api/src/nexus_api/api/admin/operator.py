@@ -14,6 +14,7 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.api.deps import get_db_session
+from nexus_api.core.operator_permissions import has_permission
 from nexus_api.db.models import OperatorAccount
 from nexus_api.services import operator_identity
 
@@ -60,6 +61,17 @@ async def require_enabled_operator(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="X-Operator-Id must be an operator principal id",
         )
+    return operator
+
+
+async def require_money(
+    operator: OperatorAccount = Depends(require_enabled_operator),
+) -> OperatorAccount:
+    """Un operador habilitado con el permiso ``money`` de la spec 079 (spec 088,
+    D17): mover un cliente de partner, asignarlo o reparar su pertenencia. Sin el
+    permiso, 403 ``forbidden``, como los tickets (``api/admin/tickets.py``)."""
+    if not has_permission(operator.role, "money"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="forbidden")
     return operator
 
 
