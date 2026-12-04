@@ -509,10 +509,16 @@ def _minimal_body(route: APIRoute) -> dict[str, Any] | None:
     [rid for rid in _route_ids() if "{ref}" in rid],
 )
 async def test_other_partners_client_ref_is_an_opaque_404(
-    route_id: str, client, console_world
+    route_id: str, client, console_world, routines_reachable: None
 ) -> None:
     """Partner A + partner B's ref → 404 with the SAME body as a ref that
-    does not exist. Parametrised over every client-scoped route."""
+    does not exist. Parametrised over every client-scoped route.
+
+    ``routines_reachable`` porque este barrido recorre **todas** las rutas, y
+    las de rutinas están cerradas en main desde el apagado de la spec 082: sin
+    él darían 403 antes de llegar al ámbito, y el barrido dejaría de mirar lo
+    que vino a mirar justo en las once rutas más nuevas.
+    """
     method, path = route_id.split(" ", 1)
     route = next(r for r in _console_routes() if r.path == path and method in r.methods)
     a, b = console_world["a"], console_world["b"]

@@ -271,6 +271,10 @@ async def test_every_job_kind_reaches_the_model_with_its_partners_key(
     console_world: dict[str, Any],
     fake_redis: Any,
     monkeypatch: pytest.MonkeyPatch,
+    # Solo lo necesita el mundo de ``schedule_run``: su rutina se crea por una
+    # ruta que en producción está cerrada desde el apagado de la spec 082. Al
+    # resto de tipos no les cambia nada.
+    routines_reachable: None,
 ) -> None:
     world = WORLDS.get(kind)
     assert world is not None, (

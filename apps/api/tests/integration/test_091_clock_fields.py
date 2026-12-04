@@ -260,7 +260,10 @@ async def test_the_ficha_says_its_clock_and_its_phrases_in_it(
 
 
 async def test_schedules_say_the_clock(
-    client: Any, db_session: AsyncSession, console_world: dict[str, Any]
+    client: Any,
+    db_session: AsyncSession,
+    console_world: dict[str, Any],
+    routines_reachable: None,
 ) -> None:
     a = console_world["a"]
     ve = await _business(client, db_session, console_world, "VE")
