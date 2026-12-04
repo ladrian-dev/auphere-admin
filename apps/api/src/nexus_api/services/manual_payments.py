@@ -10,6 +10,11 @@ The payment row and the credit are two transactions (the row lives under the
 client's RLS, the credit under the partner's). The credit is keyed by the
 payment, so retrying it never credits twice, and ``credited_cents`` says
 whether it happened.
+
+Spec 088 (5.4, D5): the payment keeps the partner it was recorded with
+(``tenant_payments.partner_id``). Once the client moves to another partner,
+that credit is the origin's money: the payment can no longer be voided nor its
+credit retried (:func:`ensure_same_partner`).
 """
 
 from __future__ import annotations
@@ -37,7 +42,26 @@ from nexus_api.repositories import AuditRepository
 
 log = structlog.get_logger(__name__)
 
-__all__ = ["NotEnoughBalance", "credit_payment", "partner_of", "reverse_payment"]
+__all__ = [
+    "NotEnoughBalance",
+    "PaymentPartnerChanged",
+    "credit_payment",
+    "ensure_same_partner",
+    "partner_of",
+    "reverse_payment",
+]
+
+
+class PaymentPartnerChanged(Exception):
+    """The payment was recorded with a partner that no longer owns the client
+    (spec 088, 5.4). The API answers ``409 payment_partner_changed``."""
+
+    code = "payment_partner_changed"
+
+    def __init__(self, *, recorded_with: uuid.UUID, owner: uuid.UUID | None) -> None:
+        super().__init__(f"payment recorded with {recorded_with}; the client is now {owner}'s")
+        self.recorded_with = recorded_with
+        self.owner = owner
 
 
 def credit_key(payment_id: uuid.UUID) -> str:
@@ -49,11 +73,24 @@ def reversal_key(payment_id: uuid.UUID) -> str:
 
 
 async def partner_of(session: AsyncSession, tenant_id: uuid.UUID) -> uuid.UUID | None:
-    """The partner that pays for this client, if it has one."""
+    """The partner that pays for this client, if it has one: its oldest link,
+    the order of ``client_ownership.owner_of``. The 0248 backfill takes the
+    partner of the payment's credit entry and falls back to this order."""
     found = await session.scalar(
-        sa.select(PartnerTenant.partner_id).where(PartnerTenant.tenant_id == tenant_id).limit(1)
+        sa.select(PartnerTenant.partner_id)
+        .where(PartnerTenant.tenant_id == tenant_id)
+        .order_by(PartnerTenant.created_at, PartnerTenant.partner_id)
+        .limit(1)
     )
     return found if isinstance(found, uuid.UUID) else None
+
+
+def ensure_same_partner(payment: TenantPayment, owner: uuid.UUID | None) -> None:
+    """Raise ``PaymentPartnerChanged`` if the payment was recorded with a partner
+    that is not the client's ``owner`` now. A payment without a partner (a
+    direct client when it was recorded) has nothing to check."""
+    if payment.partner_id is not None and payment.partner_id != owner:
+        raise PaymentPartnerChanged(recorded_with=payment.partner_id, owner=owner)
 
 
 async def credit_payment(*, payment: TenantPayment, partner_id: uuid.UUID, actor: str) -> int:

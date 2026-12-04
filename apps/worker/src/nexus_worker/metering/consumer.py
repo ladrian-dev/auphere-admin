@@ -35,6 +35,8 @@ import asyncio
 import contextlib
 import json
 import uuid
+from collections.abc import Awaitable, Callable, Iterator
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -51,6 +53,7 @@ from nexus_api.metering.quota import (
     priced_input_tokens,
     quota_tokens,
 )
+from nexus_api.services.client_ownership import OwnerChanged
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 
@@ -375,14 +378,50 @@ def _by_source_and_agent(
     return groups
 
 
+_Charge = Callable[[uuid.UUID, list[dict[str, Any]], Any], Awaitable[None]]
+
+
 async def _debit_channel_wallet(tenant_id: uuid.UUID, rows: list[dict[str, Any]]) -> None:
     for (source, agent_id), group in _by_source_and_agent(rows).items():
+        charge: _Charge
         if source == SOURCE_CHANNEL:
-            await _debit_channel_rows(tenant_id, group, agent_id)
+            charge = _debit_channel_rows
         elif source == SOURCE_TESTS_CLIENT:
-            await _debit_tests_rows(tenant_id, group, agent_id)
+            charge = _debit_tests_rows
         elif source == SOURCE_SCHEDULE:
-            await _debit_schedule_rows(tenant_id, group, agent_id)
+            charge = _debit_schedule_rows
+        else:
+            continue
+        await _charge_the_owner(charge, tenant_id, group, agent_id)
+
+
+async def _charge_the_owner(
+    charge: _Charge, tenant_id: uuid.UUID, rows: list[dict[str, Any]], agent_id: Any
+) -> None:
+    """Spec 088 (D4, 5.1): cada escritura recibe el partner resuelto como
+    ``expected_partner`` y lo comprueba con el dueño de ahora, bajo bloqueo. Si
+    un traslado se confirmó entre medias, lanza ``OwnerChanged`` sin escribir:
+    se olvida el partner de esta pasada, se vuelve a resolver y se reintenta el
+    grupo **una vez**, con lo que de él dependa (con bolsas o no, el partner al
+    que se cobra).
+
+    Repetir el grupo no cobra dos veces lo que ya se cobró antes del traslado:
+    cada cobro es idempotente por su clave, y las claves son únicas en toda la
+    tabla, no por partner (``uq_usage_ledger_idempotency`` en el libro;
+    ``uq_client_wallet_entries_usage`` en la bolsa). Un segundo cambio sube: la
+    entrada no se acusa y el stream la vuelve a entregar.
+    """
+    try:
+        await charge(tenant_id, rows, agent_id)
+    except OwnerChanged as exc:
+        log.info(
+            "metering.owner_changed",
+            tenant_id=str(tenant_id),
+            expected=str(exc.expected),
+            actual=str(exc.actual) if exc.actual is not None else None,
+        )
+        _forget_partner(tenant_id)
+        await charge(tenant_id, rows, agent_id)
 
 
 async def _debit_schedule_rows(
@@ -410,6 +449,7 @@ async def _debit_schedule_rows(
             agent_id=uuid.UUID(str(agent_id)) if agent_id else None,
             amount_usd=qty,
             usage_ref=f"{SOURCE_SCHEDULE}:{turn}",
+            expected_partner=partner_id,
         )
 
 
@@ -437,6 +477,7 @@ async def _debit_tests_rows(
             agent_id=uuid.UUID(str(agent_id)) if agent_id else None,
             amount_usd=qty,
             usage_ref=f"{SOURCE_TESTS_CLIENT}:{turn}",
+            expected_partner=partner_id,
         )
 
 
@@ -484,6 +525,7 @@ async def _debit_channel_rows(
                 agent_id=uuid.UUID(str(agent_id)) if agent_id else None,
                 amount_usd=qty,
                 usage_ref=key,
+                expected_partner=partner_id,
             )
             continue
         if unlimited:
@@ -493,6 +535,7 @@ async def _debit_channel_rows(
                 qty=qty,
                 idempotency_key=key,
                 agent_id=agent_id,
+                expected_partner=partner_id,
             )
             continue
         try:
@@ -508,7 +551,11 @@ async def _debit_channel_rows(
                 # poder usar la aplicación que paga.
                 allow_included=False,
                 agent_id=agent_id,
+                expected_partner=partner_id,
             )
+        except OwnerChanged:
+            # Spec 088 (D4): not a failure; ``_charge_the_owner`` retries.
+            raise
         except Exception as exc:
             # Spec 033 (R4.1): a failed debit is NOT swallowed. Raising keeps
             # the stream entry pending: it is retried (the debit is idempotent
@@ -545,7 +592,16 @@ async def persist_rows(rows_by_tenant: dict[uuid.UUID, list[dict[str, Any]]]) ->
     Que la valoración falle no puede impedir la ingesta — la cantidad
     medida es el dato irrecuperable, el precio siempre se puede volver a
     calcular sobre las filas con ``cost_usd IS NULL``.
+
+    El partner de cada cliente se lee una vez por pasada y se olvida al
+    terminarla (spec 088, D4): un traslado lo ve la pasada siguiente, y el
+    cobro que se cruce con él lo detecta ``expected_partner``.
     """
+    with _one_pass():
+        return await _persist(rows_by_tenant)
+
+
+async def _persist(rows_by_tenant: dict[uuid.UUID, list[dict[str, Any]]]) -> int:
     sm = get_sessionmaker()
     sent = 0
     try:
@@ -624,25 +680,56 @@ async def _record_build_line(tenant_id: uuid.UUID, rows: list[dict[str, Any]]) -
             log.warning("metering.build_notice_failed", kind=kind, error=type(exc).__name__)
 
 
-_PARTNER_SQL = sa.text("SELECT partner_id FROM partner_tenants WHERE tenant_id = :t LIMIT 1")
-# El mapa tenant → partner cambia con altas y bajas, no con turnos.
-_partner_of: dict[uuid.UUID, uuid.UUID | None] = {}
+# El vínculo más antiguo, en el mismo orden que ``client_ownership.owner_of``:
+# con un cliente de dos vínculos de antes de la 0248, los dos dicen lo mismo y
+# ``expected_partner`` no rechaza cada cobro.
+_PARTNER_SQL = sa.text(
+    "SELECT partner_id FROM partner_tenants WHERE tenant_id = :t "
+    "ORDER BY created_at, partner_id LIMIT 1"
+)
+#: Spec 088 (D4): el partner de cada cliente, recordado solo mientras dura una
+#: pasada de ``persist_rows``. Hasta la 088 era una caché del proceso sin
+#: caducidad: un worker arrancado antes de un traslado seguía cobrando al
+#: origen hasta reiniciarse.
+_pass_partners: ContextVar[dict[uuid.UUID, uuid.UUID | None] | None] = ContextVar(
+    "metering_pass_partners", default=None
+)
+
+
+@contextlib.contextmanager
+def _one_pass() -> Iterator[None]:
+    """Una pasada: lo que ``_partner_for`` resuelva dentro se recuerda hasta salir."""
+    token = _pass_partners.set({})
+    try:
+        yield
+    finally:
+        _pass_partners.reset(token)
+
+
+def _forget_partner(tenant_id: uuid.UUID) -> None:
+    memo = _pass_partners.get()
+    if memo is not None:
+        memo.pop(tenant_id, None)
 
 
 async def _partner_for(tenant_id: uuid.UUID) -> uuid.UUID | None:
-    if tenant_id in _partner_of:
-        return _partner_of[tenant_id]
+    """El partner del cliente, o ``None``. Una lectura por cliente y pasada; fuera
+    de una pasada, una por llamada."""
+    memo = _pass_partners.get()
+    if memo is not None and tenant_id in memo:
+        return memo[tenant_id]
     try:
         sm = get_sessionmaker()
         async with sm() as session:
             found = await session.scalar(_PARTNER_SQL, {"t": str(tenant_id)})
     except Exception as exc:
         # Sin resolver el partner solo se pierde el contador agregado del
-        # partner; el del tenant sigue subiendo. No se cachea el fallo.
+        # partner; el del tenant sigue subiendo. No se recuerda el fallo.
         log.warning("metering.partner_lookup_failed", tenant_id=str(tenant_id), error=str(exc))
         return None
     resolved = uuid.UUID(str(found)) if found else None
-    _partner_of[tenant_id] = resolved
+    if memo is not None:
+        memo[tenant_id] = resolved
     return resolved
 
 

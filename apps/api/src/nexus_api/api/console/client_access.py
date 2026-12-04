@@ -70,7 +70,16 @@ async def _own(
     session: AsyncSession, principal: ConsolePrincipal, tenant_id: uuid.UUID
 ) -> AccessView:
     """El acceso del cliente, si es del partner del principal. Dentro de la
-    transacción, con el tenant ya declarado."""
+    transacción, con el tenant ya declarado.
+
+    Spec 088 (T100): ``owner_of`` retiene al dueño con ``FOR SHARE`` hasta el
+    final de la transacción. Un traslado en vuelo lo tiene ``FOR UPDATE``: esta
+    petición espera a que termine y ve el dueño nuevo, así que el origen ya no
+    invita, reenvía ni cambia nada de un cliente que se le está yendo."""
+    from nexus_api.services.client_ownership import owner_of
+
+    if await owner_of(session, tenant_id) != principal.partner.id:
+        raise unknown_client()
     view = await client_access.read_access(session, tenant_id)
     if view.partner is None or view.partner.id != principal.partner.id:
         raise unknown_client()

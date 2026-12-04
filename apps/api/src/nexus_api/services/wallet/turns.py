@@ -8,6 +8,9 @@
 
 Cada parte en su sesión: la bolsa con el ``app.partner_id`` del partner; el gasto
 y las pausas, con el ``app.tenant_id`` del cliente.
+
+``expected_partner`` (spec 088, D4): el consumidor de medición pasa el partner que
+resolvió; si el cliente ya es de otro, ``OwnerChanged`` antes de tocar la bolsa.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import uuid
 from nexus_api.core.partner_context import apply_partner_to_session
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
+from nexus_api.metering.wallet import ensure_owner
 from nexus_api.services.wallet import alerts as wallet_alerts
 from nexus_api.services.wallet import bags
 
@@ -34,12 +38,14 @@ async def charge_turn(
     agent_id: uuid.UUID | None,
     amount_usd: int,
     usage_ref: str,
+    expected_partner: uuid.UUID | None = None,
 ) -> bags.Debit:
     from nexus_api.db.models import ClientWallet
     from nexus_api.services import agent_states
 
     sm = get_sessionmaker()
     async with sm() as session, session.begin():
+        await ensure_owner(session, tenant_id, expected_partner)
         await apply_partner_to_session(session, partner_id)
         debit = await bags.debit_turn(
             session,
@@ -76,6 +82,7 @@ async def charge_tests(
     agent_id: uuid.UUID | None,
     amount_usd: int,
     usage_ref: str,
+    expected_partner: uuid.UUID | None = None,
 ) -> bags.Debit:
     """Una pasada de pruebas a cargo de la bolsa (requisito 68). No suma al gasto del
     agente: su tope habla de lo que gasta atendiendo. Si aun así la bolsa llega a cero,
@@ -84,6 +91,7 @@ async def charge_tests(
 
     sm = get_sessionmaker()
     async with sm() as session, session.begin():
+        await ensure_owner(session, tenant_id, expected_partner)
         await apply_partner_to_session(session, partner_id)
         debit = await bags.debit_turn(
             session,

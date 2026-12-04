@@ -34,6 +34,7 @@ antes de tocar la bolsa de un cliente se pone su ``app.tenant_id``
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -43,6 +44,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.db.models import (
+    AgentMonthlySpend,
     ClientWallet,
     ClientWalletEntry,
     PartnerWallet,
@@ -217,11 +219,40 @@ def empty_bag(tenant_id: uuid.UUID, partner_id: uuid.UUID, currency: str) -> Cli
     )
 
 
+async def owned_today(
+    session: AsyncSession, partner_id: uuid.UUID, tenant_ids: Iterable[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Spec 088 (revisión del 2026-12-04): de ``tenant_ids``, los clientes que
+    ``partner_id`` tiene hoy (``ownership_state(...).owner``). Tras un traslado,
+    lo que el origen guarda del cliente (su fila de ``partner_allocations``) se
+    queda con él, pero ya no cuenta como suyo. Sin bloqueos: lee ``tenants`` y
+    ``partner_tenants``, sin RLS, con cualquier rol."""
+    from nexus_api.services.client_ownership import ownership_state
+
+    owned: set[uuid.UUID] = set()
+    for tenant_id in tenant_ids:
+        state = await ownership_state(session, tenant_id)
+        if state is not None and state.owner == partner_id:
+            owned.add(tenant_id)
+    return owned
+
+
 async def bag_for_update(
-    session: AsyncSession, tenant_id: uuid.UUID, *, partner_id: uuid.UUID | None = None
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    *,
+    partner_id: uuid.UUID | None = None,
+    check_owner: bool = True,
 ) -> ClientWallet:
     """La bolsa del cliente, bloqueada; si aún no existe, la crea vacía (43.12).
-    Deja puesto el ``app.tenant_id`` del cliente."""
+    Deja puesto el ``app.tenant_id`` del cliente.
+
+    Spec 088 (revisión del 2026-12-04): con ``partner_id``, la bolsa ha de ser de
+    ese partner (``client_wallets.partner_id``) o es 409 ``not_owner``, y solo se
+    crea para un cliente que ese partner tiene hoy. Tras un traslado la bolsa es
+    del destino: el origen no asigna en ella, no la baja, no la rellena ni la
+    crea. ``check_owner=False`` solo para el cobro de un turno (:func:`debit_turn`),
+    que ya resolvió el dueño (``ensure_owner``) y no puede quedarse sin cobrar."""
     await as_client(session, tenant_id)
     bag = await session.scalar(
         sa.select(ClientWallet).where(ClientWallet.tenant_id == tenant_id).with_for_update()
@@ -232,11 +263,18 @@ async def bag_for_update(
         country = await _country_of(tenant_id)
         bag = empty_bag(tenant_id, partner_id, currency_for(country))
         session.add(bag)
+        # La fila nueva (su FK a ``tenants``) espera a un traslado en curso, que
+        # tiene al cliente bloqueado: el dueño se lee después, ya el de ahora. Si
+        # no es este partner, el error deshace la transacción y la bolsa con ella.
         await session.flush()
+        if check_owner and not await owned_today(session, partner_id, (tenant_id,)):
+            raise WalletError("not_owner")
         bag = await session.scalar(
             sa.select(ClientWallet).where(ClientWallet.tenant_id == tenant_id).with_for_update()
         )
         assert bag is not None
+    elif check_owner and partner_id is not None and bag.partner_id != partner_id:
+        raise WalletError("not_owner")
     _roll(bag)
     return bag
 
@@ -560,7 +598,7 @@ async def debit_turn(
     seen = await session.scalar(
         sa.select(ClientWalletEntry.amount_micros).where(ClientWalletEntry.usage_ref == usage_ref)
     )
-    bag = await bag_for_update(session, tenant_id, partner_id=partner_id)
+    bag = await bag_for_update(session, tenant_id, partner_id=partner_id, check_owner=False)
     if seen is not None:
         return Debit(
             spent=-int(seen), balance_after=bag.balance_micros, emptied=False, duplicate=True
@@ -656,29 +694,39 @@ async def bag_spend(
     *,
     since: datetime,
     now: datetime | None = None,
+    whole_history: bool = False,
 ) -> BagSpend | None:
     """Spec 047 (46.7): con bolsas el turno se cobra **solo** de la bolsa y el libro
     de la cuenta no lo ve, así que el gasto del cliente se lee aquí. ``None``: el
     partner sigue con ``partner_allocations`` y el gasto es el del libro.
 
     En la sesión del partner con el contexto del cliente puesto (las tablas de la
-    bolsa son del cliente, garantía 1), con el filtro del cliente escrito también."""
+    bolsa son del cliente, garantía 1), con el filtro del cliente escrito también.
+
+    Spec 088 (4.3, D9): lo que lee el partner son los asientos del partner de la
+    bolsa (``client_wallet_entries.partner_id``): tras un traslado, el destino no ve
+    lo que el cliente gastó con el origen. ``whole_history``: la consola lite del
+    cliente, que ve todo su historial (3.1). ``month`` es el de la bolsa en los dos
+    casos: el traslado lo pone a cero."""
     from nexus_api.core.partner_context import apply_partner_to_session
     from nexus_api.db.base import get_sessionmaker
 
     now = now or datetime.now(UTC)
     day = sa.cast(sa.func.timezone("UTC", ClientWalletEntry.created_at), sa.Date)
     charged = sa.func.sum(-ClientWalletEntry.amount_micros)
-    mine = (
-        ClientWalletEntry.tenant_id == tenant_id,
-        ClientWalletEntry.kind.in_(SPEND_KINDS),
-    )
     async with get_sessionmaker()() as session, session.begin():
         await apply_partner_to_session(session, partner_id)
         if not await bags_active(session, partner_id):
             return None
         await as_client(session, tenant_id)
         bag = await session.get(ClientWallet, tenant_id)
+        mine: tuple[sa.ColumnElement[bool], ...] = (
+            ClientWalletEntry.tenant_id == tenant_id,
+            ClientWalletEntry.kind.in_(SPEND_KINDS),
+        )
+        if not whole_history:
+            owner = bag.partner_id if bag is not None else partner_id
+            mine = (*mine, ClientWalletEntry.partner_id == owner)
         cells = (
             await session.execute(
                 sa.select(day, ClientWalletEntry.agent_id, charged)
@@ -754,9 +802,14 @@ async def refill_all(
     order: list[tuple[float, uuid.UUID]] = []
     for tenant_id in await partner_tenants(session, partner_id):
         await as_client(session, tenant_id)
+        # Spec 088: solo las bolsas de este partner. La de otro bajo uno de sus
+        # vínculos (un cliente incoherente) no se rellena con su dinero, y
+        # ``bag_for_update`` la rechazaría a mitad del relleno de todas.
         found = await session.scalar(
             sa.select(ClientWallet).where(
-                ClientWallet.tenant_id == tenant_id, ClientWallet.refill_up_to_micros.is_not(None)
+                ClientWallet.tenant_id == tenant_id,
+                ClientWallet.partner_id == partner_id,
+                ClientWallet.refill_up_to_micros.is_not(None),
             )
         )
         if found is None:
@@ -813,11 +866,61 @@ __all__ = [
     "currency_of",
     "debit_turn",
     "gate_facts",
+    "hand_over",
     "lower",
     "month_of",
     "move",
+    "owned_today",
     "partner_tenants",
     "refill_all",
     "return_all",
     "spent_this_month",
 ]
+
+
+async def hand_over(
+    session: AsyncSession, *, tenant_id: uuid.UUID, to_partner_id: uuid.UUID
+) -> ClientWallet:
+    """Spec 088 (3.4, 8.2): la bolsa del cliente pasa a otro partner, vacía.
+
+    La llama el traslado (``services/client_ownership.py``) al final de su
+    transacción, cuando :func:`lower` ya devolvió el saldo a la cuenta del partner
+    de la bolsa. El destino la recibe a cero, sin objetivo de recarga, con los
+    avisos rearmados y el mes empezado de cero. Sus asientos de antes se quedan con
+    el partner que los hizo (D9). Con saldo, no la pasa: ese dinero es del otro."""
+    await as_client(session, tenant_id)
+    bag = await session.scalar(
+        sa.select(ClientWallet).where(ClientWallet.tenant_id == tenant_id).with_for_update()
+    )
+    if bag is None:
+        raise WalletError("unknown_client", 404)
+    if bag.balance_micros != 0:
+        raise WalletError("bag_not_empty", available_micros=bag.balance_micros)
+    bag.partner_id = to_partner_id
+    bag.refill_up_to_micros = None
+    _rearm(bag)
+    bag.month = month_of()
+    bag.month_base_micros = 0
+    bag.month_spent_micros = 0
+    bag.revision += 1
+    # Punto 8a (revisión del 2026-12-04): el aviso del tope de cada agente al
+    # 80 % sale una vez al mes (44.2); el que recibió el origen no calla el
+    # primero del destino. El gasto del mes y la pausa por tope no cambian.
+    # SKIP LOCKED: el gasto de un turno en curso tiene su fila bloqueada y, si
+    # pausa al agente, espera a ``tenants`` (FK de su auditoría), que el traslado
+    # tiene bloqueado; esperarle aquí cerraría el ciclo. Esa fila no se rearma.
+    this_month = (
+        AgentMonthlySpend.tenant_id == tenant_id,
+        AgentMonthlySpend.month == month_of(),
+    )
+    free = (
+        sa.select(AgentMonthlySpend.agent_id).where(*this_month).with_for_update(skip_locked=True)
+    )
+    await session.execute(
+        sa.update(AgentMonthlySpend)
+        .where(*this_month, AgentMonthlySpend.agent_id.in_(free))
+        .values(warned_at=None),
+        execution_options={"synchronize_session": False},
+    )
+    await session.flush()
+    return bag

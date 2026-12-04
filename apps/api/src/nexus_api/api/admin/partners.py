@@ -13,13 +13,19 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import sqlalchemy as sa
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nexus_api.api.admin.operator import operator_actor, require_enabled_operator
+from nexus_api.api.admin.operator import (
+    operator_actor,
+    operator_from_header,
+    require_enabled_operator,
+)
 from nexus_api.api.admin.partner_invitations import invitation_error, result_out
+from nexus_api.api.admin.partner_move import money_operator_or_refuse, refusal, transient
 from nexus_api.api.deps import get_db_session
 from nexus_api.core.partner_keys import generate_api_key
 from nexus_api.core.security import require_admin_token
@@ -57,9 +63,11 @@ from nexus_api.schemas.partner import (
     PartnerUpdateIn,
     PartnerUsageOut,
 )
-from nexus_api.services import owner_invitation
+from nexus_api.services import client_ownership, owner_invitation
+from nexus_api.services.client_ownership import OwnershipError
 from nexus_api.services.console_v2 import born_on_new_console
 from nexus_api.services.owner_invitation import OwnerInvitationError
+from nexus_api.services.wallet import fx
 
 log = structlog.get_logger(__name__)
 
@@ -550,9 +558,23 @@ async def link_tenant(
     partner_id: uuid.UUID,
     body: PartnerTenantLinkIn,
     session: AsyncSession = Depends(get_db_session),
+    x_operator_id: str | None = Header(default=None, alias="X-Operator-Id"),
 ) -> PartnerTenantOut:
-    """Manually map an existing tenant to a partner client ref — the
-    operator-assisted onboarding path while self-serve signup lands."""
+    """Link an existing client to this partner with a client ref.
+
+    Spec 088 (1.4, D12): through ``services/client_ownership.py``. A client
+    without a partner is assigned (both records); a client of another partner
+    is ``409 use_move`` (the move goes through its Facturación, with a
+    preview); one this partner already has is ``409 same_partner``. It changes
+    who owns a client, so it needs an operator with ``money`` (D17).
+
+    One it has only by ``tenants.partner_id`` gets its link through
+    ``repair()``, with the same answers as Facturación: ``409
+    repair_requires_move`` (with its blockers) if something of another partner
+    hangs from the client, and ``503 client_busy`` or ``fx_unavailable``
+    (``transient``) instead of a 500."""
+    operator = money_operator_or_refuse(await operator_from_header(x_operator_id))
+    actor = operator_actor(operator)
     try:
         async with session.begin():
             await _get_partner_or_404(session, partner_id)
@@ -561,25 +583,47 @@ async def link_tenant(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"tenant {body.tenant_id} not found",
                 )
-            mapping = await PartnerTenantRepository(session).create(
-                PartnerTenant(
-                    partner_id=partner_id,
-                    external_client_ref=body.external_client_ref,
+            state = await client_ownership.ownership_state(session, body.tenant_id)
+            assert state is not None
+            if state.owner is None:
+                await client_ownership.assign_partner(
+                    session,
                     tenant_id=body.tenant_id,
+                    partner_id=partner_id,
+                    ref=body.external_client_ref,
+                    actor=actor,
                     client_name=body.client_name,
                 )
+            elif state.owner != partner_id:
+                raise HTTPException(status.HTTP_409_CONFLICT, {"code": "use_move"})
+            elif any(link.partner_id == partner_id for link in state.links):
+                raise HTTPException(status.HTTP_409_CONFLICT, {"code": "same_partner"})
+            else:
+                # The partner owns it by ``tenants.partner_id`` alone: the link
+                # completes it (2.5).
+                await client_ownership.repair(
+                    session,
+                    tenant_id=body.tenant_id,
+                    partner_id=partner_id,
+                    ref=body.external_client_ref,
+                    actor=actor,
+                )
+            mapping = await session.scalar(
+                sa.select(PartnerTenant).where(
+                    PartnerTenant.partner_id == partner_id,
+                    PartnerTenant.tenant_id == body.tenant_id,
+                )
             )
-            await EmbedAuditRepository(session).record(
-                event="tenant.linked",
-                partner_id=partner_id,
-                tenant_id=body.tenant_id,
-                payload={"external_client_ref": body.external_client_ref},
-            )
-    except IntegrityError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="client ref or tenant already mapped for this partner",
-        ) from exc
+            assert mapping is not None
+    except OwnershipError as err:
+        if err.code in ("has_partner", "not_owner"):
+            raise HTTPException(status.HTTP_409_CONFLICT, {"code": "use_move"}) from None
+        raise refusal(err) from None
+    except (DBAPIError, fx.FxUnavailable) as err:
+        busy = transient(err)
+        if busy is None:
+            raise
+        raise busy from None
     return PartnerTenantOut.model_validate(mapping)
 
 

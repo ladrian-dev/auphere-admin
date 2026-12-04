@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { backend, BackendError } from "@/lib/backend";
 import type { MembershipPayer, TenantCreateInput } from "@/lib/backend";
 import { toCodedFailure } from "@/lib/action-result";
+import { PARTNER_MOVE_ERRORS, assignRefusalText, refusalBlockers } from "@/lib/partner-move";
 import { SEND_ONLY_ERRORS } from "@/lib/send-only";
 import { requireOperator } from "@/lib/session";
 
@@ -81,9 +82,17 @@ export async function finishSendOnlySetupAction(
   const notSaved: string[] = [];
   if (followUp.partnerId) {
     try {
+      // Spec 088 (1.2): a complete assignment, with the proposed reference.
       await backend.updateTenantBilling(tenantId, { partner_id: followUp.partnerId }, operator.id);
     } catch (err) {
-      notSaved.push(`el partner (${toCodedFailure(err, SEND_ONLY_ERRORS).error})`);
+      // Its refusals are the partner's, not send-only's: `move_blocked` with its reasons
+      // (`destination_full`, `destination_inactive`…), said one by one.
+      const coded = toCodedFailure(err, PARTNER_MOVE_ERRORS);
+      const said =
+        coded.code && PARTNER_MOVE_ERRORS[coded.code]
+          ? assignRefusalText(coded.code, err instanceof BackendError ? refusalBlockers(err.body) : [])
+          : coded.error;
+      notSaved.push(`el partner (${said})`);
       // Without the partner, a charge to its balance cannot exist either.
       if (followUp.membership?.payer === "partner_wallet") {
         notSaved.push("la membresía (necesita el partner)");

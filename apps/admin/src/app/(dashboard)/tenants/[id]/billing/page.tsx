@@ -7,6 +7,7 @@ import { BillingForm } from "./billing-form";
 import { MembershipCard, type MembershipState } from "./membership-card";
 import { PaymentsCard } from "./payments-card";
 import { UnlimitedCard } from "./unlimited-card";
+import { can } from "@/lib/permissions";
 import { requirePageOperator } from "@/lib/session";
 
 const MODEL_LABEL: Record<string, string> = {
@@ -35,8 +36,11 @@ export default async function TenantBillingPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requirePageOperator("read");
+  const operator = await requirePageOperator("read");
   const { id } = await params;
+  // Spec 088 (1.5): changing who a client belongs to is `money`. Without it the
+  // editing card is not there at all, not even disabled (constitution §V).
+  const canEdit = can(operator, "money");
   const [billing, partners, plans, payments, unlimited, membership, charges] = await Promise.all([
     backend.getTenantBilling(id),
     backend.listPartners(),
@@ -89,6 +93,16 @@ export default async function TenantBillingPage({
                 )}
               </dd>
             </div>
+            {billing.partner_id && billing.external_client_ref ? (
+              <div className="grid min-w-0 gap-1">
+                <dt className="text-xs text-muted-foreground">
+                  Referencia en el partner
+                </dt>
+                <dd className="font-mono text-sm wrap-anywhere">
+                  {billing.external_client_ref}
+                </dd>
+              </div>
+            ) : null}
             <div className="grid gap-1">
               <dt className="text-xs text-muted-foreground">Plan</dt>
               <dd className="text-sm">
@@ -182,25 +196,28 @@ export default async function TenantBillingPage({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <Eyebrow>Editar</Eyebrow>
-          <CardTitle>Configuración de facturación</CardTitle>
-          <CardDescription>
-            Asigna el partner, el plan de suscripción (USD/mes), un precio
-            negociado y la fecha de inicio. Los cambios impactan el próximo
-            recibo.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <BillingForm
-            tenantId={id}
-            billing={billing}
-            partners={partners}
-            plans={plans}
-          />
-        </CardContent>
-      </Card>
+      {canEdit ? (
+        <Card>
+          <CardHeader>
+            <Eyebrow>Editar</Eyebrow>
+            <CardTitle>Configuración de facturación</CardTitle>
+            <CardDescription>
+              Asigna el partner, el plan de suscripción (USD/mes), un precio
+              negociado y la fecha de inicio. Los cambios impactan el próximo
+              recibo. Cambiar de partner es un traslado: se confirma después
+              de ver su vista previa.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <BillingForm
+              tenantId={id}
+              billing={billing}
+              partners={partners}
+              plans={plans}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

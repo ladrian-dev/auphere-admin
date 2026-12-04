@@ -12,6 +12,8 @@ export type Failure = {
   code?: string;
   /** From the activation gate: code → what is missing, in words. */
   missing?: Record<string, string>;
+  /** Spec 088: the reasons of a refusal (`detail.blockers[].code`), for a screen that marks a field by them. */
+  blockers?: string[];
 };
 export type Result<T> = { ok: true; data: T } | Failure;
 

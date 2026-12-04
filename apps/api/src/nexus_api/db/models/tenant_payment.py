@@ -52,6 +52,14 @@ class TenantPayment(UUIDPrimaryKey, Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False
     )
+    #: Spec 088 (0248): the partner the payment was recorded with — the one
+    #: whose balance it credited. NULL for a direct client of Auphere. A client
+    #: can change partner afterwards; this keeps who received the money.
+    partner_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("partners.id", ondelete="SET NULL", name="fk_tenant_payments_partner"),
+        nullable=True,
+    )
     period_year: Mapped[int] = mapped_column(Integer, nullable=False)
     period_month: Mapped[int] = mapped_column(Integer, nullable=False)
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False)

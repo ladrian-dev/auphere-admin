@@ -24,6 +24,7 @@ import uuid
 from nexus_api.core.partner_context import apply_partner_to_session
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
+from nexus_api.metering.wallet import ensure_owner
 from nexus_api.services.wallet import bags
 
 #: El asiento de la bolsa de una ejecución de rutina.
@@ -46,12 +47,17 @@ async def charge_schedule(
     agent_id: uuid.UUID | None,
     amount_usd: int,
     usage_ref: str,
+    expected_partner: uuid.UUID | None = None,
 ) -> bags.Debit:
-    """Cobra una ejecución de la bolsa del cliente, en su moneda."""
+    """Cobra una ejecución de la bolsa del cliente, en su moneda.
+
+    ``expected_partner`` (spec 088, D4): si el cliente ya es de otro partner,
+    ``OwnerChanged`` antes de tocar la bolsa."""
     from nexus_api.services import agent_states
 
     sm = get_sessionmaker()
     async with sm() as session, session.begin():
+        await ensure_owner(session, tenant_id, expected_partner)
         await apply_partner_to_session(session, partner_id)
         debit = await bags.debit_turn(
             session,
