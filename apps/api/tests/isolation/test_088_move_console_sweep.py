@@ -47,7 +47,13 @@ from tests._move_088 import (
 from tests.conftest import console_headers, phone_headers
 from tests.isolation.test_console_scope import _fill, _minimal_body, _sample
 
-pytestmark = [pytest.mark.isolation, pytest.mark.asyncio]
+# Rutinas está apagada en main (hotfix 082): sin esto el barrido leería 403 en
+# sus rutas antes de llegar a mirar de quién es el cliente.
+pytestmark = [
+    pytest.mark.isolation,
+    pytest.mark.asyncio,
+    pytest.mark.usefixtures("routines_reachable"),
+]
 
 OPAQUE = {"detail": "Unknown client reference"}
 #: Los parámetros de query que llevan la referencia de un cliente.
