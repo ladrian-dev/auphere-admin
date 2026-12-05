@@ -15,6 +15,11 @@ abona nada. No concede nivel ni cambia el estado de nadie.
 Un pago anotado por error se anula, no se borra; el mes queda libre para
 anotarlo bien. Quien anota y quien anula es el operador de la sesión del
 panel, nunca el token.
+
+**El pago se queda con el partner que lo recibió** (spec 088, 5.4): se guarda
+en ``partner_id`` al anotarlo. Si el cliente cambia de partner, ese pago ya no
+se anula ni se reintenta su abono (``409 payment_partner_changed``), y sale en
+la lista del partner con el que se anotó, no en la del nuevo.
 """
 
 from __future__ import annotations
@@ -119,6 +124,11 @@ class PaymentConflict(Exception):
         self.detail = detail
 
 
+def _partner_changed() -> HTTPException:
+    """Spec 088 (5.4): the payment's credit is another partner's money now."""
+    return HTTPException(status.HTTP_409_CONFLICT, detail={"code": "payment_partner_changed"})
+
+
 async def _record(
     tenant_id: uuid.UUID, body: TenantPaymentIn, operator: OperatorAccount
 ) -> TenantPayment:
@@ -134,8 +144,11 @@ async def _record(
     async with get_sessionmaker()() as s, tenant_scoped_session(s, tenant_id):
         if await s.scalar(_live_for_period(tenant_id, body.period_year, body.period_month)):
             raise PaymentConflict(conflict)
+        # Spec 088 (5.4): the partner that receives the credit, kept on the row.
+        partner_id = await partner_of(s, tenant_id)
         payment = TenantPayment(
             tenant_id=tenant_id,
+            partner_id=partner_id,
             period_year=body.period_year,
             period_month=body.period_month,
             amount_cents=body.amount_cents,
@@ -159,7 +172,6 @@ async def _record(
             before=None,
             after=_snapshot(payment),
         )
-        partner_id = await partner_of(s, tenant_id)
     log.info(
         "tenant_payment.recorded",
         tenant_id=str(tenant_id),
@@ -182,11 +194,14 @@ async def _void(
     tenant_id: uuid.UUID, payment_id: uuid.UUID, operator: OperatorAccount
 ) -> TenantPayment:
     """Descuenta el abono (si lo hubo) y luego anula. Si el partner ya lo
-    gastó, no anula nada (409)."""
+    gastó, no anula nada (409). Si el cliente ya no es del partner con el que
+    se anotó, tampoco (409 ``payment_partner_changed``, spec 088)."""
     from nexus_api.core.tenant_context import tenant_scoped_session
     from nexus_api.db.base import get_sessionmaker
     from nexus_api.services.manual_payments import (
         NotEnoughBalance,
+        PaymentPartnerChanged,
+        ensure_same_partner,
         partner_of,
         reverse_payment,
     )
@@ -197,7 +212,13 @@ async def _void(
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"payment {payment_id} not found")
         if payment.voided_at is not None:
             raise PaymentConflict("el pago ya estaba anulado")
-        partner_id = await partner_of(s, tenant_id)
+        owner = await partner_of(s, tenant_id)
+        try:
+            ensure_same_partner(payment, owner)
+        except PaymentPartnerChanged:
+            raise _partner_changed() from None
+        # The credit is taken back from whom it went to.
+        partner_id = payment.partner_id if payment.partner_id is not None else owner
         s.expunge(payment)
     if partner_id is not None and payment.credited_cents:
         try:
@@ -253,7 +274,12 @@ async def record_tenant_payment(
 @router.post(
     "/tenants/{tenant_id}/payments/{payment_id}/void",
     response_model=TenantPaymentOut,
-    responses={409: {"description": "Ya estaba anulado, o el partner ya gastó el abono."}},
+    responses={
+        409: {
+            "description": "Ya estaba anulado, el partner ya gastó el abono, o el cliente "
+            "ya es de otro partner (``payment_partner_changed``)."
+        }
+    },
 )
 async def void_tenant_payment(
     tenant_id: uuid.UUID,
@@ -280,6 +306,15 @@ async def _tenant_or_404(session: AsyncSession, tenant_id: uuid.UUID) -> None:
 # ── The partner's payments (owner, 2026-10-20) ──────────────────────────────
 
 
+def _of_partner(partner_id: uuid.UUID, tenant_ids: list[uuid.UUID]) -> sa.ColumnElement[bool]:
+    """Spec 088 (5.4, D5): the payments recorded with the partner, plus those
+    without a partner (a direct client when recorded) of its clients of now."""
+    return sa.or_(
+        TenantPayment.partner_id == partner_id,
+        sa.and_(TenantPayment.partner_id.is_(None), TenantPayment.tenant_id.in_(tenant_ids)),
+    )
+
+
 async def _partner_tenants(session: AsyncSession, partner_id: uuid.UUID) -> dict[uuid.UUID, str]:
     from nexus_api.db.models import Partner, Tenant
     from nexus_api.db.models.partner import PartnerTenant
@@ -301,15 +336,17 @@ async def _partner_tenants(session: AsyncSession, partner_id: uuid.UUID) -> dict
 async def list_partner_payments(
     partner_id: uuid.UUID, session: AsyncSession = Depends(get_db_session)
 ) -> list[PartnerPaymentOut]:
-    """Los pagos de todos los clientes del partner, del más reciente al más viejo."""
+    """Los pagos que se anotaron con el partner, del más reciente al más viejo:
+    también los de un cliente que ya se trasladó a otro (spec 088)."""
+    from nexus_api.db.models import Tenant
+
     tenants = await _partner_tenants(session, partner_id)
-    if not tenants:
-        return []
     async with session.begin():
         rows = (
-            await session.scalars(
-                sa.select(TenantPayment)
-                .where(TenantPayment.tenant_id.in_(list(tenants)))
+            await session.execute(
+                sa.select(TenantPayment, Tenant.name)
+                .join(Tenant, Tenant.id == TenantPayment.tenant_id)
+                .where(_of_partner(partner_id, list(tenants)))
                 .order_by(
                     TenantPayment.period_year.desc(),
                     TenantPayment.period_month.desc(),
@@ -318,10 +355,8 @@ async def list_partner_payments(
             )
         ).all()
     return [
-        PartnerPaymentOut.model_validate(row).model_copy(
-            update={"client_name": tenants[row.tenant_id]}
-        )
-        for row in rows
+        PartnerPaymentOut.model_validate(row).model_copy(update={"client_name": name})
+        for row, name in rows
     ]
 
 
@@ -354,7 +389,12 @@ async def record_partner_payment(
 @router.post(
     "/partners/{partner_id}/payments/{payment_id}/void",
     response_model=PartnerPaymentOut,
-    responses={409: {"description": "Ya estaba anulado, o el partner ya gastó el abono."}},
+    responses={
+        409: {
+            "description": "Ya estaba anulado, el partner ya gastó el abono, o el cliente "
+            "ya es de otro partner (``payment_partner_changed``)."
+        }
+    },
 )
 async def void_partner_payment(
     partner_id: uuid.UUID,
@@ -373,7 +413,12 @@ async def void_partner_payment(
 @router.post(
     "/partners/{partner_id}/payments/{payment_id}/credit",
     response_model=PartnerPaymentOut,
-    responses={409: {"description": "El pago está anulado o es anterior al abono automático."}},
+    responses={
+        409: {
+            "description": "El pago está anulado, es anterior al abono automático, o el "
+            "cliente ya es de otro partner (``payment_partner_changed``)."
+        }
+    },
 )
 async def credit_partner_payment(
     partner_id: uuid.UUID,
@@ -381,20 +426,33 @@ async def credit_partner_payment(
     operator: OperatorAccount = Depends(require_operator),
     session: AsyncSession = Depends(get_db_session),
 ) -> PartnerPaymentOut:
-    """Reintenta el abono de un pago cuyo abono falló. Nunca abona dos veces."""
-    from nexus_api.services.manual_payments import credit_payment
+    """Reintenta el abono de un pago cuyo abono falló. Nunca abona dos veces.
+    Si el cliente ya no es del partner con el que se anotó, no (spec 088)."""
+    from nexus_api.services.manual_payments import (
+        PaymentPartnerChanged,
+        credit_payment,
+        ensure_same_partner,
+        partner_of,
+    )
 
-    _tenant_id, name = await _payment_of_partner(session, partner_id, payment_id)
+    tenant_id, name = await _payment_of_partner(session, partner_id, payment_id)
     async with session.begin():
         payment = await session.get(TenantPayment, payment_id)
         assert payment is not None
+        owner = await partner_of(session, tenant_id)
         session.expunge(payment)
     if payment.voided_at is not None or payment.credited_cents is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "nada que abonar")
     if payment.created_at < CREDIT_SINCE:
         raise HTTPException(status.HTTP_409_CONFLICT, "pago anterior al abono automático")
+    try:
+        ensure_same_partner(payment, owner)
+    except PaymentPartnerChanged:
+        raise _partner_changed() from None
     payment.credited_cents = await credit_payment(
-        payment=payment, partner_id=partner_id, actor=_actor(operator)
+        payment=payment,
+        partner_id=payment.partner_id if payment.partner_id is not None else partner_id,
+        actor=_actor(operator),
     )
     return PartnerPaymentOut.model_validate(payment).model_copy(update={"client_name": name})
 
@@ -402,11 +460,19 @@ async def credit_partner_payment(
 async def _payment_of_partner(
     session: AsyncSession, partner_id: uuid.UUID, payment_id: uuid.UUID
 ) -> tuple[uuid.UUID, str]:
+    """The payment's client and its name, if the payment is in the partner's
+    list (:func:`_of_partner`); 404 otherwise."""
+    from nexus_api.db.models import Tenant
+
     tenants = await _partner_tenants(session, partner_id)
     async with session.begin():
-        tenant_id = await session.scalar(
-            sa.select(TenantPayment.tenant_id).where(TenantPayment.id == payment_id)
-        )
-    if tenant_id is None or tenant_id not in tenants:
+        found = (
+            await session.execute(
+                sa.select(TenantPayment.tenant_id, Tenant.name)
+                .join(Tenant, Tenant.id == TenantPayment.tenant_id)
+                .where(TenantPayment.id == payment_id, _of_partner(partner_id, list(tenants)))
+            )
+        ).first()
+    if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"payment {payment_id} not found")
-    return tenant_id, tenants[tenant_id]
+    return found[0], found[1]

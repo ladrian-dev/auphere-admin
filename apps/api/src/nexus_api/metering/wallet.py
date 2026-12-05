@@ -40,10 +40,9 @@ from nexus_api.db.models.partner_wallet import (
     UsageLedger,
 )
 from nexus_api.db.models.tenant import Tenant
+from nexus_api.services.client_ownership import OwnerChanged, owner_of
 
 log = structlog.get_logger(__name__)
-
-_PARTNER_OF_TENANT = sa.text("SELECT partner_id FROM partner_tenants WHERE tenant_id = :t LIMIT 1")
 
 
 class OverAllocation(Exception):
@@ -119,14 +118,46 @@ def _as_int(value: Any) -> int:
 
 
 async def partner_id_for_tenant(session: AsyncSession, tenant_id: uuid.UUID) -> uuid.UUID | None:
-    """Partner dueño del tenant, o None. No lanza."""
-    found = await session.scalar(_PARTNER_OF_TENANT, {"t": str(tenant_id)})
-    if found is not None:
-        return uuid.UUID(str(found))
-    row = await session.scalar(sa.select(Tenant.partner_id).where(Tenant.id == tenant_id))
-    if row is None:
-        return None
-    return uuid.UUID(str(row))
+    """Partner dueño del tenant, o None.
+
+    Spec 088 (revisión, F1): el de ``owner_of``, el vínculo más antiguo o, sin
+    vínculos, ``tenants.partner_id``. Antes era el primer vínculo que devolvía la
+    tabla (``LIMIT 1`` sin orden): con dos, podía ser el partner que sale. Sin
+    bloquear (``lock=False``): lo llaman la puerta de cada turno y código que ya
+    corre como ``nexus_app``, que puede leer esas tablas pero no bloquearlas.
+
+    Sin ``tenant_id`` lanza, como antes (el SQL fallaba al convertir ``"None"``):
+    responder ``None`` sería «cliente directo» y la puerta abriría gratis.
+    """
+    if tenant_id is None:
+        raise ValueError("partner_id_for_tenant needs the client's tenant_id")
+    return await owner_of(session, tenant_id, lock=False)
+
+
+async def ensure_owner(
+    session: AsyncSession,
+    tenant_id: uuid.UUID | None,
+    expected_partner: uuid.UUID | None,
+) -> None:
+    """Spec 088 (D4): the client still belongs to ``expected_partner``, or
+    ``OwnerChanged`` before anything is written.
+
+    For the measurement's writes: ``owner_of`` reads the owner with ``FOR
+    SHARE`` inside the caller's transaction, so a move that holds those rows
+    makes the charge wait and, once it commits, the charge sees the new owner.
+    It must run **before** the transaction drops to the application role:
+    ``nexus_app`` may only read ``partner_tenants`` and cannot lock it.
+
+    ``expected_partner=None`` checks nothing (what every caller did before
+    088; the Companion charges the partner its own use that way).
+    """
+    if expected_partner is None:
+        return
+    if tenant_id is None:
+        raise ValueError("expected_partner needs the client's tenant_id")
+    actual = await owner_of(session, tenant_id)
+    if actual != expected_partner:
+        raise OwnerChanged(tenant_id=tenant_id, expected=expected_partner, actual=actual)
 
 
 def _snapshot(row: PartnerWallet, *, now: datetime | None = None) -> WalletSnapshot:
@@ -422,13 +453,32 @@ async def replenish_allocations(
     month, so a second tick in the same month touches nothing. Only up,
     never down: what the partner sets as cap is the partner's decision.
     Returns the rows refilled.
+
+    Spec 088 (revisión del 2026-12-04): only the clients the partner has today
+    (``owned_today``). The row of a client moved to another partner stays where
+    it is, as it was: not refilled and not deleted (decision of Luis: «se quedan
+    en DEMO»).
     """
+    from nexus_api.services.wallet.bags import owned_today
+
     current = month_start(now)
+    due = (
+        await session.scalars(
+            sa.select(PartnerAllocation.tenant_id).where(
+                PartnerAllocation.partner_id == partner_id,
+                PartnerAllocation.period_month < current,
+            )
+        )
+    ).all()
+    mine = await owned_today(session, partner_id, due) if due else set()
+    if not mine:
+        return 0
     result = await session.execute(
         sa.update(PartnerAllocation)
         .where(
             PartnerAllocation.partner_id == partner_id,
             PartnerAllocation.period_month < current,
+            PartnerAllocation.tenant_id.in_(mine),
         )
         .values(remaining=PartnerAllocation.cap, period_month=current, updated_at=_now())
     )
@@ -534,40 +584,61 @@ async def allow_channel_turn(tenant_id: uuid.UUID) -> bool:
     que paga el turno (``debit_wallet(..., allow_included=False)``). Mirando
     incluido + recargado, un partner con solo pool semanal abría turnos que
     después no se cobraban (seguimiento abierto de ``doble-cobro-del-tope``).
+
+    La regla vive en :func:`_turn_opens`; aquí solo se cierra si no se lee.
     """
     try:
         sm = get_sessionmaker()
         async with sm() as session, session.begin():
-            partner_id = await partner_id_for_tenant(session, tenant_id)
-            if partner_id is None:
-                return True
-            if await _is_unlimited(session, tenant_id):
-                return True
-            await apply_partner_to_session(session, partner_id)
-            # Spec 047 (D25): con bolsas, el turno lo paga la bolsa del cliente:
-            # puede abrirse mientras le quede saldo.
-            # Una sola consulta: la puerta corre en cada turno (< 15 ms p95).
-            from nexus_api.services.wallet.bags import gate_facts
-
-            with_bags, balance = await gate_facts(session, partner_id, tenant_id)
-            if with_bags:
-                return bool(balance and balance > 0)
-            row = await session.get(PartnerWallet, partner_id)
-            if row is None:
-                return False
-            # Spec 041: a postpaid partner keeps serving inside its credit line.
-            if _snapshot(row).spendable_purchased <= 0:
-                return False
-            alloc = await session.scalar(
-                sa.select(PartnerAllocation).where(
-                    PartnerAllocation.partner_id == partner_id,
-                    PartnerAllocation.tenant_id == tenant_id,
-                )
-            )
-            return not (alloc is None or _as_int(alloc.remaining) <= 0)
+            return await _turn_opens(session, tenant_id, honor_unlimited=True)
     except Exception as exc:
         log.warning("wallet.channel_unreadable", tenant_id=str(tenant_id), error=str(exc))
         return False
+
+
+async def channel_turn_opens(tenant_id: uuid.UUID, *, honor_unlimited: bool = True) -> bool:
+    """La regla de la puerta, sin cerrarse sola: **lanza** si no se puede leer.
+
+    Spec 088 (8.1, D8): con ``honor_unlimited=False`` responde «si se apagara
+    ahora el consumo ilimitado, ¿abriría?». El panel lo pregunta antes de
+    apagarlo; si no se puede leer, quien llama lo dice (``would_stop = None``)
+    en vez de suponer.
+    """
+    sm = get_sessionmaker()
+    async with sm() as session, session.begin():
+        return await _turn_opens(session, tenant_id, honor_unlimited=honor_unlimited)
+
+
+async def _turn_opens(
+    session: AsyncSession, tenant_id: uuid.UUID, *, honor_unlimited: bool
+) -> bool:
+    partner_id = await partner_id_for_tenant(session, tenant_id)
+    if partner_id is None:
+        return True
+    if honor_unlimited and await _is_unlimited(session, tenant_id):
+        return True
+    await apply_partner_to_session(session, partner_id)
+    # Spec 047 (D25): con bolsas, el turno lo paga la bolsa del cliente:
+    # puede abrirse mientras le quede saldo.
+    # Una sola consulta: la puerta corre en cada turno (< 15 ms p95).
+    from nexus_api.services.wallet.bags import gate_facts
+
+    with_bags, balance = await gate_facts(session, partner_id, tenant_id)
+    if with_bags:
+        return bool(balance and balance > 0)
+    row = await session.get(PartnerWallet, partner_id)
+    if row is None:
+        return False
+    # Spec 041: a postpaid partner keeps serving inside its credit line.
+    if _snapshot(row).spendable_purchased <= 0:
+        return False
+    alloc = await session.scalar(
+        sa.select(PartnerAllocation).where(
+            PartnerAllocation.partner_id == partner_id,
+            PartnerAllocation.tenant_id == tenant_id,
+        )
+    )
+    return not (alloc is None or _as_int(alloc.remaining) <= 0)
 
 
 async def quota_state(partner_id: uuid.UUID, tenant_ids: list[uuid.UUID]) -> dict[uuid.UUID, bool]:
@@ -1034,18 +1105,26 @@ async def allocatable_for(
     —y sus clientes **nacían mudos**, que es el modo de fallo que costó el corte
     del 31-ago—. Quien decide si un turno pasa es ``allow_channel_turn``, que
     mira el saldo real en cada turno; ésta es una cifra para la pantalla.
+
+    Spec 088 (revisión del 2026-12-04): solo cuentan los topes de los clientes
+    que el partner tiene hoy (``owned_today``). La fila de un cliente trasladado
+    se queda en el origen, sin borrarla, pero ya no le compromete saldo.
     """
+    from nexus_api.services.wallet.bags import owned_today
+
     wallet = await session.get(PartnerWallet, partner_id)
     if wallet is None:
         return 0
-    others = _as_int(
-        await session.scalar(
-            sa.select(sa.func.coalesce(sa.func.sum(PartnerAllocation.cap), 0)).where(
+    caps = (
+        await session.execute(
+            sa.select(PartnerAllocation.tenant_id, PartnerAllocation.cap).where(
                 PartnerAllocation.partner_id == partner_id,
                 PartnerAllocation.tenant_id != tenant_id,
             )
         )
-    )
+    ).all()
+    mine = await owned_today(session, partner_id, [row.tenant_id for row in caps])
+    others = sum(_as_int(row.cap) for row in caps if row.tenant_id in mine)
     return max(0, _as_int(wallet.purchased_remaining) - others)
 
 
@@ -1257,6 +1336,7 @@ async def debit_wallet(
     agent_id: uuid.UUID | None = None,
     companion_run_id: uuid.UUID | None = None,
     allow_included: bool = True,
+    expected_partner: uuid.UUID | None = None,
 ) -> DebitResult:
     """Debita ``qty`` (unidad C3). Included primero. Misma clave = no dobla.
 
@@ -1273,9 +1353,15 @@ async def debit_wallet(
     El valor por defecto es ``True`` a propósito: los dos carriles que sí
     pueden gastar incluido no cambian ni una línea. El que cambia es el que
     tiene que cambiar.
+
+    ``expected_partner`` (spec 088, D4): el consumidor de medición lo pasa con
+    el partner que resolvió; si el cliente ya es de otro, ``OwnerChanged`` y
+    no se escribe nada. Exige ``tenant_id``. El Companion no lo pasa.
     """
     if qty <= 0:
         return DebitResult(spent=0, from_included=0, from_purchased=0, duplicate=False)
+    if expected_partner is not None and tenant_id is None:
+        raise ValueError("expected_partner needs the client's tenant_id")
     try:
         return await _debit_locked(
             partner_id=partner_id,
@@ -1286,7 +1372,11 @@ async def debit_wallet(
             agent_id=agent_id,
             companion_run_id=companion_run_id,
             allow_included=allow_included,
+            expected_partner=expected_partner,
         )
+    except OwnerChanged:
+        # Not a failure: the consumer resolves the owner again and retries.
+        raise
     except Exception as exc:
         # Spec 033 (R4.2): only the ledger's unique key means «already
         # charged». Any other integrity error — a CHECK on a balance, a
@@ -1312,9 +1402,11 @@ async def _debit_locked(
     agent_id: uuid.UUID | None = None,
     companion_run_id: uuid.UUID | None,
     allow_included: bool = True,
+    expected_partner: uuid.UUID | None = None,
 ) -> DebitResult:
     sm = get_sessionmaker()
     async with sm() as session, session.begin():
+        await ensure_owner(session, tenant_id, expected_partner)
         await apply_partner_to_session(session, partner_id)
         already = await session.scalar(
             sa.select(sa.func.count())
@@ -1532,6 +1624,7 @@ async def record_absorbed(
     qty: int,
     idempotency_key: str,
     agent_id: uuid.UUID | None = None,
+    expected_partner: uuid.UUID | None = None,
 ) -> bool:
     """Write a turn of a client with unlimited consumption (owner, 2026-10-20).
 
@@ -1540,6 +1633,9 @@ async def record_absorbed(
     covers it. ``False`` when the turn is already in the book, as absorbed or
     as a debit (the switch changed between two deliveries of the same turn).
     Any other failure raises, like the debit: the worker retries.
+
+    ``expected_partner`` (spec 088, D4): if the client is no longer that
+    partner's, ``OwnerChanged`` and nothing is written.
     """
     if qty <= 0:
         return False
@@ -1551,6 +1647,7 @@ async def record_absorbed(
     sm = get_sessionmaker()
     try:
         async with sm() as session, session.begin():
+            await ensure_owner(session, tenant_id, expected_partner)
             await apply_partner_to_session(session, partner_id)
             already = await session.scalar(
                 sa.select(sa.func.count())

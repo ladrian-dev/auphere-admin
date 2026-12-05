@@ -1954,6 +1954,16 @@ export type TenantBillingOut = {
   billing_effective_from: string | null;
   effective_monthly_cents: number | null;
   model: string;
+  /** Spec 088: the client's reference in its partner, or `null`. */
+  external_client_ref?: string | null;
+  /** Spec 088 (2.5): what this call repaired (`links_disagree`, `no_link`), or `[]`. */
+  repaired?: string[];
+  /**
+   * Spec 088 (T097): what the repair closed of the partners that are not the
+   * owner: API keys revoked, machine links and channel sign-up links. Zeros
+   * when nothing closed.
+   */
+  closed?: { api_keys: number; machines: number; signup_links: number };
 };
 
 export type TenantBillingUpdateInput = {
@@ -1961,6 +1971,84 @@ export type TenantBillingUpdateInput = {
   billing_plan_id?: string | null;
   price_override_cents?: number | null;
   billing_effective_from?: string | null;
+  /** Spec 088 (1.2): the reference when a partner is assigned; without it, the API proposes one. */
+  external_client_ref?: string;
+};
+
+/**
+ * Spec 088 (contracts/admin-api.md §1): what moving a client to another
+ * partner would do. Nothing is written until `confirmPartnerMove`.
+ */
+export type PartnerMovePreview = {
+  tenant_id: string;
+  tenant_name: string;
+  from_partner: { id: string; name: string };
+  to_partner: { id: string; name: string };
+  /** The reference the move would use: the operator's, or the proposed one. */
+  ref: string;
+  /** The client's reference in its current partner. */
+  ref_proposed: string;
+  travels: {
+    conversations: number;
+    contacts: number;
+    agents: number;
+    channels: number;
+    connectors: number;
+  };
+  closes: {
+    api_keys: number;
+    machines: number;
+    signup_links: number;
+    /**
+     * I23 (Luis, 2026-12-03): the client's people do not travel. They lose their
+     * access (active people, pending invitations, live app phones) and the
+     * destination invites them again by the usual route.
+     */
+    people: number;
+    invitations: number;
+    phones: number;
+    /** The bag's balance now; what is left at confirmation goes back. */
+    bag_balance_micros: number;
+    bag_currency: string;
+  };
+  keeps_answering: { answers: boolean; reason: "unlimited" | "needs_balance" | string };
+  /** What the destination does not allow and the client uses today. It does not block. */
+  not_allowed: {
+    connectors: string[];
+    models: { agent_name: string; model_id: string }[];
+    channel_betas: string[];
+  };
+  repairs: string[];
+  receipt_by_destination: boolean;
+  blockers: { code: string }[];
+  can_confirm: boolean;
+  preview_hash: string;
+};
+
+export type PartnerMoveInput = {
+  to_partner_id: string;
+  external_client_ref: string;
+  preview_hash: string;
+};
+
+/** Spec 088 (contracts/admin-api.md §2): what the move did. */
+export type PartnerMoveResult = {
+  tenant_id: string;
+  from_partner_id: string;
+  to_partner_id: string;
+  ref: string;
+  closed: {
+    api_keys: number;
+    machines: number;
+    signup_links: number;
+    people: number;
+    invitations: number;
+    phones: number;
+    bag_returned_micros: number;
+    bag_currency: string;
+  };
+  repaired: string[];
+  moved_at: string;
 };
 
 export type TenantPaymentMethod =
@@ -1981,6 +2069,12 @@ export type UnlimitedConsumption = {
   unlimited: boolean;
   /** What Auphere covered this month, US$ cents; `null` = unreadable. */
   absorbed_month_cents: number | null;
+  /**
+   * Spec 088 (8.1): turned off now, would the turn's gate stop answering?
+   * `null`: it could not be read. Absent on an older API; the panel warns
+   * unless it is `false`.
+   */
+  would_stop?: boolean | null;
 };
 
 export type TenantPaymentOut = {
@@ -2001,6 +2095,8 @@ export type TenantPaymentOut = {
   /** What it credited to the partner's balance. null: recorded before the
    *  change, a direct client, or the credit failed (retry with «Abonar»). */
   credited_cents?: number | null;
+  /** Spec 088 (5.4): the partner it was recorded with; `null` for a direct client. */
+  partner_id?: string | null;
 };
 
 export type PartnerPaymentOut = TenantPaymentOut & { client_name: string | null };
@@ -2776,10 +2872,12 @@ export const backend = {
       (r) => r ?? [],
     ),
 
-  linkPartnerTenant: (partnerId: string, body: PartnerTenantLinkInput) =>
+  /** Spec 088 (1.5): assigning a client changes who owns it — `money`, with the operator. */
+  linkPartnerTenant: (partnerId: string, body: PartnerTenantLinkInput, operatorId: string) =>
     call<PartnerTenantOut>(`/admin/partners/${partnerId}/tenants`, {
       method: "POST",
       body,
+      headers: { "X-Operator-Id": operatorId },
     }),
 
   listPartnerAudit: (partnerId: string, limit = 100) =>
@@ -3136,6 +3234,25 @@ export const backend = {
       method: "PUT",
       body,
       ...(operatorId ? { headers: { "X-Operator-Id": operatorId } } : {}),
+    }),
+
+  // ── Spec 088: move a client to another partner (contracts/admin-api.md) ──
+  /** Writes nothing. `ref`: the operator's reference when the proposed one is taken. */
+  getPartnerMovePreview: (tenantId: string, toPartnerId: string, ref: string | undefined, operatorId: string) => {
+    const query = new URLSearchParams({ to: toPartnerId });
+    if (ref) query.set("ref", ref);
+    return call<PartnerMovePreview>(
+      `/admin/tenants/${encodeURIComponent(tenantId)}/partner-move?${query.toString()}`,
+      { headers: { "X-Operator-Id": operatorId } },
+    );
+  },
+
+  /** All or nothing; `preview_hash` from the preview the operator saw. */
+  confirmPartnerMove: (tenantId: string, body: PartnerMoveInput, operatorId: string) =>
+    call<PartnerMoveResult>(`/admin/tenants/${encodeURIComponent(tenantId)}/partner-move`, {
+      method: "POST",
+      body,
+      headers: { "X-Operator-Id": operatorId },
     }),
 
   // ── unlimited consumption (owner, 2026-10-20) ─────────────────────────

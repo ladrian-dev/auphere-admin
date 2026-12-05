@@ -195,6 +195,17 @@ async def _require_bags(session: AsyncSession, partner_id: uuid.UUID) -> None:
         raise HTTPException(status_code=409, detail={"code": "bags_not_active"})
 
 
+async def _own_bag(
+    session: AsyncSession, tenant_id: uuid.UUID, partner_id: uuid.UUID
+) -> ClientWallet:
+    """La bolsa del cliente, bloqueada, si es del partner que actúa; si es de otro,
+    409 ``not_owner`` (spec 088, revisión del 2026-12-04)."""
+    try:
+        return await bags.bag_for_update(session, tenant_id, partner_id=partner_id)
+    except bags.WalletError as exc:
+        raise _error(exc) from None
+
+
 def _money(amount: int, currency: str) -> Money:
     return Money(amount_micros=int(amount), currency=currency)  # type: ignore[arg-type]
 
@@ -276,7 +287,7 @@ async def assign(
         partner_id = await _partner_session(session, principal)
         tenant_id = await _tenant_of(session, partner_id, ref)
         await _require_bags(session, partner_id)
-        bag = await bags.bag_for_update(session, tenant_id, partner_id=partner_id)
+        bag = await _own_bag(session, tenant_id, partner_id)
         if body.amount.currency != bag.currency:
             raise HTTPException(status_code=422, detail={"code": "currency_mismatch"})
         before = bag.balance_micros
@@ -373,7 +384,7 @@ async def move(
         source = await _tenant_of(session, partner_id, body.from_ref)
         target = await _tenant_of(session, partner_id, body.to_ref)
         await _require_bags(session, partner_id)
-        target_bag = await bags.bag_for_update(session, target, partner_id=partner_id)
+        target_bag = await _own_bag(session, target, partner_id)
         target_before = target_bag.balance_micros
         try:
             await bags.move(
@@ -415,7 +426,7 @@ async def set_refill(
         partner_id = await _partner_session(session, principal)
         tenant_id = await _tenant_of(session, partner_id, ref)
         await _require_bags(session, partner_id)
-        bag = await bags.bag_for_update(session, tenant_id, partner_id=partner_id)
+        bag = await _own_bag(session, tenant_id, partner_id)
         if body.up_to is not None and body.up_to.currency != bag.currency:
             raise HTTPException(status_code=422, detail={"code": "currency_mismatch"})
         bag.refill_up_to_micros = (body.up_to.amount_micros or None) if body.up_to else None
@@ -443,7 +454,7 @@ async def set_currency(
         partner_id = await _partner_session(session, principal)
         tenant_id = await _tenant_of(session, partner_id, ref)
         await _require_bags(session, partner_id)
-        bag = await bags.bag_for_update(session, tenant_id, partner_id=partner_id)
+        bag = await _own_bag(session, tenant_id, partner_id)
         if not body.confirm and bag.balance_micros > 0 and bag.currency != body.currency:
             rate, day = await fx.rate_on(
                 session, datetime.now(UTC).date(), bag.currency, body.currency
@@ -630,7 +641,8 @@ async def get_migration(
     session: AsyncSession = Depends(get_db_session),
 ) -> dict[str, Any]:
     """«Repartir tu saldo en bolsas» (55.3): lo que le queda a cada cliente este
-    mes en su asignación de hoy, como propuesta."""
+    mes en su asignación de hoy, como propuesta. Spec 088: solo los clientes que
+    el partner tiene hoy, como al confirmar."""
     async with session.begin():
         partner_id = await _partner_session(session, principal)
         confirmed = await session.scalar(
@@ -643,7 +655,11 @@ async def get_migration(
         )
         rows = (
             await session.execute(
-                sa.select(PartnerTenant.external_client_ref, PartnerAllocation.remaining)
+                sa.select(
+                    PartnerAllocation.tenant_id,
+                    PartnerTenant.external_client_ref,
+                    PartnerAllocation.remaining,
+                )
                 .join(
                     PartnerTenant,
                     sa.and_(
@@ -655,6 +671,7 @@ async def get_migration(
                 .order_by(PartnerTenant.external_client_ref)
             )
         ).all()
+        mine = await bags.owned_today(session, partner_id, [row[0] for row in rows])
     return {
         "confirmed_at": confirmed.isoformat() if confirmed else None,
         "clients": [
@@ -662,7 +679,8 @@ async def get_migration(
                 "ref": ref,
                 "amount": {"amount_micros": max(0, int(remaining or 0)), "currency": "USD"},
             }
-            for ref, remaining in rows
+            for tenant_id, ref, remaining in rows
+            if tenant_id in mine
         ],
     }
 
@@ -683,7 +701,11 @@ async def confirm_migration(
 ) -> dict[str, Any]:
     """Confirmar el reparto: lo que le queda a cada cliente (o lo ajustado) pasa a
     su bolsa, convertido a su moneda, y el partner deja ``partner_allocations``.
-    Una sola vez."""
+    Una sola vez.
+
+    Spec 088 (revisión del 2026-12-04): solo los clientes que el partner tiene hoy.
+    La asignación de un cliente trasladado se queda con el origen, pero su dinero
+    no va a la bolsa, que ya es del destino."""
     async with session.begin():
         partner_id = await _partner_session(session, principal)
         done = await session.scalar(
@@ -699,18 +721,22 @@ async def confirm_migration(
                 sa.select(PartnerAllocation).where(PartnerAllocation.partner_id == partner_id)
             )
         ).all()
-        proposal = {str(a.tenant_id): max(0, int(a.remaining or 0)) for a in allocations}
+        mine = await bags.owned_today(session, partner_id, [a.tenant_id for a in allocations])
+        proposal = {
+            str(a.tenant_id): max(0, int(a.remaining or 0))
+            for a in allocations
+            if a.tenant_id in mine
+        }
         if body is not None and body.adjust:
-            refs: dict[str, uuid.UUID] = {
-                ref: tid
-                for ref, tid in (
-                    await session.execute(
-                        sa.select(PartnerTenant.external_client_ref, PartnerTenant.tenant_id).where(
-                            PartnerTenant.partner_id == partner_id
-                        )
+            linked = (
+                await session.execute(
+                    sa.select(PartnerTenant.external_client_ref, PartnerTenant.tenant_id).where(
+                        PartnerTenant.partner_id == partner_id
                     )
-                ).all()
-            }
+                )
+            ).all()
+            owned = await bags.owned_today(session, partner_id, [tid for _ref, tid in linked])
+            refs: dict[str, uuid.UUID] = {ref: tid for ref, tid in linked if tid in owned}
             for ref, amount in body.adjust.items():
                 if ref not in refs or amount < 0:
                     raise HTTPException(
@@ -728,7 +754,7 @@ async def confirm_migration(
         await session.flush()
         moved = 0
         for tenant, amount in proposal.items():
-            bag = await bags.bag_for_update(session, uuid.UUID(tenant), partner_id=partner_id)
+            bag = await _own_bag(session, uuid.UUID(tenant), partner_id)
             if amount <= 0:
                 continue
             try:

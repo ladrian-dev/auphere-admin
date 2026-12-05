@@ -35,6 +35,7 @@ from nexus_api.api.admin import (
     partner_llm,
     partner_models,
     partner_money,
+    partner_move,
     partner_wallet,
     partners,
     platform_settings,
@@ -72,6 +73,8 @@ router.include_router(client_access.router)
 # La mensualidad de un cliente cobrada fuera del proveedor de pagos.
 router.include_router(tenant_payments.router)
 router.include_router(unlimited_consumption.router)
+# Spec 088: mover un cliente a otro partner, con su vista previa.
+router.include_router(partner_move.router)
 # Spec 077: las claves de envío de un cliente y los clientes de solo envío.
 router.include_router(tenant_keys.router)
 router.include_router(send_only.router)

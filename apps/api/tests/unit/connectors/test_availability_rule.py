@@ -168,7 +168,33 @@ async def test_a_client_linked_only_through_partner_tenants_follows_that_partner
     await db_session.flush()
     assert await unavailable_slugs_for_tenant(db_session, linked) == frozenset()
 
-    # Vinculado a dos partners: lo más restrictivo.
+    # Vinculado a dos partners: lo más restrictivo. Desde la 0248 (spec 088, D18)
+    # un segundo partner no se puede vincular; el duplicado se siembra como dato
+    # heredado de antes, saltándose el disparador, y la regla sigue siendo la red.
+    await db_session.execute(sa.text("SET LOCAL session_replication_role = replica"))
     db_session.add(PartnerTenant(partner_id=other, external_client_ref="q-2", tenant_id=linked))
     await db_session.flush()
+    await db_session.execute(sa.text("SET LOCAL session_replication_role = origin"))
     assert await unavailable_slugs_for_tenant(db_session, linked) == frozenset({"quedate"})
+
+
+async def test_a_second_partner_link_is_refused_since_0248(db_session: AsyncSession) -> None:
+    """Spec 088 (2.3, D18): sin saltarse el disparador, el segundo vínculo falla."""
+    from sqlalchemy.exc import IntegrityError
+
+    from nexus_api.db.models import PartnerTenant
+
+    amacrux = await _partner(db_session, "amacrux")
+    other = await _partner(db_session, "other")
+    linked = await _tenant(db_session, None)
+    db_session.add(PartnerTenant(partner_id=amacrux, external_client_ref="q-1", tenant_id=linked))
+    await db_session.flush()
+
+    with pytest.raises(IntegrityError) as caught:
+        async with db_session.begin_nested():
+            db_session.add(
+                PartnerTenant(partner_id=other, external_client_ref="q-2", tenant_id=linked)
+            )
+            await db_session.flush()
+    cause = caught.value.orig.__cause__ if caught.value.orig is not None else None
+    assert getattr(cause, "constraint_name", None) == "uq_partner_tenants_one_partner"

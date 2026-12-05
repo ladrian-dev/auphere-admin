@@ -1035,7 +1035,6 @@ async def test_generating_is_metered_on_the_build_line(
     before = await db_session.scalar(
         sa.select(PartnerAllocation.remaining).where(PartnerAllocation.tenant_id == tenant)
     )
-    metering._partner_of.clear()
     assert await generate(FakeModel(), now=now) == 1
     await metering.drain_once(redis_client.get_redis(), consumer_name="t173")
 

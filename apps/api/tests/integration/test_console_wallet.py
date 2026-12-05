@@ -399,6 +399,7 @@ async def _add_unallocated_client(db_session, *, partner_id, ref: str):
         )
     )
     await db_session.commit()
+    return tenant_id
 
 
 # Los cinco tests de la recarga del partner vivían aquí y **se borraron con
@@ -668,6 +669,9 @@ async def test_quota_state_matches_the_channel_gate(client, console_world, db_se
     unalloc_tid = await _add_unallocated_client(
         db_session, partner_id=a["partner_id"], ref=unalloc_ref
     )
+    # Spec 088: el cliente sin fila es de verdad; con un id vacío la puerta
+    # cerraba solo porque el SQL fallaba.
+    assert unalloc_tid is not None
     ok = await client.put(
         f"/console/clients/{a['ref']}/allocation", headers=a["headers"](), json={"cap_cents": 50}
     )

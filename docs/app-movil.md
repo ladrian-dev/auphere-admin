@@ -320,6 +320,27 @@ aviso real, la pantalla bloqueada, VoiceOver y TalkBack— tiene su lista en
   sigue la versión de la app, así que algo que cambie lo nativo exige versión
   nueva en las tiendas. Nunca se publica por aire algo que cambie qué datos se
   piden o se muestran.
+  - **Excepción: la 091 (2026-12-04), por decisión de Luis.**
+    - **Qué llevó:** las horas en el reloj del negocio, más los dos avisos y
+      «Sin avisos de noche» en los ajustes de Reservas.
+    - **Dónde:** rama `production`, runtime 1.3.1, grupo
+      `60672f68-c6da-4f9a-9a6e-fc41ef7a61fa`, desde main `1d99e985`. Es la
+      primera OTA del proyecto.
+    - **Por qué cabía por aire:** entre el build de la 1.3.1 (`c0afb692`) y main
+      solo cambia JavaScript. En `package.json` solo cambia el script `gen`.
+      No hay dependencias, plugins, parches, assets ni permisos nuevos.
+    - **Cómo se publicó:**
+      - Primero `expo export` desde un worktree sin `.env*`, con
+        `APP_VARIANT=production` y las dos `EXPO_PUBLIC_*` de producción
+        explícitas.
+      - Se revisó el bundle: apunta a `api.auphere.com` y lleva los textos de
+        la 091.
+      - Después `eas update --skip-bundler --input-dir` con ese mismo
+        directorio.
+    - **A quién llega:** solo a la 1.3.1. La 1.3.0 se queda como está. El
+      teléfono descarga la OTA al abrir la app y la aplica al volver a abrirla.
+    - **Marcha atrás:**
+      `eas update:roll-back-to-embedded --branch production --runtime-version 1.3.1 -p all`.
 
 ## Probar en staging con TestFlight y Play
 

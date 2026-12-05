@@ -97,6 +97,7 @@ from nexus_api.metering.quota import quota_tokens
 from nexus_api.metering.wallet import companion_wallet_remaining, debit_wallet
 from nexus_api.repositories.teammate_tasks import TeammateTaskRepository
 from nexus_api.repositories.teammates import TeammateRepository
+from nexus_api.services.client_ownership import belongs_to
 from nexus_api.services.device_presence import principal_presence
 from nexus_api.services.teammate_catalog import for_teammate, system_prompt_for
 from nexus_api.services.teammate_inbox import publish_inbox_changed
@@ -981,7 +982,7 @@ async def start_run(
             await session.flush()
             await session.refresh(run)
             run_id = run.id
-            tenant_id = thread.tenant_id
+            tenant_id = await _thread_client(session, thread.tenant_id, partner.id)
             mode = thread.mode
             teammate_id = thread.teammate_id
             task_id = task.id if task is not None else None
@@ -1051,6 +1052,21 @@ async def start_run(
     )
     response.headers["Cache-Control"] = "no-store"
     return CompanionRunStartOut(run_id=run_id, thread_id=thread_id, status=RUN_RUNNING)
+
+
+async def _thread_client(
+    session: AsyncSession, tenant_id: uuid.UUID | None, partner_id: uuid.UUID
+) -> uuid.UUID | None:
+    """El cliente del hilo, si sigue siendo del partner (spec 088, D15).
+
+    El hilo se queda con el partner aunque su cliente se traslade (4.3); la
+    ejecución sigue, pero sin cliente: no apunta uso a su nombre y sus
+    herramientas ya dan 404."""
+    if tenant_id is None:
+        return None
+    if await belongs_to(session, tenant_id=tenant_id, partner_id=partner_id):
+        return tenant_id
+    return None
 
 
 async def _thread_history(
@@ -2330,7 +2346,7 @@ async def resume_run(
             await session.flush()
             await session.refresh(new_run)
             new_run_id = new_run.id
-            tenant_id = thread.tenant_id
+            tenant_id = await _thread_client(session, thread.tenant_id, caller.partner.id)
             mode = thread.mode
             teammate_id = thread.teammate_id
             history = await _thread_history(session, thread.id, exclude_run=new_run_id)

@@ -153,7 +153,17 @@ class CreatedClient:
     read_job: Job | None
 
 
-async def _free_ref(session: AsyncSession, partner_id: uuid.UUID, base: str) -> str:
+async def _free_ref(
+    session: AsyncSession, partner_id: uuid.UUID, base: str, *, partner_slug: str | None = None
+) -> str:
+    """The first of ``base``, ``base-2``, ``base-3``… that the partner has free.
+
+    Spec 088 (D10): with ``partner_slug``, also free as a slug. A client moved
+    to another partner keeps its slug (``client_slug`` of its old partner and
+    reference), so the old partner creating that reference again would collide
+    on ``tenants.slug``."""
+    from nexus_api.services.partner_clients import client_slug
+
     taken = set(
         (
             await session.execute(
@@ -166,12 +176,18 @@ async def _free_ref(session: AsyncSession, partner_id: uuid.UUID, base: str) -> 
         .scalars()
         .all()
     )
-    if base not in taken:
-        return base
-    n = 2
-    while f"{base}-{n}" in taken:
+    n = 1
+    while True:
+        candidate = base if n == 1 else f"{base}-{n}"
+        if candidate not in taken and (
+            partner_slug is None
+            or await session.scalar(
+                sa.select(Tenant.id).where(Tenant.slug == client_slug(partner_slug, candidate))
+            )
+            is None
+        ):
+            return candidate
         n += 1
-    return f"{base}-{n}"
 
 
 async def _name_is_taken(session: AsyncSession, partner_id: uuid.UUID, name: str) -> bool:
@@ -228,7 +244,9 @@ async def create_client(
                 if limit is not None and used >= int(limit):
                     raise ProvisioningQuotaExceeded(used=used, limit=int(limit))
 
-                ref = await _free_ref(session, partner.id, slugify_ref(new.name))
+                ref = await _free_ref(
+                    session, partner.id, slugify_ref(new.name), partner_slug=partner.slug
+                )
                 duplicate = await _name_is_taken(session, partner.id, new.name)
                 tenant = Tenant(
                     id=uuid.uuid4(),

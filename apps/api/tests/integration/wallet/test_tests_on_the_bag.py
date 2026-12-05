@@ -56,9 +56,8 @@ async def world(client: Any, db_session: Any) -> MoneyWorld:
 def consumer() -> Any:
     from nexus_worker.metering import consumer as module
 
-    module._partner_of.clear()
-    yield module
-    module._partner_of.clear()
+    # Spec 088: el consumidor ya no recuerda el partner entre pasadas.
+    return module
 
 
 async def _entries(db_session: Any, world: MoneyWorld) -> list[tuple[str, str | None, int]]:
