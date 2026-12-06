@@ -11,8 +11,9 @@ import copy
 from typing import Any
 
 import pytest
+from fastapi import HTTPException
 
-from nexus_api.schemas.whatsapp_templates import TemplateContentIn
+from nexus_api.schemas.whatsapp_templates import TemplateContentIn, TemplateCreateIn
 from nexus_api.services import whatsapp_template_edit as rules
 from nexus_api.services.reservations import templates as reservas
 from nexus_api.services.whatsapp_templates import TemplateOut
@@ -296,6 +297,36 @@ def test_subset_keep_rejects_outsiders_and_losses() -> None:
     assert rules.check_system_variables(system, current=current, new=[*current, "fecha"]) == (
         [],
         [],
+    )
+
+
+def test_creating_the_escalation_notice_keeps_its_shape() -> None:
+    """Spec 095, 3.3: al crear, la misma regla que al editar, y en cualquier
+    idioma: el aviso sale en el que esté aprobado."""
+
+    def refused(**content: Any) -> Any:
+        with pytest.raises(HTTPException) as exc:
+            rules.check_create(TemplateCreateIn(name="alert_escalation_v1", **content))
+        assert exc.value.status_code == 422
+        return exc.value.detail
+
+    named = refused(
+        body_text="Cliente: {{cliente}}. Motivo: {{motivo}}.",
+        examples={"cliente": "Ana", "motivo": "queja"},
+    )
+    assert named["code"] == "system_variables"
+    assert refused(body_text="Cliente: {{1}}.", language="en")["missing"] == ["2"]
+    body = "Cliente: {{1}}. Motivo: {{2}}."
+    assert refused(body_text=body, header_text="Aviso {{1}}")["problem"] == "header_variable"
+    url = {"type": "URL", "label": "Ver", "url": "https://ejemplo.es/{{1}}"}
+    assert refused(body_text=body, buttons=[url])["problem"] == "url_variable"
+    # Los botones fijos no estorban.
+    rules.check_create(
+        TemplateCreateIn(
+            name="alert_escalation_v1",
+            body_text=body,
+            buttons=[{"type": "QUICK_REPLY", "label": "Visto"}],
+        )
     )
 
 
