@@ -16,13 +16,16 @@ import {
   draftFromContent,
   templateEditFailure,
   type ButtonDraft,
+  type SystemVariables,
   type TemplateDraft,
   type TemplateEditFailure,
+  type TemplateEditorLabels,
   type TemplateEditorOutcome,
   type TemplateSubmission,
 } from "@nexus/ui";
 
 import { createTemplateAction, editTemplateAction } from "@/app/(console)/clients/[ref]/channels/actions";
+import { ESCALATION_TEMPLATE } from "@/components/builder/escalation-template";
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import { TEMPLATE_BLOCKERS, type TemplateEdited, type TemplateRow } from "@/lib/backend/channels";
@@ -36,6 +39,10 @@ import { useTemplateEditorLabels } from "./template-editor-labels";
  * shared with the operator panel. This is the console's shell around it: the
  * dialog, the words in the partner's language, the Server Action and what
  * happens after Meta answers.
+ *
+ * Spec 095: the escalation notice is created here too, with its name, its
+ * category and its variables set by the page (`identityLocked`,
+ * `categoryLocked`, `systemVariables`) and its own title and intro.
  */
 export function TemplateComposer({
   refId,
@@ -43,6 +50,11 @@ export function TemplateComposer({
   onOpenChange,
   onCreated,
   initial = null,
+  title,
+  intro,
+  identityLocked = false,
+  categoryLocked = false,
+  systemVariables = null,
 }: {
   refId: string;
   open: boolean;
@@ -51,10 +63,17 @@ export function TemplateComposer({
   onCreated?: () => void;
   /** «Duplicar y corregir»: start from a template Meta rejected. Read once (remount with a key to change it). */
   initial?: TemplateDraft | null;
+  title?: string;
+  intro?: string;
+  /** Spec 095: the name and the language come with `initial` and are not fields. */
+  identityLocked?: boolean;
+  categoryLocked?: boolean;
+  /** A template Auphere sends by its name: the variables it has to carry (075, 4.1). */
+  systemVariables?: SystemVariables | null;
 }) {
   const t = useT();
   const router = useRouter();
-  const labels = useTemplateEditorLabels("create");
+  const labels = useSystemLabels("create", initial?.name);
   const [busy, setBusy] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
   // A new editor after a template is created: the next one starts empty.
@@ -66,7 +85,13 @@ export function TemplateComposer({
     try {
       const res = await createTemplateAction({ ref: refId, ...draft });
       if (!res.ok) {
-        setServerError(res.message);
+        // 095 (3.3, 3.6): the server's rule, said in words; what was written stays.
+        if (res.code === "system_variables") {
+          const failure = templateEditFailure(res.code, res.info, res.status);
+          setServerError(editFailureText(t, failure));
+          return failure.kind === "system_variables" ? failure : { kind: "failed" };
+        }
+        setServerError(res.code === "escalation_shape" ? t("tpl.escalation.shape") : res.message);
         return { kind: "failed" };
       }
       toast.success(t("tpl.created"));
@@ -88,13 +113,16 @@ export function TemplateComposer({
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
-          <DialogTitle>{t("tpl.new")}</DialogTitle>
-          <DialogDescription>{t("tpl.compose.intro")}</DialogDescription>
+          <DialogTitle>{title ?? t("tpl.new")}</DialogTitle>
+          <DialogDescription>{intro ?? t("tpl.compose.intro")}</DialogDescription>
         </DialogHeader>
         <TemplateEditor
           key={generation}
           mode="create"
           initial={initial}
+          identityLocked={identityLocked}
+          categoryLocked={categoryLocked}
+          systemVariables={systemVariables}
           labels={labels}
           pending={busy}
           serverError={serverError}
@@ -104,6 +132,17 @@ export function TemplateComposer({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * The editor's words, with the system box saying who sends the template by its
+ * name: the escalation notice is not Bookings (spec 095).
+ */
+function useSystemLabels(mode: "create" | "edit", name: string | undefined): TemplateEditorLabels {
+  const t = useT();
+  const labels = useTemplateEditorLabels(mode);
+  if (name !== ESCALATION_TEMPLATE) return labels;
+  return { ...labels, bodyHelp: t("tpl.escalation.bodyHelp"), systemVariables: { ...labels.systemVariables, help: () => t("tpl.escalation.system") } };
 }
 
 /** The sentence for a failed edit (spec 075): Meta's own words when it gave them, ours otherwise. */
@@ -175,7 +214,7 @@ export function TemplateEditDialog({
   reloadFailures?: number;
 }) {
   const t = useT();
-  const labels = useTemplateEditorLabels("edit");
+  const labels = useSystemLabels("edit", row.name);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<{ text: string; reload: boolean } | null>(null);
   // A failed reload is said where the partner is looking, not in the list behind the dialog.
@@ -210,6 +249,10 @@ export function TemplateEditDialog({
       if (res.ok) {
         onSaved(res.data);
         return { kind: "done" };
+      }
+      if (res.code === "escalation_shape") {
+        setError({ text: t("tpl.escalation.shape"), reload: false });
+        return { kind: "failed" };
       }
       const failure = templateEditFailure(res.code, res.info, res.status);
       if (failure.kind === "confirmation_required") return failure;

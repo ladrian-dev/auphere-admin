@@ -58,7 +58,8 @@ import { Textarea } from "./textarea";
  *
  * **Al editar**, el nombre y el idioma son el título y no campos: Meta no deja
  * cambiarlos (1.3). Con `categoryLocked` la categoría no se pinta: no es un
- * control apagado, es que no existe (2.3).
+ * control apagado, es que no existe (2.3). Con `identityLocked`, lo mismo al
+ * crear: una plantilla cuyo nombre lo pone quien llama (spec 095, la de aviso).
  *
  * **Autenticación** (077; aquí desde la 075, requisito 10): Meta fija el texto,
  * así que en lugar del mensaje y los botones se eligen el botón de copiar
@@ -166,6 +167,8 @@ export type TemplateEditorProps = {
   initial?: TemplateDraft | null;
   /** An approved template keeps its category (2.3): the control is not drawn. */
   categoryLocked?: boolean;
+  /** Creating one whose name and language the caller sets (spec 095): shown as the title, not as fields. */
+  identityLocked?: boolean;
   /** A template Auphere sends by its name, and the variables it may carry (4.1). */
   systemVariables?: SystemVariables | null;
   /** The caller is saving. The editor is also busy while `onSubmit` runs. */
@@ -209,6 +212,7 @@ export function TemplateEditor({
   mode,
   initial = null,
   categoryLocked = false,
+  identityLocked = false,
   systemVariables = null,
   pending = false,
   serverError,
@@ -220,6 +224,7 @@ export function TemplateEditor({
 }: TemplateEditorProps) {
   const start = initial ?? EMPTY;
   const editing = mode === "edit";
+  const fixedIdentity = editing || identityLocked;
   const [category, setCategory] = React.useState<TemplateCategoryChoice>(start.category);
   const [name, setName] = React.useState(start.name);
   const [language, setLanguage] = React.useState(start.language);
@@ -331,7 +336,7 @@ export function TemplateEditor({
         }}
       >
         <div className="flex min-w-0 flex-col gap-6">
-          {editing ? (
+          {fixedIdentity ? (
             // 1.3 · Meta does not let a template change its name or language: they are its title.
             <div className="grid min-w-0 gap-1" data-testid="template-identity">
               <p className="font-mono text-sm font-medium break-all">{start.name}</p>
@@ -371,8 +376,8 @@ export function TemplateEditor({
             </fieldset>
           )}
 
-          {/* 2 · Name and language — only when creating. */}
-          {editing ? null : (
+          {/* 2 · Name and language — only when creating one the caller does not name. */}
+          {fixedIdentity ? null : (
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
               <div className="flex min-w-0 flex-col gap-1">
                 <Label htmlFor={id("name")}>{labels.name}</Label>

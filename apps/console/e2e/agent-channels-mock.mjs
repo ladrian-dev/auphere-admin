@@ -14,6 +14,10 @@
  * `POST /__test/reset` vuelve al principio, `POST /__test/bump` simula que otra
  * persona guardó la configuración y `GET /__test/state` enseña lo que llegó. No
  * verifica tokens: no es la puerta, es el otro lado del cable.
+ *
+ * Spec 095: las plantillas de WhatsApp del cliente, con la de aviso aprobada al
+ * empezar. `POST /__test/templates` las sustituye y `POST /__test/approve`
+ * aprueba una por su nombre, como haría Meta. `notify_from` sale de ellas.
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -25,6 +29,7 @@ const RECEPCION = "00000000-0000-4000-8000-0000000000a1";
 const VENTAS = "00000000-0000-4000-8000-0000000000a3";
 const CH1 = "00000000-0000-4000-8000-0000000000c1";
 const CH2 = "00000000-0000-4000-8000-0000000000c2";
+const ESCALATION = "alert_escalation_v1";
 const DOC1 = "00000000-0000-4000-8000-0000000000d1";
 const MODULES = ["panel", "clients", "usage", "audit", "knowledge", "team", "billing", "keys"];
 const PRINCIPAL = {
@@ -108,12 +113,34 @@ function fresh() {
     },
     link: null,
     links: [],
+    templates: [template({ name: ESCALATION, status: "APPROVED", body: "Una conversación pasó a una persona del equipo. Cliente: {{1}}. Motivo: {{2}}." })],
     saves: [],
     moves: [],
     disconnects: [],
   };
 }
 let state = fresh();
+
+/** Una fila de la lista de plantillas, con la forma de la API (075 y 095). */
+function template({ name, language = "es", category = "UTILITY", status = "PENDING", body }) {
+  return {
+    id: randomUUID(),
+    name,
+    language,
+    category,
+    status,
+    quality_score: null,
+    components: [{ type: "BODY", text: body }],
+    rejection_reason: null,
+    suggested_action: "none",
+    last_event_at: null,
+    edit_blocker: null,
+    draft: { category, header_text: null, body_text: body, footer_text: null, buttons: [], examples: {} },
+    version: "0123456789abcdef",
+    system_variables: name === ESCALATION ? { mode: "exact", variables: ["1", "2"] } : null,
+  };
+}
+const notifyFrom = () => (state.templates.some((t) => t.name === ESCALATION && t.status === "APPROVED") ? "channel" : "none");
 
 const agents = {
   [RECEPCION]: { id: RECEPCION, name: "Recepción", is_default: true },
@@ -253,6 +280,8 @@ function page(c) {
     { code: "escalation_recipient", ok: c.config.escalation.recipients.length > 0, level: "warn", fix: c.config.escalation.recipients.length ? null : "add_recipient" },
   ];
   if (c.config.audience.mode !== "team_only") checks.push({ code: "bag_empty", ok: false, level: "block", fix: "assign_balance" });
+  if (notifyFrom() === "none" && c.config.escalation.recipients.some((r) => r.via === "whatsapp"))
+    checks.push({ code: "escalation_template_missing", ok: false, level: "warn", fix: "create_escalation_template" });
   const lastUndo = c.lastUndo && Date.parse(c.lastUndo) > Date.now() ? c.lastUndo : null;
   return {
     id: c.id,
@@ -262,7 +291,7 @@ function page(c) {
     problem_reason: c.problem_reason,
     visible_state: visible(c),
     agent: { id: c.agent, name: agents[c.agent].name },
-    config: { ...c.config, notify_from: c.id === CH1 ? "channel" : "auphere" },
+    config: { ...c.config, notify_from: notifyFrom() },
     admin_only_template: false,
     triggers: ["asks_for_human", { custom: "Si pide factura" }],
     checks,
@@ -309,6 +338,30 @@ const server = createServer(async (req, res) => {
     c.revision += 1;
     c.config = { ...c.config, wait_message: "Ahora mismo te atiende una persona." };
     return send(res, 200, { revision: c.revision });
+  }
+  if (route === "POST /__test/templates") {
+    state.templates = ((await json(req)).items ?? []).map(template);
+    return send(res, 200, { ok: true });
+  }
+  if (route === "POST /__test/approve") {
+    const { name } = await json(req);
+    for (const t of state.templates) if (t.name === name) t.status = "APPROVED";
+    return send(res, 200, { ok: true });
+  }
+  if (route === `GET ${base}/channels/whatsapp/templates`) {
+    const count = (st) => state.templates.filter((t) => st.includes(t.status)).length;
+    return send(res, 200, { items: state.templates, approved: count(["APPROVED"]), rejected: count(["REJECTED"]), pending: count(["PENDING"]) });
+  }
+  if (route === `POST ${base}/channels/whatsapp/templates`) {
+    const body = await json(req);
+    const row = template({ name: body.name, language: body.language, category: body.category, body: body.body_text });
+    state.templates.push(row);
+    return send(res, 201, { id: row.id, name: row.name, status: row.status, category: row.category });
+  }
+  if (req.method === "DELETE" && path.startsWith(`${base}/channels/whatsapp/templates/`)) {
+    const name = decodeURIComponent(path.slice(`${base}/channels/whatsapp/templates/`.length));
+    state.templates = state.templates.filter((t) => t.name !== name);
+    return send(res, 200, { name, deleted: true });
   }
   if (route === "GET /__test/state")
     return send(res, 200, { docs: state.docs, taught: state.taught, links: state.links, saves: state.saves, moves: state.moves, disconnects: state.disconnects, channels: state.channels });

@@ -9,7 +9,12 @@ vi.mock("@/app/(console)/clients/[ref]/channels/actions", () => ({
   listTemplatesAction: vi.fn(async () => ({ ok: true, data: { items: [], approved: 0, rejected: 0, pending: 0 } })),
 }));
 
-const { ChannelTemplates } = await import("../channel-templates");
+const { ChannelTemplates, useTemplateList } = await import("../channel-templates");
+
+function Card() {
+  const templates = useTemplateList("jemma-s-hair", true);
+  return <ChannelTemplates refId="jemma-s-hair" manage templates={templates} />;
+}
 
 /**
  * QA de staging del 2026-11-08: la tabla de plantillas es más ancha que su hueco y la
@@ -21,7 +26,7 @@ describe("la tarjeta de plantillas del canal", () => {
   it("se encoge con su hueco, cargando y cargada", async () => {
     const { container } = render(
       <LocaleProvider locale="es">
-        <ChannelTemplates refId="jemma-s-hair" manage />
+        <Card />
       </LocaleProvider>,
     );
     const loading = container.querySelector('[aria-busy="true"]');
