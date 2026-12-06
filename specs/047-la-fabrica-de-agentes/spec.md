@@ -1729,6 +1729,12 @@ _Enmendado por la spec 063 (2.6): un agente publicado cuyo único número está 
 
 > **Enmienda del 2026-11-20 (spec 049, requisito 7.1, decisión de Luis):** 33.3 cuenta con que Auphere siempre tiene número de avisos, y en producción no lo tiene a propósito. Cuando el canal no tiene la plantilla aprobada y Auphere no tiene un número de avisos que pueda enviar, la página del canal dice que los avisos por WhatsApp no pueden salir y que llegan por correo y por la Bandeja. Vale también para Instagram y Messenger, que nunca tienen plantilla. Ver `specs/049-meta-instagram-messenger/spec.md`, requisito 7.
 
+> **Enmienda del 2026-12-06 (spec 095, en borrador).**
+> - **Decidido por Luis:** los avisos de escalado por WhatsApp salen **solo** del número del canal, con la plantilla `alert_escalation_v1` aprobada en su cuenta. Si no la tiene, no salen por WhatsApp desde ningún otro número, tampoco desde el de avisos de Auphere (spec 095, requisito 1). Al añadir a alguien por WhatsApp, la página nombra la plantilla y deja crearla en el momento (requisitos 2 y 3).
+> - **Pendiente de su revisión:** que los canales de Instagram y Messenger dejen de ofrecer la vía WhatsApp (requisito 5).
+>
+> Ver `specs/095-plantilla-de-aviso/spec.md`.
+
 ### Requisito 34 — Pasar un número, pausar y desconectar
 
 **Historia de usuario:** Como partner, quiero mover un número de un agente a otro, pausarlo o desconectarlo desde su menú, para reorganizar la atención sin perder el historial.
