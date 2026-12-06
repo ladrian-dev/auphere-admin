@@ -17,7 +17,7 @@
 
 Dos límites que no eran los que dice la consola:
 
-1. **Subir un archivo.** Las subidas de la consola van por Server Actions, que en Vercel son funciones con un tope de cuerpo de **4,5 MB** que no se puede subir. `next.config.ts` pone `bodySizeLimit: "11mb"`, la acción y la API comprueban 10 MB y los textos dicen 10 MB, pero en producción un archivo de más de 4,5 MB no llega a la API: Vercel corta la petición y la persona ve un error genérico. En local funciona, por eso no se había visto. El 2026-12-03, entre las 18:14 y las 18:22 UTC, no hay ninguna subida multipart en `/nexus/prod/api` para el cliente `demo-de-mantenimiento-y-reparacion`.
+1. **Subir un archivo.** Las subidas de la consola van por Server Actions, que en Vercel son funciones con un tope de cuerpo de **4,5 MB** que no se puede subir. `next.config.ts` pone `bodySizeLimit: "11mb"`, la acción y la API comprueban 10 MB y los textos dicen 10 MB, pero en producción un archivo de más de 4,5 MB no llega a la API: Vercel corta la petición y la persona ve un error genérico. En local funciona, por eso no se había visto. El 2026-12-03, entre las 18:14 y las 18:22 UTC, no hay ninguna subida multipart en `/nexus/prod/api` para el cliente de demostración donde se vio.
 2. **Leer un enlace.** `MAX_URL_BYTES` era **5 MB**. El worker da `jobs.source_read.failed code=too_large` (17:34:55 y 18:20:49 UTC en `/nexus/prod/runner`), y la consola dice «pasa de 10 MB».
 
 Afecta a las fuentes del negocio y al conocimiento (del agente, del cliente, del playbook y del constructor), que comparten esos límites y esos textos.

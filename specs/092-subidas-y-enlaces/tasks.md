@@ -7,5 +7,5 @@ Hotfix P1. Es el único plan de ejecución.
 - [X] T003 `lib/upload-limits.ts` (`CONSOLE_UPLOAD_MAX_BYTES`, `uploadCap`) y el tope en las cinco subidas: fuentes del negocio (componente y acción), conocimiento del agente, del cliente y del playbook (acciones, tabla y constructor). _Requisitos: 2.1_
 - [X] T004 Textos en español e inglés: 4 MB para archivos, 10 MB para enlaces, y el aviso manda al enlace. _Requisitos: 2.2, 2.3_
 - [X] T005 Pruebas de la consola al día: la de fuentes sube el PDF de 8,2 MB del 2026-12-03 con la API diciendo 10 MB y no sale de la pantalla (vista en rojo sin el cambio del componente); conocimiento a 4 MB. 57 pruebas en verde en los cuatro ficheros; `tsc --noEmit` y `eslint` limpios. _Requisitos: 2.1, 2.2_
-- [ ] T006 Tras desplegar en producción: en las fuentes del negocio de `demo-de-mantenimiento-y-reparacion`, el PDF de 8,2 MB pegado como enlace se lee, y elegido como archivo avisa con el texto nuevo sin error de la plataforma. _Requisitos: todos_
+- [ ] T006 Tras desplegar en producción: en las fuentes del negocio de demostración donde se vio, el PDF de 8,2 MB pegado como enlace se lee, y elegido como archivo avisa con el texto nuevo sin error de la plataforma. _Requisitos: todos_
 - [ ] T007 Fusionar `main` en `develop` después del despliegue. _Requisitos: todos_
