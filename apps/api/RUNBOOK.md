@@ -426,13 +426,17 @@ Antes de tocar el panel, asegurate de tener:
    sola: se corrige desde **Plantillas**. El estado lo ve el negocio en
    Reservas → Ajustes; el log es `reservation_templates.*`.
 
-   Un aviso `alert_*` sale del número del tenant solo si su WABA tiene esa
-   plantilla aprobada, y en el idioma aprobado; si no, del número de avisos
-   predeterminado de Auphere (panel → **Números de Auphere**,
-   `/auphere/channels`) en `NEXUS_AUPHERE_ALERT_TEMPLATE_LANGUAGE` (`es_CL`
-   por defecto). Sin ese número registrado, los tenants sin la plantilla no
-   reciben avisos por WhatsApp (`operator_alerter.whatsapp_unavailable` en
-   el log del scheduler). Ver `docs/canales.md` §2.
+   El aviso de escalado (`alert_escalation_v1`) sale **solo** del número del
+   tenant, con la plantilla aprobada en su WABA (spec 095): si no la tiene,
+   no sale por WhatsApp. El partner la crea desde la página del canal
+   (sección de escalado, «Crear la plantilla de aviso»); el nombre es fijo y
+   las variables, `{{1}}` el cliente y `{{2}}` el motivo. Los demás avisos
+   `alert_*` salen del número del tenant con su plantilla aprobada y, si no,
+   del número de avisos predeterminado de Auphere (panel → **Números de
+   Auphere**, `/auphere/channels`) en `NEXUS_AUPHERE_ALERT_TEMPLATE_LANGUAGE`
+   (`es_CL` por defecto). Lo que no puede salir deja
+   `operator_alerter.whatsapp_unavailable` en el log del scheduler. Ver
+   `docs/canales.md` §2.
 3. **WABA del cliente**: el owner necesita acceso a su Facebook Business
    y un número (nuevo o existente) para el Embedded Signup. El flujo
    registra el número bajo la App de Auphere (Tech Provider).

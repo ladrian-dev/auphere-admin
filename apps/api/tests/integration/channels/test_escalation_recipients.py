@@ -5,7 +5,8 @@
 - **Al escalar**: el aviso a cada uno por su vía, con el resumen opcional; ni el
   dueño ni el operador de antes cuando el canal tiene los suyos.
 - **WhatsApp**: sale del número del canal si su WABA tiene la plantilla de aviso
-  aprobada; si no, del de Auphere. La configuración dice cuál se usará.
+  aprobada; si no, no sale por WhatsApp, tampoco del número de avisos de Auphere
+  (spec 095, requisito 1). La configuración dice si saldrá.
 - **El resumen**: mínimo (quién y por qué) y nunca a una persona del partner.
 - **Disparadores**: los del agente, en solo lectura.
 - **Sin destinatarios**: la revisión del agente lo avisa.
@@ -207,43 +208,29 @@ async def test_each_recipient_hears_by_its_way_from_the_channel_number(
     assert notif is not None and notif.status.value == "sent"
 
 
-async def test_without_the_approved_template_whatsapp_comes_from_auphere(
+async def test_without_the_approved_template_whatsapp_never_comes_from_auphere(
     two_tenants_with_channels: dict[str, Any],
     fake_adapter: Any,
     sent: dict[str, list[Any]],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Spec 095, 1.2 (decisión de Luis, 2026-12-06): solo del número del cliente.
+    Sin la plantilla en el canal, el aviso por WhatsApp no sale, tampoco del
+    número de avisos de Auphere, y la página dice ``none``."""
     info = two_tenants_with_channels["b"]
-    # El número de avisos de Auphere existe y puede enviar (``sent`` ya simula el
-    # envío): sin él, la página diría «none» (spec 049, requisito 7.1).
-    monkeypatch.setattr(channel_config, "auphere_can_notify", _yes)
+    operator_alerts._unavailable_logged.clear()
     await _configure(info, [Recipient(name="Marta", via="whatsapp", phone_e164="+34600555002")])
-    assert await _notify_from(info) == "auphere", "la configuración dice cuál se usará"
-    await _escalate(info)
+    assert await _notify_from(info) == "none"
+    audit_id = await _escalate(info)
     await _process_pending(get_sessionmaker(), {"meta": fake_adapter})
     assert fake_adapter.template_calls == []
-    assert sent["auphere"] == [
-        ("+34600555002", "alert_escalation_v1", ["Lucía", "Quiere hablar con el dueño"], "es_CL")
-    ], "en el idioma configurado para el número de Auphere"
-
-
-async def _yes() -> bool:
-    return True
-
-
-async def _no() -> bool:
-    return False
-
-
-async def test_without_the_template_nor_auphere_number_the_page_says_none(
-    two_tenants_with_channels: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Spec 049, requisito 7.1 (enmienda de 047, 33.3): ni plantilla en el canal
-    ni número de avisos de Auphere: la configuración no dice que salgan de Auphere."""
-    monkeypatch.setattr(channel_config, "auphere_can_notify", _no)
-    info = two_tenants_with_channels["b"]
-    await _configure(info, [Recipient(name="Marta", via="whatsapp", phone_e164="+34600555003")])
-    assert await _notify_from(info) == "none"
+    assert sent["auphere"] == [], "nunca del número de avisos de Auphere"
+    sm = get_sessionmaker()
+    async with sm() as s, tenant_scoped_session(s, info["tenant_id"]):
+        notif = await s.scalar(
+            sa.select(OperatorNotification).where(OperatorNotification.audit_log_id == audit_id)
+        )
+    assert notif is not None and notif.status.value == "failed"
+    assert notif.last_error == "whatsapp: escalation_whatsapp_unavailable"
 
 
 @pytest.mark.parametrize("language", ["es", "es_CL"])
@@ -267,17 +254,14 @@ async def test_whatsapp_goes_in_the_language_the_template_is_approved_in(
     assert sent["auphere"] == []
 
 
-async def test_without_template_or_auphere_number_whatsapp_fails_clearly(
+async def test_without_the_template_whatsapp_fails_clearly(
     two_tenants_with_channels: dict[str, Any],
     fake_adapter: Any,
     sent: dict[str, list[Any]],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Jemma's Hair en staging: destinatarios por WhatsApp, su WABA sin la
-    plantilla y ningún número de avisos de Auphere registrado. El aviso no sale,
-    no se da por enviado y el log lo dice una vez por cliente. El correo y la
-    Bandeja siguen como estaban."""
-    monkeypatch.setattr(operator_alerts, "send_from_auphere", operator_alerts._auphere_send)
+    """Jemma's Hair en prod: destinatarios por WhatsApp, su WABA sin la
+    plantilla. El aviso no sale, no se da por enviado y el log lo dice una vez
+    por cliente. El correo y la Bandeja siguen como estaban."""
     operator_alerts._unavailable_logged.clear()
     info = two_tenants_with_channels["a"]
     await _configure(info, [Recipient(name="Marta", via="whatsapp", phone_e164="+34600555005")])
@@ -349,12 +333,17 @@ async def test_the_summary_is_optional_and_never_reaches_a_partner_person(
     assert mail["subject"] == "Una conversación con un cliente necesita tu atención"
 
     sent["email"].clear()
+    await _approve_template()
     await _configure(
         info, [Recipient(name="Marta", via="whatsapp", phone_e164="+34600555003")], summary=False
     )
     await _escalate(info, "Otra queja")
     await _process_pending(get_sessionmaker(), {"meta": fake_adapter})
-    assert sent["auphere"][-1][2] == operator_alerts._NO_SUMMARY, "sin resumen, ni quién ni qué"
+    # Sin resumen, ni quién ni qué; y el segundo valor se lee como un motivo
+    # en «Motivo: {{2}}» (spec 095, 3.2).
+    assert fake_adapter.template_calls[-1]["params"] == {
+        "body": ["un cliente", "lo verás en la Bandeja"]
+    }
 
 
 # ── disparadores y revisión ────────────────────────────────────────────────

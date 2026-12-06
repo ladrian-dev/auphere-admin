@@ -26,10 +26,11 @@ Recipient resolution:
 
 Sender resolution (``channel_config.notify_from``; bug
 el-aviso-de-escalada-no-llega): the client's number only when its WABA has the
-template APPROVED, in the language it is approved in; otherwise Auphere's
-notification number, in ``settings.auphere_alert_template_language``. With
-neither, the alert does not go out, is not marked as sent, and the log says so
-once per tenant (``operator_alerter.whatsapp_unavailable``).
+template APPROVED, in the language it is approved in. The escalation alert goes
+from there or not at all (spec 095); the other owner alerts fall back to
+Auphere's notification number, in ``settings.auphere_alert_template_language``.
+When an alert cannot leave, it is not marked as sent, and the log says so once
+per tenant (``operator_alerter.whatsapp_unavailable``).
 
 Tenant_id is derived from the audit_log row, NEVER from a caller arg.
 """
@@ -236,7 +237,8 @@ async def _alert_one(
     from nexus_api.services.channel_config import notify_from
 
     # The client's number only with the template approved on its WABA, in that
-    # language; otherwise Auphere's notification number.
+    # language. Without it, escalation does not leave; other alerts go from
+    # Auphere's notification number.
     route = await notify_from(session, channel, template)
     adapter = adapters.get(channel.provider)
     if route.source == "channel" and adapter is None:
@@ -344,8 +346,9 @@ async def _channel_plan(session: AsyncSession, target: str | None) -> _ChannelPl
     )
 
 
-#: El aviso sin resumen: no dice quién ni qué pidió (requisito 33.2).
-_NO_SUMMARY = ["un cliente", "Abre la Bandeja para verla"]
+#: El aviso sin resumen: no dice quién ni qué pidió (requisito 33.2). Se lee
+#: bien en el texto que propone la página (spec 095, requisito 3.2).
+_NO_SUMMARY = ["un cliente", "lo verás en la Bandeja"]
 #: Lo que pone ``_render_params`` cuando no sabe quién escribió ni por qué.
 _UNKNOWN_CUSTOMER = "cliente"
 _UNKNOWN_REASON = "sin motivo informado"
@@ -353,7 +356,8 @@ _UNKNOWN_REASON = "sin motivo informado"
 
 class WhatsAppAlertUnavailable(RuntimeError):
     """The alert has no number to leave from: the client's WABA lacks the
-    template and Auphere has no notification number that can send."""
+    template and, for escalation, there is no other way (spec 095); for the
+    other alerts, Auphere has no notification number that can send either."""
 
 
 def _unavailable_reason(template: str) -> str:
@@ -391,7 +395,10 @@ def _log_unavailable(
         template=template,
         channel_id=str(channel_id) if channel_id else None,
         fix=(
-            f"approve {template} on the client's WABA, or register Auphere's default "
+            f"create {template} from the channel page (Escalation section) and wait "
+            "for Meta to approve it"
+            if template == ESCALATION_TEMPLATE
+            else f"approve {template} on the client's WABA, or register Auphere's default "
             "notification number (admin: /auphere/channels) with the template approved"
         ),
     )
@@ -499,7 +506,10 @@ async def _send_routed(
     tenant_id: uuid.UUID,
 ) -> None:
     """From the client's number (its adapter) or from Auphere's, in the
-    language of ``route``."""
+    language of ``route``. ``none`` (escalation without the template, spec 095)
+    sends nothing."""
+    if route.source == "none":
+        raise WhatsAppAlertUnavailable(f"{template} not approved on the channel")
     if route.source == "channel":
         if adapter is None:
             raise RuntimeError(f"no adapter for provider: {provider}")
