@@ -8,11 +8,13 @@ name does not exist in the translation`` y el aviso no llegaba. Ahora:
 
 - **Del número del cliente**, solo si su WABA tiene la plantilla aprobada, y en
   el idioma en que está aprobada (el español primero si hay varios).
-- **Si no, del número de avisos de Auphere**, en el idioma configurado
+- **El escalado, solo de ahí** (spec 095): sin la plantilla aprobada no sale,
+  ni siquiera del número de avisos de Auphere. No se marca como enviado: queda
+  el motivo ``escalation_whatsapp_unavailable`` y un solo evento por cliente en
+  el log, no uno por tic.
+- **Los demás avisos al dueño**, sin la plantilla en el canal, del número de
+  avisos de Auphere, en el idioma configurado
   (``NEXUS_AUPHERE_ALERT_TEMPLATE_LANGUAGE``, ``es_CL`` por defecto).
-- **Si tampoco hay número de Auphere**, el aviso no sale y no se marca como
-  enviado: queda el motivo ``escalation_whatsapp_unavailable`` y un solo evento
-  por cliente en el log, no uno por tic.
 
 Nada sale a Meta: el número del cliente es el adaptador falso y el de Auphere,
 o se sustituye, o no existe (el registro está vacío).
@@ -124,10 +126,10 @@ async def test_the_client_number_sends_in_the_language_its_template_is_approved_
     assert notif.status is OperatorNotificationStatus.SENT
 
 
-# ── sin la plantilla, del número de Auphere ────────────────────────────────
+# ── sin la plantilla: el escalado no sale; los demás, de Auphere ───────────
 
 
-async def test_without_the_approved_template_the_alert_goes_from_auphere(
+async def test_without_the_template_escalation_never_leaves_from_auphere(
     db_session: Any,
     two_tenants_with_channels: dict[str, Any],
     fake_adapter: Any,
@@ -150,15 +152,13 @@ async def test_without_the_approved_template_the_alert_goes_from_auphere(
     await _process_pending(get_sessionmaker(), {"meta": fake_adapter})
 
     assert fake_adapter.template_calls == [], "el número del cliente no tiene la plantilla"
-    owner = "+56999990001"
-    assert sorted(from_auphere) == sorted(
-        [
-            (owner, ESCALATION, [info["customer_identifier"], "queja formal"], "es_CL"),
-            (owner, "alert_needs_reauth_v1", [], "es_CL"),
-        ]
-    ), "a la misma persona, desde Auphere, en el idioma configurado"
-    for audit_id in (escalated, reauth):
-        assert (await _notification(info, audit_id)).status is OperatorNotificationStatus.SENT
+    assert from_auphere == [("+56999990001", "alert_needs_reauth_v1", [], "es_CL")], (
+        "el escalado nunca sale de Auphere; los demás avisos, sí, en el idioma configurado"
+    )
+    notif = await _notification(info, escalated)
+    assert notif.status is OperatorNotificationStatus.FAILED
+    assert notif.last_error == "escalation_whatsapp_unavailable"
+    assert (await _notification(info, reauth)).status is OperatorNotificationStatus.SENT
 
 
 async def test_auphere_sends_in_the_configured_language(
@@ -170,19 +170,19 @@ async def test_auphere_sends_in_the_configured_language(
     assert get_settings().auphere_alert_template_language == "es_CL", "por defecto"
     monkeypatch.setattr(get_settings(), "auphere_alert_template_language", "es")
     info = two_tenants_with_channels["b"]
-    await _escalate(info)
+    await _audit(info, "connector.needs_reauth", {})
     await _process_pending(get_sessionmaker(), {"meta": fake_adapter})
-    assert [(t, lang) for _p, t, _b, lang in from_auphere] == [(ESCALATION, "es")]
+    assert [(t, lang) for _p, t, _b, lang in from_auphere] == [("alert_needs_reauth_v1", "es")]
 
 
-# ── sin plantilla y sin número de Auphere ──────────────────────────────────
+# ── el escalado sin plantilla, una vez en el log ───────────────────────────
 
 
-async def test_without_template_or_auphere_number_it_fails_clearly_once_per_tenant(
+async def test_without_the_template_escalation_fails_clearly_once_per_tenant(
     two_tenants_with_channels: dict[str, Any], fake_adapter: Any
 ) -> None:
-    """El registro de números de Auphere está vacío (como en staging): el aviso
-    no sale, no se marca como enviado y el log lo dice una vez por cliente."""
+    """Sin la plantilla en el canal, el aviso no sale, no se marca como enviado y
+    el log lo dice una vez por cliente."""
     info = two_tenants_with_channels["a"]
     sm = get_sessionmaker()
     with structlog.testing.capture_logs() as logs:

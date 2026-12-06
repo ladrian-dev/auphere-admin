@@ -114,7 +114,12 @@ async def submit_template(session: AsyncSession, body: TemplateCreateIn) -> dict
     the console and from the operator panel (spec 075, 10.5 and 9.3). What
     goes to Meta is built by ``to_components`` and ``parameter_format``, and
     nowhere else. Returns Meta's answer; each caller audits in its own words.
+    A template Auphere sends by its name keeps what the send fills in
+    (``check_create``; spec 095, 3.3).
     """
+    from nexus_api.services.whatsapp_template_edit import check_create
+
+    check_create(body)
     creds = await require_meta_credentials(session)
     client = build_meta_client()
     try:

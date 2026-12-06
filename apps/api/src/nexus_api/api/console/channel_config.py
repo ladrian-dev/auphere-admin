@@ -100,9 +100,9 @@ class ChannelConfigIn(BaseModel):
 class ChannelConfigOut(ChannelConfigIn):
     model_config = ConfigDict(extra="ignore")
 
-    #: Solo lectura: de qué número sale el aviso por WhatsApp (33.3).
-    # Spec 049, 7.1: ``none`` cuando el aviso por WhatsApp no tiene por dónde salir.
-    notify_from: Literal["channel", "auphere", "none"]
+    #: Solo lectura: si el aviso de escalado por WhatsApp sale del número del
+    #: canal o no sale (spec 095: nunca del número de avisos de Auphere).
+    notify_from: Literal["channel", "none"]
 
 
 class VisibleOut(BaseModel):

@@ -29,6 +29,7 @@ import {
 } from "@nexus/ui";
 
 import { deleteTemplateAction } from "@/app/(console)/clients/[ref]/channels/actions";
+import { ESCALATION_TEMPLATE } from "@/components/builder/escalation-template";
 import { useT } from "@/i18n/client";
 import type { TemplateEdited, TemplateList, TemplateRow } from "@/lib/backend/channels";
 
@@ -239,6 +240,13 @@ export function TemplatesSection({
                         >
                           {row.name}
                         </button>
+                        {row.name === ESCALATION_TEMPLATE ? (
+                          // Spec 095 (4.1): para qué la usa el sistema, para no borrarla sin querer.
+                          <span className="mt-1 grid gap-1 text-xs" data-slot="escalation-mark">
+                            <span className="font-medium">{t("tpl.escalation.badge")}</span>
+                            <span className="text-pretty text-muted-foreground">{t("tpl.escalation.badge.hint")}</span>
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell className="text-xs">{languageLabel(row.language)}</TableCell>
                       <TableCell>
@@ -297,7 +305,14 @@ export function TemplatesSection({
         open={deleting !== null}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={t("tpl.delete")}
-        description={deleting ? t("tpl.delete.confirm", { name: deleting.name }) : undefined}
+        description={
+          deleting
+            ? // Spec 095 (4.2): borrar la de aviso apaga los avisos por WhatsApp.
+              [t("tpl.delete.confirm", { name: deleting.name }), deleting.name === ESCALATION_TEMPLATE ? t("tpl.escalation.delete") : null]
+                .filter(Boolean)
+                .join(" ")
+            : undefined
+        }
         confirmLabel={t("tpl.delete")}
         cancelLabel={t("common.cancel")}
         destructive

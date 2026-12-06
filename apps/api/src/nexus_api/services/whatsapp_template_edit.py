@@ -43,7 +43,9 @@ from nexus_api.schemas.whatsapp_templates import (
     TemplateButtonOut,
     TemplateContentIn,
     TemplateContentOut,
+    TemplateCreateIn,
 )
+from nexus_api.services.channel_config import ESCALATION_TEMPLATE, ESCALATION_VARIABLES
 from nexus_api.services.reservations import templates as reservas
 from nexus_api.services.whatsapp_templates import (
     TemplateOut,
@@ -96,11 +98,16 @@ SYSTEM_TEMPLATES: Final[Mapping[str, SystemTemplate]] = {
     **{name: SystemTemplate("exact", tuple(reservas.VARIABLES[name])) for name in reservas.NAMES},
     COBROS_PROXIMO: SystemTemplate("subset_keep", COBROS_VARIABLES),
     COBROS_VENCIDO: SystemTemplate("subset_keep", COBROS_VARIABLES),
+    #: El aviso de escalado (spec 095): ``{{1}}`` el cliente, ``{{2}}`` el motivo.
+    ESCALATION_TEMPLATE: SystemTemplate("exact", ESCALATION_VARIABLES),
 }
 
 
 def system_template_for(name: str, language: str | None) -> SystemTemplate | None:
-    """Auphere solo las manda en español: en otro idioma son del partner."""
+    """Auphere solo las manda en español: en otro idioma son del partner. El
+    aviso de escalado, en cualquiera: sale en el idioma en que esté aprobado."""
+    if name == ESCALATION_TEMPLATE:
+        return SYSTEM_TEMPLATES[name]
     if not (language or "").lower().startswith("es"):
         return None
     return SYSTEM_TEMPLATES.get(name)
@@ -117,6 +124,44 @@ def check_system_variables(
     else:
         missing = [v for v in dict.fromkeys(current) if v in allowed and v not in new]
     return missing, extra
+
+
+def escalation_shape_problem(content: TemplateContentIn) -> str | None:
+    """Spec 095, 1.5: el aviso de escalado solo rellena el cuerpo al enviar.
+    ``header_variable`` o ``url_variable`` si pide algo más; ``None`` si vale."""
+    if content.header_text and "{{" in content.header_text:
+        return "header_variable"
+    if any(b.type == "URL" and "{{" in (b.url or "") for b in content.buttons):
+        return "url_variable"
+    return None
+
+
+def check_system_shape(
+    name: str, language: str, content: TemplateContentIn, *, current: Sequence[str] = ()
+) -> SystemTemplate | None:
+    """Una plantilla que Auphere manda por su nombre conserva lo que el envío
+    rellena (075, requisito 4): sus variables y, en el aviso de escalado, nada
+    fuera del cuerpo (spec 095, 3.3). Vale al crear (``current`` vacío) y al
+    editar; responde 422 con lo que falta o sobra."""
+    system = system_template_for(name, language)
+    if system is None:
+        return None
+    missing, extra = check_system_variables(system, current=current, new=content.variables())
+    if missing or extra:
+        raise _refuse(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, "system_variables", missing=missing, extra=extra
+        )
+    if name == ESCALATION_TEMPLATE:
+        problem = escalation_shape_problem(content)
+        if problem is not None:
+            raise _refuse(status.HTTP_422_UNPROCESSABLE_ENTITY, "escalation_shape", problem=problem)
+    return system
+
+
+def check_create(body: TemplateCreateIn) -> None:
+    """Crear con las mismas reglas que editar: lo llama ``submit_template``, así
+    vale para la consola, el panel y quien llame a la API directamente."""
+    check_system_shape(body.name, body.language, body)
 
 
 # ── contenido: partir, armar, comparar ──────────────────────────────────────
@@ -449,16 +494,7 @@ async def edit_template(
         assert draft is not None  # sin bloqueo de contenido hay borrador
         current_vars = TemplateContentIn(**draft.model_dump()).variables()
         new_vars = body.variables()
-        system = system_template_for(name, language)
-        if system is not None:
-            missing, extra = check_system_variables(system, current=current_vars, new=new_vars)
-            if missing or extra:
-                raise _refuse(
-                    status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    "system_variables",
-                    missing=missing,
-                    extra=extra,
-                )
+        system = check_system_shape(name, language, body, current=current_vars)
 
         if is_noop(tpl, body):
             return EditResult(name, language, False, tpl.status, tpl.category)

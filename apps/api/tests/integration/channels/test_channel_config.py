@@ -34,7 +34,6 @@ from nexus_api.db.models import (
     Agent,
     AgentConfig,
     AgentConfigStatus,
-    AuphereOwnerChannel,
     Channel,
     ChannelConfigChange,
     WhatsAppTemplateStatus,
@@ -60,19 +59,12 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 # ── secciones ──────────────────────────────────────────────────────────────
 
 
-async def _no_auphere_number() -> bool:
-    return False
-
-
 async def test_the_page_has_its_five_sections_and_its_revision(
     client: Any,
     db_session: AsyncSession,
     biz: Biz,
     bag: dict[str, bool],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Sin número de avisos de Auphere, sea cual sea lo que dejaron otras pruebas.
-    monkeypatch.setattr(channel_config, "auphere_can_notify", _no_auphere_number)
     agent_id = await _published(db_session, biz)
     channel_id = await _channel(db_session, biz, agent_id, "34911000001")
     page = await _page(client, biz, channel_id)
@@ -85,8 +77,8 @@ async def test_the_page_has_its_five_sections_and_its_revision(
     assert page["revision"] == 0
     assert page["visible_state"]["code"] == "unconfigured"
     assert page["agent"]["id"] == str(agent_id)
-    # Spec 049, requisito 7.1: sin plantilla en el canal y sin número de avisos de
-    # Auphere, la página no promete que salgan de Auphere.
+    # Spec 095, requisito 1.4: sin la plantilla aprobada en el canal, ningún aviso
+    # por WhatsApp puede salir.
     assert config["notify_from"] == "none"
     assert set(page["allowed"]) == {"configure", "pause", "disconnect"}
 
@@ -370,14 +362,9 @@ async def test_the_page_warns_when_the_whatsapp_notice_cannot_leave(
     db_session: AsyncSession,
     biz: Biz,
     bag: dict[str, bool],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Bug el-aviso-de-escalada-no-llega: con destinatarios por WhatsApp, si el
-    número no tiene la plantilla de aviso aprobada y Auphere no tiene número de
-    avisos, el aviso no puede salir y la página lo dice."""
-    # Primera parte: sin número de avisos de Auphere, sea cual sea lo que dejaron
-    # otras pruebas. Se deshace antes de registrar el número más abajo.
-    monkeypatch.setattr(channel_config, "auphere_can_notify", _no_auphere_number)
+    """Spec 095: el aviso de escalado por WhatsApp sale solo del número del canal.
+    Sin la plantilla aprobada en su cuenta, la página lo dice y ofrece crearla."""
     agent_id = await _published(db_session, biz)
     channel_id = await _channel(db_session, biz, agent_id, "34911000012")
     marta = {"name": "Marta", "via": "whatsapp", "phone_e164": "+34600555010"}
@@ -393,30 +380,11 @@ async def test_the_page_warns_when_the_whatsapp_notice_cannot_leave(
         "code": "escalation_template_missing",
         "ok": False,
         "level": "warn",
-        "fix": None,
-    }, "avisa sin bloquear"
-    assert saved["config"]["notify_from"] == "none", "049, 7.1: no promete el número de Auphere"
-    monkeypatch.undo()
+        "fix": "create_escalation_template",
+    }, "avisa sin bloquear y ofrece crearla"
+    assert saved["config"]["notify_from"] == "none", "nunca del número de Auphere"
 
-    # Con el número de avisos de Auphere registrado, el aviso sale de ahí.
-    auphere = AuphereOwnerChannel(
-        phone_e164="+34600999000",
-        display_name="Auphere ES",
-        provider="meta",
-        provider_phone_id="PN-AUPHERE",
-        access_token_encrypted=b"token",
-        active=True,
-        is_default=True,
-    )
-    db_session.add(auphere)
-    await db_session.commit()
-    page = await _page(client, biz, channel_id)
-    assert "escalation_template_missing" not in {c["code"] for c in page["checks"]}
-    assert page["config"]["notify_from"] == "auphere"
-
-    # Sin Auphere pero con la plantilla aprobada en el WABA del canal, sale del canal.
-    auphere.active = False
-    auphere.is_default = False
+    # Con la plantilla aprobada en la cuenta del canal, sale del canal.
     db_session.add(
         WhatsAppTemplateStatus(
             waba_id="WABA0012",

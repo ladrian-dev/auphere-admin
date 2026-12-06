@@ -78,23 +78,36 @@ conecta, cómo se configura y qué pasa cuando el negocio sigue usando su app.
   «A todos» exige saldo en la bolsa del cliente (`bag_empty`).
 - **Escalada**: cuándo se pasa a una persona (pide hablar con alguien, intentos
   fallidos, una queja o un motivo propio), a quién se avisa (campana, correo o
-  WhatsApp) y el mensaje de espera. El aviso por WhatsApp sale del propio número
-  si su WABA tiene la plantilla `alert_escalation_v1` aprobada, en el idioma en
-  que está aprobada (el español primero si hay varios); si no, del número de
-  avisos de Auphere (el predeterminado de `auphere_owner_channels`, en el admin
-  «Números de Auphere») en el idioma `NEXUS_AUPHERE_ALERT_TEMPLATE_LANGUAGE`
-  (`es_CL` por defecto). Si no hay ninguno de los dos, el aviso por WhatsApp no
-  sale ni se da por enviado (`escalation_whatsapp_unavailable` en
-  `operator_notifications.last_error` y un evento
-  `operator_alerter.whatsapp_unavailable` al día por cliente), el correo y la
-  Bandeja siguen igual y la página lo enseña con la comprobación
-  `escalation_template_missing`. Además, la página no dice que los avisos salgan
-  del número de Auphere cuando Auphere no tiene ninguno que pueda enviar
-  (`auphere_can_notify`): `notify_from` vale `none` y la página dice que no
-  pueden salir (spec 049, requisito 7.1, que enmienda el 33.3 de la 047). El
-  envío no cambia. Lo mismo vale para los avisos de siempre al
-  dueño (canal sin destinatarios propios): del número del cliente solo con la
-  plantilla aprobada en su WABA, si no del de Auphere.
+  WhatsApp) y el mensaje de espera. **El aviso de escalado por WhatsApp sale solo
+  del propio número** (spec 095, que enmienda el 33.3 de la 047 y el 7.1 de la
+  049): si su WABA tiene la plantilla `alert_escalation_v1` aprobada, en el
+  idioma en que está aprobada (el español primero si hay varios). Si no la
+  tiene, **no sale de ningún otro número**, tampoco del de avisos de Auphere:
+  `notify_from` vale `none`, el aviso no se da por enviado
+  (`escalation_whatsapp_unavailable` en `operator_notifications.last_error` y un
+  evento `operator_alerter.whatsapp_unavailable` al día por cliente) y el correo
+  y la Bandeja siguen igual. Vale también para el canal sin destinatarios
+  propios (avisa al dueño y a los revisores).
+  - **La plantilla se crea desde la página del canal.** Con alguien a quien
+    avisar por WhatsApp y sin la plantilla aprobada, la sección de escalado
+    enseña una alerta en línea (`escalation-notice.tsx`) que la nombra, dice su
+    estado (no existe, en revisión, rechazada con el motivo de Meta, pausada o
+    con otra forma) y ofrece «Crear la plantilla de aviso»: el editor de la 075
+    con el nombre y las variables fijos y un texto propuesto. La alerta y la
+    tabla de plantillas leen la misma lista (`useTemplateList`). La comprobación
+    `escalation_template_missing` lleva a esa alerta
+    (`fix: create_escalation_template`).
+  - **La forma del aviso:** en el cuerpo `{{1}}` (el cliente) y `{{2}}` (el
+    motivo), y nada más que rellenar al enviar (ni cabecera con imagen o
+    variable, ni botones con variable). Crear o editar `alert_escalation_v1`
+    con otra forma da `422 system_variables` o `escalation_shape`, en la consola,
+    en el panel y por la API (`check_system_shape`). Con el resumen apagado, las
+    variables valen «un cliente» y «lo verás en la Bandeja».
+  - Los demás avisos al dueño (`alert_needs_reauth_v1`, coste, etc.) no
+    cambian: del número del cliente con la plantilla aprobada en su WABA y, si
+    no, del número de avisos de Auphere (el predeterminado de
+    `auphere_owner_channels`, en el idioma
+    `NEXUS_AUPHERE_ALERT_TEMPLATE_LANGUAGE`, `es_CL` por defecto).
 - Cada cambio lleva `If-Match` (`412` con lo que cambió), queda en el historial
   y se puede **deshacer**. **Mover** el número a otro agente, **pausar** y
   **reanudar** avisan al partner y quedan en la auditoría.
@@ -107,8 +120,10 @@ conecta, cómo se configura y qué pasa cuando el negocio sigue usando su app.
   - **Sin modo de prueba ni excepciones:** escriben con un IGSID o un PSID, no
     con un teléfono, así que solo hay «A todos». El texto manda probar el agente
     en sus pruebas antes de elegirlo.
-  - **Avisos siempre del número de Auphere:** no tienen plantillas. Si Auphere
-    no tiene número de avisos, la página dice que no pueden salir.
+  - **Avisos por correo y por la Bandeja:** no tienen número desde el que
+    avisar por WhatsApp (spec 095, requisito 5). «Por dónde» no ofrece WhatsApp,
+    y un destinatario por WhatsApp de antes lleva una nota para cambiar su vía.
+    El worker no intenta avisarle por WhatsApp.
   - **Desconectar borra:** el token se borra al momento y lo recibido por el
     canal se anonimiza a los 30 días (`meta_social_retention`, requisito 5.3).
     Volver a conectarlo antes lo cancela. El diálogo de «Desconectar» y el

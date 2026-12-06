@@ -33,8 +33,8 @@ export type ChannelConfigIn = {
 };
 
 export type ChannelConfig = ChannelConfigIn & {
-  /** De qué número saldrán los avisos por WhatsApp (33.3): del canal o del de Auphere. */
-  notify_from: "channel" | "auphere" | string;
+  /** Spec 095: el aviso de escalado por WhatsApp sale del número del canal o no sale. */
+  notify_from: "channel" | "none" | (string & {});
 };
 
 /** El estado visible de un canal (`contracts/events.md` §1.2), un solo cálculo en la API. */

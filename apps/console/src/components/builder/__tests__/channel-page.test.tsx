@@ -92,7 +92,8 @@ describe("la página de un canal", () => {
     const modes = screen.getByRole("radiogroup", { name: "A quién responde" });
     expect(within(modes).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["team_only", "everyone"]);
     expect(within(modes).getByRole("radio", { name: /Solo mi equipo/ })).toBeChecked();
-    expect(screen.getByText(/saldrán del número de avisos de Auphere/)).toBeVisible();
+    // Spec 095 (2.1): con alguien por WhatsApp y sin la plantilla en la lista, la alerta lo dice.
+    expect(await screen.findByText("Falta la plantilla de aviso")).toBeVisible();
     const triggers = container.querySelector("[data-slot=channel-triggers]") as HTMLElement;
     expect(within(triggers).getByText("Cuando pide hablar con una persona")).toBeVisible();
     expect(within(triggers).getByText("Si pide factura")).toBeVisible();
@@ -351,16 +352,15 @@ describe("la página de un canal", () => {
         checks: [
           { code: "tests_up_to_date", ok: false, level: "warn", fix: "run_tests" },
           { code: "escalation_recipient", ok: false, level: "warn", fix: "add_recipient" },
-          { code: "escalation_template_missing", ok: false, level: "warn", fix: null },
+          { code: "escalation_template_missing", ok: false, level: "warn", fix: "create_escalation_template" },
           { code: "agent_not_published", ok: false, level: "block", fix: "publish_agent" },
         ],
       }),
     );
     const checks = screen.getByRole("list", { name: "Comprobaciones" });
-    // El aviso por WhatsApp sin salida lo arregla Auphere: avisa sin enlace.
-    const missing = within(checks).getByText(/Los avisos por WhatsApp no pueden salir/);
-    expect(missing).toBeVisible();
-    expect(within(missing.closest("li")!).queryByRole("link")).toBeNull();
+    // Spec 095 (2.5): nombra la plantilla y lleva a la alerta de la sección de escalado.
+    const missing = within(checks).getByText(/no tiene aprobada la plantilla alert_escalation_v1/);
+    expect(within(missing.closest("li")!).getByRole("link", { name: "Ver la plantilla de aviso" })).toHaveAttribute("href", "#canal-escalado");
     expect(within(checks).getByRole("link", { name: "Ir a las pruebas" })).toHaveAttribute("href", `/clients/${REF}/agents/${RECEPCION}#agente-pruebas`);
     expect(within(checks).getByRole("link", { name: "Añadir a alguien" })).toHaveAttribute("href", "#canal-escalado");
     expect(within(checks).getByText(/El agente no está guardado/)).toBeVisible();
