@@ -31,7 +31,10 @@ from nexus_api.db.models import KnowledgeErrorCode
 log = structlog.get_logger(__name__)
 
 MAX_UPLOAD_BYTES: Final = 10 * 1024 * 1024  # 10 MB — the console rejects bigger uploads
-MAX_URL_BYTES: Final = 5 * 1024 * 1024
+#: Spec 092: a link reads as much as a file. It was 5 MB while every text in
+#: the console said 10, and a link is the way in for what the console cannot
+#: upload (Vercel stops request bodies over 4.5 MB before they reach the API).
+MAX_URL_BYTES: Final = MAX_UPLOAD_BYTES
 MAX_REDIRECTS = 5
 
 

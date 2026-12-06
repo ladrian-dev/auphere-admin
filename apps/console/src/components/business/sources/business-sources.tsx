@@ -17,6 +17,7 @@ import {
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { Source, Sources } from "@/lib/backend/client-records";
+import { CONSOLE_UPLOAD_MAX_BYTES, uploadCap } from "@/lib/upload-limits";
 
 type Failed = { ok: false; status: number; message: string; code?: string | null };
 type Result<T> = { ok: true; data: T } | Failed;
@@ -124,7 +125,9 @@ export function BusinessSources({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (data && file.size > data.max_bytes) {
+    // Spec 092: `max_bytes` es lo que acepta la API (10 MB); por encima de 4 MB
+    // Vercel corta la subida antes de que llegue, así que se avisa aquí.
+    if (file.size > uploadCap(data?.max_bytes ?? CONSOLE_UPLOAD_MAX_BYTES)) {
       toast.error(t("business.sources.error.too_large"));
       return;
     }

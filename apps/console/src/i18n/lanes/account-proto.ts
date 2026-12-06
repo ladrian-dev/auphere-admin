@@ -12,7 +12,7 @@ export const accountProtoMessages = {
   "proto.alerts.messages": { es: "{used} mensajes", en: "{used} messages" },
 
   // ── Guía del partner ──
-  "proto.guide.drop": { es: "PDF, TXT, MD o HTML · máx. 10 MB", en: "PDF, TXT, MD or HTML · max 10 MB" },
+  "proto.guide.drop": { es: "PDF, TXT, MD o HTML · máx. 4 MB", en: "PDF, TXT, MD or HTML · max 4 MB" },
   "proto.guide.choose": { es: "Elegir archivo", en: "Choose file" },
   "proto.guide.uploading": { es: "Subiendo «{name}»…", en: "Uploading “{name}”…" },
   "proto.guide.title": { es: "Título", en: "Title" },

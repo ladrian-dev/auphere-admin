@@ -17,6 +17,7 @@ import {
   type Sources,
 } from "@/lib/backend/client-records";
 import { can, requirePrincipal } from "@/lib/principal";
+import { CONSOLE_UPLOAD_MAX_BYTES } from "@/lib/upload-limits";
 
 /**
  * Spec 047 (T063, T069, T071) — las acciones del cliente con la consola nueva:
@@ -192,15 +193,13 @@ export async function listSourcesAction(raw: unknown): Promise<ActionResult<Sour
   return run(() => clientRecordsApi(callFor(principal)).listSources(r));
 }
 
-/** 10 MB, la misma cifra que comprueba la API (413). */
-const SOURCE_MAX_BYTES = 10 * 1024 * 1024;
-
-/** Multipart: `ref`, `file`. Se lee en segundo plano: vuelve «Leyendo». */
+/** Multipart: `ref`, `file`. Se lee en segundo plano: vuelve «Leyendo». La API
+ *  acepta 10 MB, pero desde la consola no pasa de lo que deja Vercel (spec 092). */
 export async function uploadSourceAction(formData: FormData): Promise<ActionResult<{ source: Source; job_id: string }>> {
   const r = ref.parse(formData.get("ref"));
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) return { ok: false, status: 422, message: "file required", code: "file_required" };
-  if (file.size > SOURCE_MAX_BYTES) return { ok: false, status: 413, message: "too large", code: "too_large" };
+  if (file.size > CONSOLE_UPLOAD_MAX_BYTES) return { ok: false, status: 413, message: "too large", code: "too_large" };
   const principal = await partner("clients:write");
   if (!principal) return forbidden;
   const upstream = new FormData();

@@ -7,6 +7,7 @@ import { run, type ActionResult } from "@/lib/actions";
 import { backendFor } from "@/lib/backend";
 import { KNOWLEDGE_MAX_UPLOAD_BYTES, uploadPlaybookFile, type KnowledgeDocumentOut } from "@/lib/backend/agent-tools";
 import { can, requirePrincipal } from "@/lib/principal";
+import { uploadCap } from "@/lib/upload-limits";
 
 const docId = z.string().uuid();
 
@@ -17,7 +18,7 @@ function forbidden<T>(): ActionResult<T> {
 export async function uploadPlaybookAction(formData: FormData): Promise<ActionResult<KnowledgeDocumentOut>> {
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) return { ok: false, status: 422, message: "file required" };
-  if (file.size > KNOWLEDGE_MAX_UPLOAD_BYTES) return { ok: false, status: 413, message: "file exceeds 10 MB" };
+  if (file.size > uploadCap(KNOWLEDGE_MAX_UPLOAD_BYTES)) return { ok: false, status: 413, message: "file exceeds the console upload cap" };
   const title = z.string().max(255).optional().parse(formData.get("title")?.toString().trim() || undefined);
   const principal = await requirePrincipal();
   if (!can(principal.role, "playbook:write")) return forbidden();

@@ -49,9 +49,9 @@ describe("el conocimiento de un agente", () => {
     expect(h.cacheModule.revalidatePath).toHaveBeenCalledWith(`/clients/demo/agents/${AGENT}`);
   });
 
-  it("un archivo vacío es 422 y uno de más de 10 MB, 413, sin llamar a la API", async () => {
+  it("un archivo vacío es 422 y uno de más de 4 MB, 413, sin llamar a la API (spec 092: Vercel corta antes)", async () => {
     expect(await actions.uploadAgentKnowledgeAction(form({ file: new File([], "vacio.txt") }))).toMatchObject({ ok: false, status: 422 });
-    const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "grande.pdf");
+    const big = new File([new Uint8Array(4 * 1024 * 1024 + 1)], "grande.pdf");
     expect(await actions.uploadAgentKnowledgeAction(form({ file: big }))).toMatchObject({ ok: false, status: 413 });
     expect(uploadAgentKnowledgeFile).not.toHaveBeenCalled();
   });

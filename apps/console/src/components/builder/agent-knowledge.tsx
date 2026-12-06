@@ -28,6 +28,7 @@ import type { Result } from "./builder-model";
 import { businessKnowledgeHref, businessLineKey, formatClock, isWebAddress, sourceKindKey, visibleSources } from "./knowledge-model";
 import { TeachDialog } from "./teach-dialog";
 import { useAgentKnowledge } from "./use-agent-knowledge";
+import { uploadCap } from "@/lib/upload-limits";
 
 type Ids = { ref: string; agent: string };
 export type AgentKnowledgeActions = {
@@ -411,7 +412,7 @@ function FileForm({
     // El archivo se lee del campo, no de `new FormData(form)`: así no depende de cómo lo arme el navegador.
     const file = input.current?.files?.[0];
     if (!file || file.size === 0) return setError(t("builder.knowledge.file.required"));
-    if (file.size > KNOWLEDGE_MAX_UPLOAD_BYTES) return setError(t("builder.knowledge.file.tooLarge"));
+    if (file.size > uploadCap(KNOWLEDGE_MAX_UPLOAD_BYTES)) return setError(t("builder.knowledge.file.tooLarge"));
     setError(null);
     const form = new FormData();
     form.set("ref", ids.ref);
