@@ -23,18 +23,15 @@ otros eventos y que señala una emisión mala.
 
 from __future__ import annotations
 
-import ast
 import re
-from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
 
+from ._event_sweep import ROOT, Emission, scan_source, sweep
+
 pytestmark = [pytest.mark.isolation]
 
-ROOT = Path(__file__).resolve().parents[4]
 EVENTS_MD = ROOT / "specs" / "047-la-fabrica-de-agentes" / "contracts" / "events.md"
-SOURCE_ROOTS = tuple(ROOT / "apps" / part / "src" for part in ("api", "worker", "mcp", "channels"))
 
 #: Los siete de la tarea T018 (requisito 56.6): llevan cliente Y agente.
 NEEDS_AGENT = frozenset(
@@ -85,9 +82,6 @@ FORBIDDEN_FIELDS = frozenset(
         "wa_id",
     }
 )
-_LOG_METHODS = frozenset(
-    {"debug", "info", "warning", "warn", "error", "exception", "critical", "msg", "log"}
-)
 
 
 def catalog() -> dict[str, frozenset[str]]:
@@ -101,77 +95,6 @@ def catalog() -> dict[str, frozenset[str]]:
         fields = re.sub(r"\([^)]*\)", "", row.group(2))
         events[row.group(1)] = frozenset(re.findall(r"`([a-z_]+)`", fields))
     return events
-
-
-@dataclass(frozen=True)
-class Emission:
-    where: str
-    event: str
-    fields: frozenset[str]
-    dynamic: bool  # ``**kwargs``: el barrido no puede saber qué lleva
-
-
-def scan_source(source: str, where: str, events: set[str]) -> tuple[list[Emission], list[str]]:
-    """Las emisiones de ``events`` en un módulo, y los usos del nombre que no son
-    una emisión legible."""
-    tree = ast.parse(source)
-    # ``ROUTE = "llm.route_decision"`` al nivel del módulo: el literal cuenta
-    # como emitido solo si alguna llamada de log usa ese nombre.
-    constants: dict[str, tuple[str, ast.Constant]] = {
-        t.id: (node.value.value, node.value)
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and isinstance(node.value, ast.Constant)
-        and node.value.value in events
-        for t in node.targets
-        if isinstance(t, ast.Name)
-    }
-    emissions: list[Emission] = []
-    consumed: set[int] = set()
-    for node in ast.walk(tree):
-        if not (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in _LOG_METHODS
-            and node.args
-        ):
-            continue
-        first = node.args[0]
-        if isinstance(first, ast.Constant) and first.value in events:
-            event = first.value
-            consumed.add(id(first))
-        elif isinstance(first, ast.Name) and first.id in constants:
-            event, literal = constants[first.id]
-            consumed.add(id(literal))
-        else:
-            continue
-        emissions.append(
-            Emission(
-                where=f"{where}:{node.lineno}",
-                event=event,
-                fields=frozenset(k.arg for k in node.keywords if k.arg),
-                dynamic=any(k.arg is None for k in node.keywords),
-            )
-        )
-    stray = [
-        f"{where}:{node.lineno} «{node.value}»"
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant) and node.value in events and id(node) not in consumed
-    ]
-    return emissions, stray
-
-
-def sweep(events: set[str]) -> tuple[list[Emission], list[str]]:
-    emissions: list[Emission] = []
-    stray: list[str] = []
-    for root in SOURCE_ROOTS:
-        for path in root.rglob("*.py"):
-            found, odd = scan_source(
-                path.read_text(encoding="utf-8"), str(path.relative_to(ROOT)), events
-            )
-            emissions += found
-            stray += odd
-    return emissions, stray
 
 
 def violations(emissions: list[Emission], declared: dict[str, frozenset[str]]) -> list[str]:

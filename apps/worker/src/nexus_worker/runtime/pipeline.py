@@ -66,6 +66,7 @@ from langgraph.graph import END, START, StateGraph
 from nexus_api.core import respond_catalog
 from nexus_api.core.admin_gate import ROLE_READONLY, sender_role
 from nexus_api.core.llm_proxy import current_llm_proxy_partner
+from nexus_api.core.log_pipeline import no_text_zone
 from nexus_api.core.respond_catalog import agent_respond_default
 from nexus_api.core.respond_model import AgentChoice, Resolved, resolve, respond_reserve
 from nexus_api.core.respond_profiles import can_run
@@ -1858,26 +1859,29 @@ async def _dispatch_memory_tool(
     exist", "memory full"); only an unexpected exception ends up here
     as ``status="error"``.
     """
-    try:
-        result_content = await memory_tool.call(call.arguments)
-    except Exception as exc:  # pragma: no cover — defence in depth
-        log.exception(
-            "memory.unhandled_exception",
-            intent=intent,
-            error=str(exc),
-        )
-        message = (
-            "Memory operation failed unexpectedly. Tell the customer the "
-            "operation could not be completed; do NOT invent a result."
-        )
-        envelope = {
-            "tool": _MEMORY_TOOL_NAME,
-            "intent": intent,
-            "status": "error",
-            "error": str(exc),
-            "result": {},
-        }
-        return envelope, message
+    # Spec 096 (criterio 4.4): lo que falle aquí puede llevar el contenido de
+    # la memoria del cliente en el mensaje.
+    with no_text_zone():
+        try:
+            result_content = await memory_tool.call(call.arguments)
+        except Exception as exc:  # pragma: no cover — defence in depth
+            log.exception(
+                "memory.unhandled_exception",
+                intent=intent,
+                error=str(exc),
+            )
+            message = (
+                "Memory operation failed unexpectedly. Tell the customer the "
+                "operation could not be completed; do NOT invent a result."
+            )
+            envelope = {
+                "tool": _MEMORY_TOOL_NAME,
+                "intent": intent,
+                "status": "error",
+                "error": str(exc),
+                "result": {},
+            }
+            return envelope, message
 
     # Memory tool result content is a string by contract (the SDK type is
     # ``str | list[content blocks]``; our subclass always returns str).

@@ -162,12 +162,22 @@ locals {
     ] : [],
   )
 
-  secrets = [
-    for key in concat(var.app_secret_keys, var.push_secret_keys) : {
-      name      = key
-      valueFrom = "${local.data.app_secret_arn}:${key}::"
-    }
-  ]
+  secrets = concat(
+    [
+      for key in concat(var.app_secret_keys, var.push_secret_keys) : {
+        name      = key
+        valueFrom = "${local.data.app_secret_arn}:${key}::"
+      }
+    ],
+    # Spec 096: la clave del seudónimo de los logs. Secreto propio y en texto
+    # plano: el valueFrom es el secreto entero, sin clave JSON detrás.
+    [
+      {
+        name      = "NEXUS_LOG_PSEUDONYM_KEY"
+        valueFrom = data.aws_secretsmanager_secret.log_pseudonym.arn
+      },
+    ],
+  )
 
   # Mapping VK: solo api/runner y solo con ``llm_via_proxy``. El JSON entero del
   # secreto (no una clave dentro). Prod y el resto de servicios no lo ven.

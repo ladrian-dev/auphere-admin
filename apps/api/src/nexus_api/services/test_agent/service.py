@@ -29,12 +29,14 @@ from typing import Any, Protocol
 
 import structlog
 
+from nexus_api.core.llm_call import llm_call
 from nexus_api.core.llm_proxy import (
     LLMProxyUnavailable,
     apply_litellm_proxy_kwargs,
     raise_mapped_proxy_failure,
     require_current_llm_proxy_partner,
 )
+from nexus_api.core.tenant_context import get_current_tenant
 
 log = structlog.get_logger(__name__)
 
@@ -151,13 +153,19 @@ class LiteLLMTestAgentProvider:
         if tools:
             kwargs["tools"] = tools
         apply_litellm_proxy_kwargs(kwargs, partner_id=require_current_llm_proxy_partner())
-        try:
-            response = await litellm.acompletion(**kwargs)
-        except LLMProxyUnavailable:
-            raise
-        except Exception as exc:
-            raise_mapped_proxy_failure(exc)
-            raise
+        # Spec 096: zona sin texto (4.4) y medida de la llamada.
+        with llm_call(
+            tenant_id=get_current_tenant(), role="test_agent", model=model, has_tools=bool(tools)
+        ) as call:
+            try:
+                call.attempt(model)
+                response = await litellm.acompletion(**kwargs)
+                call.answered(model=model)
+            except LLMProxyUnavailable:
+                raise
+            except Exception as exc:
+                raise_mapped_proxy_failure(exc)
+                raise
         choice = response.choices[0]
         text = getattr(choice.message, "content", None) or ""
         raw_tool_calls = getattr(choice.message, "tool_calls", None) or []

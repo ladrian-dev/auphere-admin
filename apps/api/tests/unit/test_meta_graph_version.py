@@ -100,7 +100,7 @@ def test_the_health_cron_warns_once_a_day(monkeypatch) -> None:
     assert events == [
         {
             "event": "meta.graph_version_expiring",
-            "version": "v22.0",
+            "graph_version": "v22.0",
             "expires_on": "2027-05-20",
             "days_left": 19,
         }

@@ -91,6 +91,12 @@ resource "aws_ecs_task_definition" "pgbouncer" {
         { name = "POOL_MODE", value = "transaction" },
         { name = "MAX_CLIENT_CONN", value = tostring(local.pgbouncer.max_client_conn) },
         { name = "DEFAULT_POOL_SIZE", value = tostring(local.pgbouncer.default_pool_size) },
+        # Spec 096 (requisito 6): ni una línea por conexión ni las
+        # estadísticas de cada minuto. LOG_POOLER_ERRORS se queda como viene:
+        # los fallos de login tienen que seguir viéndose.
+        { name = "LOG_CONNECTIONS", value = "0" },
+        { name = "LOG_DISCONNECTIONS", value = "0" },
+        { name = "LOG_STATS", value = "0" },
         # plain A PROPÓSITO (iteración 3 — el historial completo está en el
         # session log del 2026-08-09):
         #   scram-sha-256 → la userlist que genera la imagen es md5 → SASL

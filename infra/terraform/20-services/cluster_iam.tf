@@ -55,8 +55,16 @@ data "aws_iam_policy_document" "execution_secrets" {
       local.data.app_secret_arn,
       # PgBouncer lee la password cruda del secreto gestionado por RDS.
       local.data.aurora_master_secret_arn,
+      # Spec 096: la clave del seudónimo de los logs.
+      data.aws_secretsmanager_secret.log_pseudonym.arn,
     ]
   }
+}
+
+# Spec 096. Lo crea Luis a mano, con un valor generado en su máquina
+# (`openssl rand -hex 32`): Terraform solo lo referencia, nunca lo lee.
+data "aws_secretsmanager_secret" "log_pseudonym" {
+  name = "nexus/${terraform.workspace}/log-pseudonym"
 }
 
 resource "aws_iam_role_policy" "execution_secrets" {

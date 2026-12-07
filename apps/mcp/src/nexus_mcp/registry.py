@@ -31,6 +31,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import Any, Self
 
 import structlog
+from nexus_api.core.log_pipeline import no_text_zone
 from nexus_api.core.metrics import (
     ISOLATION_TOOL_WHITELIST_VIOLATION,
     record_isolation_event,
@@ -307,18 +308,23 @@ class MCPRegistry:
 
         record_invocation(name)
         started = time.perf_counter()
-        try:
-            envelope = await tool.invoke(args)
-        except ToolError:
-            record_error(name, "ToolError")
-            raise
-        except Exception as exc:
-            record_error(name, type(exc).__name__)
-            log.exception("tool.run_failed", tool=name, tenant_id=str(tenant_id))
-            raise ToolError(f"tool {name!r} failed: {exc}") from exc
-        finally:
-            elapsed_ms = int((time.perf_counter() - started) * 1000)
-            record_latency(name, elapsed_ms)
+        # Spec 096 (criterio 4.4): la validación de los argumentos y la
+        # ejecución pueden fallar con el texto del cliente en el mensaje.
+        # Dentro de la zona, ningún log escribe ese texto, y la excepción que
+        # sale queda marcada para los logs de fuera.
+        with no_text_zone():
+            try:
+                envelope = await tool.invoke(args)
+            except ToolError:
+                record_error(name, "ToolError")
+                raise
+            except Exception as exc:
+                record_error(name, type(exc).__name__)
+                log.exception("tool.run_failed", tool=name, tenant_id=str(tenant_id))
+                raise ToolError(f"tool {name!r} failed: {exc}") from exc
+            finally:
+                elapsed_ms = int((time.perf_counter() - started) * 1000)
+                record_latency(name, elapsed_ms)
         return envelope
 
     async def dispatch_internal(

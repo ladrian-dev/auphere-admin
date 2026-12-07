@@ -1124,7 +1124,7 @@ async def test_agent_turn(
             "test_agent.unhandled_error",
             tenant_id=str(tenant_id),
             actor=actor[:8],
-            version=config.version,
+            config_version=config.version,
             error_type=type(exc).__name__,
         )
         raise HTTPException(
@@ -1138,7 +1138,7 @@ async def test_agent_turn(
         "test_agent.invoke",
         tenant_id=str(tenant_id),
         actor=actor[:8],
-        version=config.version,
+        config_version=config.version,
         version_status=config.status.value,
         planned_tool_calls=len(result.planned_tool_calls),
     )

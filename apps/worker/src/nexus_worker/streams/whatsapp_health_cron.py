@@ -148,7 +148,7 @@ def warn_if_graph_version_expiring(
         return warned_on
     log.error(
         "meta.graph_version_expiring",
-        version=version,
+        graph_version=version,
         expires_on=notice[0].isoformat(),
         days_left=notice[1],
     )

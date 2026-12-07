@@ -25,6 +25,8 @@ import os
 import sys
 from importlib import metadata
 
+from nexus_api.core.llm_call import llm_call
+
 _TOOL = {
     "type": "function",
     "function": {
@@ -54,15 +56,20 @@ def import_errors_on_tool_call() -> list[ImportError]:
     import litellm
 
     async def call() -> None:
-        await litellm.acompletion(
-            model="anthropic/claude-sonnet-4-6",
-            messages=[{"role": "user", "content": "ping"}],
-            tools=[_TOOL],
-            api_key="smoke-test",
-            api_base=_CLOSED_PORT,
-            timeout=5,
-            num_retries=0,
-        )
+        model = "anthropic/claude-sonnet-4-6"
+        # Spec 096: pasa por el mismo ayudante que el resto (sin negocio).
+        with llm_call(tenant_id=None, role="smoke", model=model, has_tools=True) as this_call:
+            this_call.attempt(model)
+            await litellm.acompletion(
+                model=model,
+                messages=[{"role": "user", "content": "ping"}],
+                tools=[_TOOL],
+                api_key="smoke-test",
+                api_base=_CLOSED_PORT,
+                timeout=5,
+                num_retries=0,
+            )
+            this_call.answered(model=model)
 
     try:
         asyncio.run(call())
