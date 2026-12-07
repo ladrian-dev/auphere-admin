@@ -56,4 +56,7 @@
   - **1.5 cambia de fondo**: con prefijo de BSUID se sustituye el BSUID entero, para que dé el mismo seudónimo que en un campo (1.3);
   - 7.1 nombra los mensajes guardados sin turno (baja, reacción);
   - el supuesto de la clave en prod remite a la decisión pendiente de Luis.
+- Enmiendas al implementar (2026-12-08):
+  - `event` sale de los campos exentos (`data-model.md` §2): en `logging` estándar es el mensaje formateado y puede llevar un teléfono.
+  - El arnés de T016 va por defecto por el camino de producción (ventana de 3000 ms: guardar, programar y `execute_due_turn`), y también sin ventana.
 - Pasaron `/speckit-plan`, `/speckit-tasks` y `/speckit-analyze`; queda una decisión abierta para Luis (paso 5 del despliegue: prod antes de `main`), que no bloquea staging.

@@ -67,12 +67,17 @@ teléfono (el número del negocio **es** un E.164).
 | Grupo | Campos |
 |---|---|
 | Del negocio en Meta y TikTok | `waba_id`, `phone_number_id`, `tenant_phone_number_id`, `connected_phone_number_id`, `business_id`, `identifier`, `identifiers`, `chosen_identifier`, `provider_identifier`, `display_phone`, `from_phone`, `channel_phone`, `account_id`, `catalog_id`, `media_id` |
-| Técnicos | `timestamp`, `version`, `event`, `level`, `logger`, `request_id`, `trace_id`, `fbtrace_id`, `entry_id`, `new_entry_id`, `tenant_id`, `channel_id`, `conversation_id`, `message_id`, `turn_id`, `job_id`, `agent_id`, `partner_id` |
+| Técnicos | `timestamp`, `version`, `level`, `logger`, `request_id`, `trace_id`, `fbtrace_id`, `entry_id`, `new_entry_id`, `tenant_id`, `channel_id`, `conversation_id`, `message_id`, `turn_id`, `job_id`, `agent_id`, `partner_id` |
 | Códigos | `code`, `error_code`, `meta_code`, `subcode`, `error.code` |
 
 La lista es cerrada: añadir un campo exento es un cambio de este contrato, y la
 prueba que compara la lista del código con esta tabla lo hace visible en la
 revisión.
+
+`event` **no** está exento (enmienda del 2026-12-08, al implementar): en las
+líneas de `logging` estándar es el mensaje ya formateado, y puede llevar un
+teléfono (`"enviado a %s"`). Los nombres de evento de structlog no llevan 8
+dígitos seguidos, así que la red no les cambia nada.
 
 ## 3. Zonas sin texto
 

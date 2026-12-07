@@ -20,10 +20,13 @@ que la encadene— la trata igual.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import io
 import json
 import logging
 import os
+import re
 import sys
 import traceback
 import weakref
@@ -33,6 +36,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from decimal import Decimal
+from functools import lru_cache
 from types import TracebackType
 from typing import Any, TextIO
 
@@ -255,13 +259,204 @@ def coerce_values(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict
     return event_dict
 
 
+# ── el seudónimo (contrato §4, ``data-model.md`` §1 y §2) ───────────────────
+
+#: Los campos que llevan el identificador del cliente final: el valor entero se
+#: sustituye por su seudónimo, y si es una lista, cada elemento. Copia literal
+#: de la tabla de ``data-model.md`` §1 (una prueba las compara).
+PSEUDONYM_FIELDS: frozenset[str] = frozenset(
+    {
+        "recipient",
+        "to",
+        "phone",
+        "owner_phone",
+        "wamid",
+        "provider_message_id",
+        "prior_provider_message_id",
+        "mid",
+        "provider_conversation_id",
+        "external_customer_id",
+        "user_id",
+        "wa_id",
+        "psid",
+        "igsid",
+        "open_id",
+        "sender_id",
+        "customer_identifier",
+    }
+)
+
+#: Los campos en los que la red no entra: del negocio, técnicos y códigos.
+#: Copia literal de la tabla de ``data-model.md`` §2. ``error.code`` es una
+#: ruta: el campo ``code`` dentro del objeto ``error``. ``event`` no está: en
+#: ``logging`` estándar es el mensaje formateado.
+EXEMPT_FIELDS: frozenset[str] = frozenset(
+    {
+        # del negocio en Meta y TikTok
+        "waba_id",
+        "phone_number_id",
+        "tenant_phone_number_id",
+        "connected_phone_number_id",
+        "business_id",
+        "identifier",
+        "identifiers",
+        "chosen_identifier",
+        "provider_identifier",
+        "display_phone",
+        "from_phone",
+        "channel_phone",
+        "account_id",
+        "catalog_id",
+        "media_id",
+        # técnicos
+        "timestamp",
+        "version",
+        "level",
+        "logger",
+        "request_id",
+        "trace_id",
+        "fbtrace_id",
+        "entry_id",
+        "new_entry_id",
+        "tenant_id",
+        "channel_id",
+        "conversation_id",
+        "message_id",
+        "turn_id",
+        "job_id",
+        "agent_id",
+        "partner_id",
+        # códigos
+        "code",
+        "error_code",
+        "meta_code",
+        "subcode",
+        "error.code",
+    }
+)
+
+#: La clave del HMAC, fijada por ``configure()``. Sin configurar, la de
+#: ``Settings`` en el momento de la primera llamada.
+_KEY: list[bytes | None] = [None]
+
+#: Un teléfono escrito como tal: solo dígitos, ``+``, espacios, guiones,
+#: puntos y paréntesis. Se normaliza a sus dígitos; todo lo demás (un BSUID,
+#: un ``wamid``, un identificador de Instagram) entra tal cual.
+_PHONE_LIKE = re.compile(r"\+?[\d\s().-]{8,}")
+#: Lo que va detrás de ``:user:`` en un ``thread_id``.
+_THREAD_USER = re.compile(r"(:user:)([A-Za-z0-9.+@_-]+)")
+#: La red (contrato §4.3): 8 a 20 dígitos, con ``+`` o el prefijo de país de un
+#: BSUID delante o sin nada, que no estén pegados a una letra, a otro dígito,
+#: a ``-`` ni a ``_``.
+_DIGIT_RUN = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:(?P<bsuid>[A-Z]{2}\.\d{8,20})|\+?(?P<digits>\d{8,20}))(?![A-Za-z0-9_-])"
+)
+#: El identificador de un mensaje de WhatsApp: lleva el número en base64.
+_WAMID = re.compile(r"wamid\.[A-Za-z0-9+/=_-]+")
+_PSEUDONYM_VALUE = re.compile(r"p_[0-9a-f]{16}")
+
+
+def _key() -> bytes:
+    key = _KEY[0]
+    if key is None:
+        from nexus_api.config import get_settings
+
+        key = get_settings().log_pseudonym_key.encode()
+        _KEY[0] = key
+    return key
+
+
+@lru_cache(maxsize=8192)
+def _hmac(key: bytes, normalized: str) -> str:
+    return "p_" + hmac.new(key, normalized.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def _normalize(value: str) -> str:
+    stripped = value.strip()
+    if _PHONE_LIKE.fullmatch(stripped):
+        return re.sub(r"\D", "", stripped)
+    return stripped
+
+
+def pseudonym(value: str) -> str:
+    """``p_`` y 16 hexadecimales: el HMAC-SHA256 del identificador normalizado.
+
+    El teléfono, a sus dígitos; un BSUID, un ``wamid`` o un identificador de
+    Instagram, Messenger o TikTok, tal cual. Un valor que ya es un seudónimo
+    se queda como está."""
+    if _PSEUDONYM_VALUE.fullmatch(value):
+        return value
+    return _hmac(_key(), _normalize(value))
+
+
+def _thread_user(match: re.Match[str]) -> str:
+    ident = match.group(2)
+    tail = ""
+    while ident.endswith("."):
+        ident, tail = ident[:-1], tail + "."
+    if not ident:
+        return match.group(0)
+    return match.group(1) + pseudonym(ident) + tail
+
+
+def _digit_run(match: re.Match[str]) -> str:
+    bsuid = match.group("bsuid")
+    return _hmac(_key(), bsuid if bsuid else match.group("digits"))
+
+
+def _mask_text(text: str) -> str:
+    """Las tres reglas de texto: ``:user:`` de un ``thread_id``, el ``wamid``
+    entero y la red de dígitos. En ese orden: lo que ya es un seudónimo no lo
+    vuelve a tocar la red (va pegado a ``_``)."""
+    text = _THREAD_USER.sub(_thread_user, text)
+    text = _WAMID.sub(lambda m: _hmac(_key(), m.group(0)), text)
+    return _DIGIT_RUN.sub(_digit_run, text)
+
+
+def _pseudonym_value(value: Any) -> Any:
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, str | int | float):
+        return pseudonym(str(value))
+    if isinstance(value, list):
+        return [_pseudonym_value(v) for v in value]
+    return value
+
+
+def _mask(value: Any, path: str) -> Any:
+    if isinstance(value, str):
+        return _mask_text(value)
+    if isinstance(value, dict):
+        out: dict[Any, Any] = {}
+        for k, v in value.items():
+            sub = f"{path}.{k}"
+            if sub in EXEMPT_FIELDS:
+                out[k] = v
+            elif k in PSEUDONYM_FIELDS:
+                out[k] = _pseudonym_value(v)
+            else:
+                out[k] = _mask(v, sub)
+        return out
+    if isinstance(value, list):
+        return [_mask(v, path) for v in value]
+    return value
+
+
 def pseudonymize(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
-    """Los campos del cliente final por su nombre. Lo llena la Historia 1."""
+    """Los campos del cliente final, por su nombre (contrato §4.1)."""
+    for key in PSEUDONYM_FIELDS.intersection(event_dict):
+        event_dict[key] = _pseudonym_value(event_dict[key])
     return event_dict
 
 
 def mask_identifiers(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
-    """La red sobre todo texto. La llena la Historia 1."""
+    """La red sobre todo texto que no esté exento (contrato §4.2 a §4.4), también
+    dentro de ``error``, listas y diccionarios anidados. Los números no se
+    tocan: no son texto."""
+    for key, value in event_dict.items():
+        if key in _META_KEYS or key in EXEMPT_FIELDS or key in PSEUDONYM_FIELDS:
+            continue
+        event_dict[key] = _mask(value, key)
     return event_dict
 
 
@@ -291,7 +486,13 @@ def _level(level: int | str) -> int:
     return getattr(logging, level.upper(), logging.INFO)
 
 
-def configure(*, dev: bool, level: int | str = "INFO", stream: TextIO | None = None) -> None:
+def configure(
+    *,
+    dev: bool,
+    level: int | str = "INFO",
+    stream: TextIO | None = None,
+    pseudonym_key: str | None = None,
+) -> None:
     """Monta la cadena para structlog y para ``logging`` estándar. Idempotente.
 
     ``cache_logger_on_first_use`` va apagado: un logger de módulo cacheado se
@@ -302,6 +503,12 @@ def configure(*, dev: bool, level: int | str = "INFO", stream: TextIO | None = N
     out = stream if stream is not None else sys.stdout
     numeric = _level(level)
     _VERSION[0] = os.environ.get("NEXUS_GIT_SHA") or "unknown"
+    # La clave se lee una vez, aquí. Sin pasarla, la de ``Settings``.
+    if pseudonym_key is None:
+        from nexus_api.config import get_settings
+
+        pseudonym_key = get_settings().log_pseudonym_key
+    _KEY[0] = pseudonym_key.encode()
 
     renderer: Processor = (
         structlog.dev.ConsoleRenderer() if dev else structlog.processors.JSONRenderer()
@@ -355,7 +562,9 @@ class Rendered:
 
 
 @contextmanager
-def capture_rendered(level: int | str = logging.DEBUG) -> Generator[Rendered]:
+def capture_rendered(
+    level: int | str = logging.DEBUG, *, pseudonym_key: str | None = None
+) -> Generator[Rendered]:
     """Monta la cadena real, en JSON, sobre un búfer, y deja leer sus líneas.
 
     Al salir restaura **exactamente** la configuración anterior de structlog y
@@ -372,8 +581,9 @@ def capture_rendered(level: int | str = logging.DEBUG) -> Generator[Rendered]:
         for name in ("uvicorn", "uvicorn.error", "uvicorn.access")
     }
     saved_version = _VERSION[0]
+    saved_key = _KEY[0]
     rendered = Rendered()
-    configure(dev=False, level=level, stream=rendered.buffer)
+    configure(dev=False, level=level, stream=rendered.buffer, pseudonym_key=pseudonym_key)
     try:
         yield rendered
     finally:
@@ -385,9 +595,12 @@ def capture_rendered(level: int | str = logging.DEBUG) -> Generator[Rendered]:
             uv.handlers[:] = handlers
             uv.propagate = propagate
         _VERSION[0] = saved_version
+        _KEY[0] = saved_key
 
 
 __all__ = [
+    "EXEMPT_FIELDS",
+    "PSEUDONYM_FIELDS",
     "Rendered",
     "capture_rendered",
     "chain_is_marked",
@@ -395,4 +608,5 @@ __all__ = [
     "in_no_text_zone",
     "mark_no_text",
     "no_text_zone",
+    "pseudonym",
 ]
