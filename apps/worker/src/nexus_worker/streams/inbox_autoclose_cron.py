@@ -73,7 +73,7 @@ async def cron_pass(sm: Any, *, redis: Redis | None, now: datetime | None = None
             log.error(
                 "inbox_autoclose_cron.tenant_failed",
                 tenant_id=str(tenant_id),
-                error=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
             continue
         if not closed:
@@ -102,7 +102,7 @@ async def run_inbox_autoclose_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("inbox_autoclose_cron.tick_failed", error=type(exc).__name__)
+            log.error("inbox_autoclose_cron.tick_failed", error_kind=type(exc).__name__)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("inbox_autoclose_cron.stopped")

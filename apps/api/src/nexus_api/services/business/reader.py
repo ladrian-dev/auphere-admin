@@ -267,7 +267,7 @@ async def guarded_get(
                     data=b"".join(chunks),
                 )
     except httpx.HTTPError as exc:
-        log.info("reader.fetch_failed", error=type(exc).__name__)
+        log.info("reader.fetch_failed", error_kind=type(exc).__name__)
         raise ReadFailure(UNREACHABLE) from exc
     raise ReadFailure(UNREACHABLE)  # demasiadas redirecciones
 
@@ -512,7 +512,7 @@ async def sitemap_pages(
         try:
             got = await guarded_get(http, url, guard=guard, max_bytes=MAX_SITEMAP_BYTES)
         except Exception as exc:
-            log.info("reader.sitemap_skipped", error=type(exc).__name__)
+            log.info("reader.sitemap_skipped", error_kind=type(exc).__name__)
             continue
         if got.status != 200:
             continue
@@ -606,7 +606,7 @@ async def crawl_site(
             if isinstance(result, BaseException):
                 # Una página rara (una URL que httpx no acepta, una codificación
                 # imposible) no tumba la lectura: la primera ya se leyó.
-                log.info("reader.page_skipped", error=type(result).__name__)
+                log.info("reader.page_skipped", error_kind=type(result).__name__)
                 continue
             if not same_site(result.url, start) or len(pages) >= max_pages:
                 continue
@@ -1446,7 +1446,9 @@ async def _extract_with_retry(
         try:
             raw = await extract(messages)
         except Exception as exc:
-            log.warning("reader.extract_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+            log.warning(
+                "reader.extract_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+            )
             return None, retried
         if _json_or_none(raw) is not None:
             return raw, retried
@@ -1691,7 +1693,7 @@ async def notify_read_finished(
                 email=False,
             )
     except Exception as exc:
-        log.warning("reader.notify_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning("reader.notify_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__)
 
 
 __all__ = [

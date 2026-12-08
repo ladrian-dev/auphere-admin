@@ -136,7 +136,7 @@ async def _tell_paused(tenant_id: uuid.UUID, schedule_id: str, name: str, reason
             dedupe_key=f"schedule.paused:{schedule_id}:{reason}",
         )
     except Exception as exc:  # pragma: no cover - defensivo
-        log.warning("schedule_dispatch.notice_failed", error=type(exc).__name__)
+        log.warning("schedule_dispatch.notice_failed", error_kind=type(exc).__name__)
 
 
 async def _recompute(
@@ -171,7 +171,7 @@ async def dispatch_due(*, limit: int = BATCH) -> int:
                 "schedule_dispatch.failed",
                 tenant_id=str(tenant_id),
                 schedule_id=str(schedule_id),
-                error=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
     return fired
 
@@ -191,7 +191,7 @@ async def run_schedule_dispatch_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # pragma: no cover - defensivo
-            log.warning("schedule_dispatch_cron.tick_failed", error=type(exc).__name__)
+            log.warning("schedule_dispatch_cron.tick_failed", error_kind=type(exc).__name__)
         try:
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
         except TimeoutError:

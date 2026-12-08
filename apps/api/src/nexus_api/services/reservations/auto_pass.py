@@ -348,7 +348,7 @@ async def _note_failure(
         log.error(
             "reservations.auto_pass_note_failed",
             tenant_id=str(tenant_id),
-            error_type=type(note_exc).__name__,
+            error_kind=type(note_exc).__name__,
         )
     await _tell_partner(tenant_id, ["pass_failed"])
 

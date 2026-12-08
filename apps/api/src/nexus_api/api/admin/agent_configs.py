@@ -1125,7 +1125,6 @@ async def test_agent_turn(
             tenant_id=str(tenant_id),
             actor=actor[:8],
             config_version=config.version,
-            error_type=type(exc).__name__,
         )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

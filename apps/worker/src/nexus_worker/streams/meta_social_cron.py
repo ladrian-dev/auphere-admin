@@ -120,7 +120,7 @@ async def tick_tenant(
                 log.warning(
                     "meta_social_cron.check_failed",
                     channel_id=str(channel.id),
-                    error=type(exc).__name__,
+                    error_kind=type(exc).__name__,
                 )
                 continue
             channel.last_health_check_at = now

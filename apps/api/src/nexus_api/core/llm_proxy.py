@@ -388,7 +388,7 @@ def _fetch_litellm_admin_secret() -> str:
         client = boto3.client("secretsmanager", **kwargs)
         resp = client.get_secret_value(SecretId=arn)
     except Exception as exc:
-        log.warning("llm_proxy.admin_secret_unreadable", error=type(exc).__name__)
+        log.warning("llm_proxy.admin_secret_unreadable", error_kind=type(exc).__name__)
         return ""
     secret = resp.get("SecretString")
     if not isinstance(secret, str):

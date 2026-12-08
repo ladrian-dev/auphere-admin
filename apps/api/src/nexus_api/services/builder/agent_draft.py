@@ -1352,7 +1352,7 @@ async def _business_facts(session: AsyncSession) -> Facts:
     try:
         return await compilation.load_facts(session, probe)
     except Exception as exc:
-        log.warning("builder.facts_unavailable", error=type(exc).__name__)
+        log.warning("builder.facts_unavailable", error_kind=type(exc).__name__)
         raise FactsUnavailable() from exc
 
 

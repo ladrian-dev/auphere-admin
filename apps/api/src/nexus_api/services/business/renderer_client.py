@@ -124,7 +124,7 @@ async def render(
         log.info("renderer.failed", host=host, reason=exc.code)
         return None
     except (httpx.HTTPError, TimeoutError, OSError) as exc:
-        log.info("renderer.failed", host=host, reason=type(exc).__name__)
+        log.info("renderer.failed", host=host, error_kind=type(exc).__name__)
         return None
     except Exception:
         log.exception("renderer.unexpected", host=host)

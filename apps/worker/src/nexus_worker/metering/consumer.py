@@ -695,7 +695,7 @@ async def _record_build_line(tenant_id: uuid.UUID, rows: list[dict[str, Any]]) -
                 dedupe_key=f"{kind}:{partner_id}:{datetime.now(UTC).strftime('%Y-%m')}",
             )
         except Exception as exc:
-            log.warning("metering.build_notice_failed", kind=kind, error=type(exc).__name__)
+            log.warning("metering.build_notice_failed", kind=kind, error_kind=type(exc).__name__)
 
 
 # El vínculo más antiguo, en el mismo orden que ``client_ownership.owner_of``:

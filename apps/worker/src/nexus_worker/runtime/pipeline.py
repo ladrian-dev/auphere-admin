@@ -1088,7 +1088,7 @@ async def _catalog() -> CatalogSnapshot | None:
     try:
         return await get_catalog_snapshot()
     except Exception as exc:
-        log.warning("router.catalog_unavailable", error=type(exc).__name__)
+        log.warning("router.catalog_unavailable", error_kind=type(exc).__name__)
         return None
 
 
@@ -1129,7 +1129,7 @@ async def _record_router_anomaly(decision: RouteDecision) -> None:
         log.warning(
             "router.anomaly_not_recorded",
             tenant_id=str(decision.tenant_id),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
 
 
@@ -1242,7 +1242,7 @@ async def _classify_routed(
             log.warning(
                 "classify.routed_failed",
                 tenant_id=state.get("tenant_id"),
-                error=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
     if intent not in VALID_INTENTS:
         intent = "fallback"
@@ -1420,7 +1420,7 @@ async def _escalate_if_signalled(
         log.warning(
             "router.escalation_failed",
             tenant_id=state.get("tenant_id"),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         return None
     route.budget.add_cost(advice.cost_micros)
@@ -2685,7 +2685,9 @@ async def _load_tool_policy(tenant_id: uuid.UUID, agent_id: uuid.UUID | None) ->
         async with sm() as session, tenant_scoped_session(session, tenant_id):
             return await activations.tool_policy(session, tenant_id, agent_id)
     except Exception as exc:
-        log.warning("tool_policy.load_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning(
+            "tool_policy.load_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+        )
         return ToolPolicy(closed=True)
 
 
@@ -2701,7 +2703,9 @@ async def _load_agenda_ready(tenant_id: uuid.UUID) -> bool | None:
         async with sm() as session, tenant_scoped_session(session, tenant_id):
             return bool(await agenda_ready(session, tenant_id))
     except Exception as exc:
-        log.warning("agenda.ready_read_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning(
+            "agenda.ready_read_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+        )
         return None
 
 
@@ -2757,7 +2761,9 @@ async def _load_gated_tools(tenant_id: uuid.UUID) -> frozenset[str] | None:
     try:
         return await load_gated_tool_names(tenant_id)
     except Exception as exc:
-        log.warning("tool_gating.load_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning(
+            "tool_gating.load_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+        )
         return None
 
 
@@ -2779,7 +2785,9 @@ async def _load_knowledge(
     try:
         return await load_knowledge_for_turn(tenant_id, agent_id, query)
     except Exception as exc:
-        log.warning("knowledge.load_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning(
+            "knowledge.load_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+        )
         return "", []
 
 

@@ -382,11 +382,22 @@ las dos llevan tipo y versión.
 
 ### Pruebas (en rojo antes de implementar)
 
-- [ ] T035 [P] [US4] Ampliar `apps/api/tests/unit/test_096_log_call_names.py`: falla si una llamada de log pasa `error=type(e).__name__`, `error_type=` o `exc_type=`. Lo que va es `error_kind=` (`log-record.md` §2). _Requisitos: 4.1, 4.2_
+- [X] T035 [P] [US4] Ampliar `apps/api/tests/unit/test_096_log_call_names.py`: falla si una llamada de log pasa `error=type(e).__name__`, `error_type=` o `exc_type=`. Lo que va es `error_kind=` (`log-record.md` §2). _Requisitos: 4.1, 4.2_
+
+  **Hecho (2026-12-08).** Falla también con cualquier otro nombre que lleve `type(x).__name__` o `x.__class__.__name__` (así cae `reason=`), y mira las claves de un `**{...}` literal. Fuera, `got_type` de WooCommerce: es la forma del cuerpo, no un error. Visto en rojo con 119 llamadas; control positivo con las seis formas. No sigue alias ni diccionarios armados en otra función (dicho en la prueba).
 
 ### Implementación
 
-- [ ] T036 [US4] Las 94 llamadas con `error=type(exc).__name__` y las 24 que pasan el tipo con otro nombre pasan a `error_kind=type(exc).__name__`. En `apps/api/src/nexus_api/services/reservations/calendar_sync.py:788, 1404, 1475`, `error_kind=<código>` pasa a `error_code=` y `error_type=<tipo>` a `error_kind=`. Por directorio, uno tras otro. Adaptar las pruebas de T004. T035 en verde. _Requisitos: 4.1, 4.2_
+- [X] T036 [US4] Las 94 llamadas con `error=type(exc).__name__` y las 24 que pasan el tipo con otro nombre pasan a `error_kind=type(exc).__name__`. En `apps/api/src/nexus_api/services/reservations/calendar_sync.py:788, 1404, 1475`, `error_kind=<código>` pasa a `error_code=` y `error_type=<tipo>` a `error_kind=`. Por directorio, uno tras otro. Adaptar las pruebas de T004. T035 en verde. _Requisitos: 4.1, 4.2_
+
+  **Hecho (2026-12-08).** Con un codemod sobre el AST, en bytes y de abajo arriba:
+  - 113 cambian solo el nombre a `error_kind=` (95 `error=`, 16 `error_type=` y 2 `reason=`). No se pasan a `error=exc`: así siguen sin el texto de la excepción.
+  - 2 `log.exception` (`agent_configs.py`, `tenant_lifecycle.py`) pierden `error_type=`: la excepción viva ya da `error.kind`, cualificado.
+  - `calendar_sync.py`, en cuatro sitios y no tres (también `business_read_failed`): `error_kind=<código>` pasa a `error_code=` y `error_type=` a `error_kind=`.
+  - `_meta_error` (`reservations/templates.py`): `error_type` a `error_kind`, y `code` a `error_code`, como el resto de llamadas de Meta (`error_code=exc.code`).
+  - Amigable (`_log_call`): `error` a `error_kind`; `network_error` se queda, es la causa de red y va aparte.
+
+  Se dejan, fuera de la cuenta: `error_class`/`mapped_to` de `runtime/llm.py` (la 065 los pide así), `cause` de `BuilderUnavailable.log_fields()` y `got_type`. Las otras 52 expresiones con el nombre de un tipo no llegan a un log (códigos, textos de respuesta, métricas). Pruebas adaptadas: `test_la_agenda_llega_a_google.py`, `test_templates_auto.py`, `test_057_agenda_not_ready.py` y `test_amigable_cobro_trace_unit.py`. Nada en `docs/`, `infra/` ni la KB filtra por `error_type`.
 
 **Checkpoint**: T005 (Fase 2) y T035 en verde. La versión en el worker se comprueba en staging (`quickstart.md` §3).
 

@@ -88,7 +88,7 @@ async def cron_pass(
             except Exception as exc:
                 summary["tenant_failed"] += 1
                 log.error(
-                    f"{NAME}.tenant_failed", tenant_id=str(tenant_id), error_type=type(exc).__name__
+                    f"{NAME}.tenant_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
                 )
                 continue
             if out.skipped is not None:
@@ -116,7 +116,7 @@ async def run_reservation_templates_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error(f"{NAME}.tick_failed", error_type=type(exc).__name__)
+            log.error(f"{NAME}.tick_failed", error_kind=type(exc).__name__)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info(f"{NAME}.stopped")

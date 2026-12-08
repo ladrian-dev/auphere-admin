@@ -151,7 +151,7 @@ async def tools_for_routine(
         log.warning(
             "schedule_turn.tool_policy_failed",
             tenant_id=str(tenant_id),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         policy = ToolPolicy(closed=True)
     return select_tools(registry, tuple(ceiling), policy)
@@ -259,7 +259,7 @@ async def run_loop(
                     "schedule_turn.tool_failed",
                     tenant_id=str(tenant_id),
                     tool=call.name,
-                    error=type(exc).__name__,
+                    error_kind=type(exc).__name__,
                 )
             else:
                 used.append(call.name)

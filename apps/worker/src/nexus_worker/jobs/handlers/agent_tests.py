@@ -212,7 +212,9 @@ async def _attempt(
             world=world,
         )
     except Exception as exc:  # una pasada que revienta falla, con su motivo
-        log.warning("jobs.tests.attempt_failed", test_id=str(test.id), error=type(exc).__name__)
+        log.warning(
+            "jobs.tests.attempt_failed", test_id=str(test.id), error_kind=type(exc).__name__
+        )
         passed: bool | None = False
         explanation: str | None = f"El agente no terminó el turno ({type(exc).__name__})."
         state = world.final_state()
@@ -358,7 +360,9 @@ async def _close_unfinished(tenant_id: uuid.UUID, run_id: uuid.UUID, exc: BaseEx
                 run.summary = {**(run.summary or {}), "stopped": stopped}
                 run.finished_at = datetime.now(UTC)
     except Exception as closing:
-        log.warning("jobs.tests.close_failed", run_id=str(run_id), error=type(closing).__name__)
+        log.warning(
+            "jobs.tests.close_failed", run_id=str(run_id), error_kind=type(closing).__name__
+        )
 
 
 async def _partner_of(tenant_id: uuid.UUID) -> uuid.UUID | None:
@@ -406,7 +410,7 @@ async def _business_data(tenant_id: uuid.UUID, agent_id: uuid.UUID) -> str | Non
             return render_facts(await load_facts(session, agent)) if agent is not None else None
     except Exception as exc:
         log.warning(
-            "tests.business_data_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+            "tests.business_data_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
         )
         return None
 
@@ -435,7 +439,7 @@ async def _version_prompt(
         return prompt
     except Exception as exc:
         log.warning(
-            "tests.version_prompt_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+            "tests.version_prompt_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
         )
         return None
 
@@ -457,7 +461,7 @@ async def _knowledge_of(
             block, _sources = await load_knowledge_for_turn(tenant_id, agent_id, query)
         except Exception as exc:
             log.warning(
-                "tests.knowledge_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+                "tests.knowledge_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
             )
             return blocks
         if block and block not in blocks:

@@ -213,7 +213,7 @@ async def uses_of_many(
     try:
         published, problem = await published_defaults(redis)
     except Exception as exc:
-        log.warning("model_usage.heartbeat_unreadable", error=type(exc).__name__)
+        log.warning("model_usage.heartbeat_unreadable", error_kind=type(exc).__name__)
         published, problem = [], "no_heartbeat"
     sources = [default_models(), *published]
     usage = await _scan(cached=cached)

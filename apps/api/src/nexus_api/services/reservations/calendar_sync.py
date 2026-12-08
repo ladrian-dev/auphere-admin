@@ -616,7 +616,7 @@ async def start_connection(
             "reservation_calendar.link_failed",
             tenant_id=str(ctx.tenant_id),
             staff_id=str(staff_id),
-            error_type=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         raise CalendarError(409, "calendar_unavailable") from None
     previous = row.previous if row is not None else None
@@ -688,7 +688,7 @@ async def _revoke_quietly(
             "reservation_calendar.revoke_failed",
             tenant_id=str(ctx.tenant_id),
             staff_id=str(staff_id),
-            error_type=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
 
 
@@ -709,7 +709,7 @@ async def _settle_pending(
             "reservation_calendar.account_state_failed",
             tenant_id=str(ctx.tenant_id),
             staff_id=str(row.staff_id),
-            error_type=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         # Sin respuesta no se decide nada: se mira en la pasada siguiente, pero no para siempre.
         if now - row.since >= PENDING_EXPIRES_AFTER:
@@ -785,8 +785,8 @@ async def _activated(
             "reservation_calendar.read_failed",
             tenant_id=str(ctx.tenant_id),
             staff_id=str(row.staff_id),
-            error_kind=code,
-            error_type=type(exc).__name__,
+            error_code=code,
+            error_kind=type(exc).__name__,
         )
         # Autorizó y Google no le deja leer: no se arregla esperando. Si es que no contesta, se
         # espera, sin decir que no terminó, pero no para siempre.
@@ -1156,7 +1156,7 @@ async def _swap_ref(ctx: Ctx, reservation_id: uuid.UUID, was: str | None, now: s
             "reservation_calendar.ref_not_saved",
             tenant_id=str(ctx.tenant_id),
             reservation_id=str(reservation_id),
-            error_type=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         return False
 
@@ -1181,7 +1181,7 @@ async def _save_removed(ctx: Ctx, reservation_id: uuid.UUID, stored: str) -> Non
             "reservation_calendar.ref_not_saved",
             tenant_id=str(ctx.tenant_id),
             reservation_id=str(reservation_id),
-            error_type=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
 
 
@@ -1232,7 +1232,7 @@ async def _save_written(
             "reservation_calendar.ref_not_saved",
             tenant_id=str(ctx.tenant_id),
             reservation_id=str(reservation_id),
-            error_type=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         return None
 
@@ -1401,8 +1401,8 @@ def _log_write_failure(
         staff_id=str(staff_id) if staff_id else None,
         reservation_id=str(reservation_id),
         operation=operation,
-        error_kind=_failure(exc, ERROR_WRITE),
-        error_type=type(exc).__name__,
+        error_code=_failure(exc, ERROR_WRITE),
+        error_kind=type(exc).__name__,
     )
 
 
@@ -1472,8 +1472,8 @@ async def _read_busy(
             "reservation_calendar.read_failed",
             tenant_id=str(ctx.tenant_id),
             staff_id=str(staff_id),
-            error_kind=code,
-            error_type=type(exc).__name__,
+            error_code=code,
+            error_kind=type(exc).__name__,
         )
         errors[staff_id] = code
         await _expire_busy(session, ctx, staff_id, code, now)
@@ -1749,8 +1749,8 @@ async def _read_business_calendar(
         log.warning(
             "reservation_calendar.business_read_failed",
             tenant_id=str(ctx.tenant_id),
-            error_kind=answer,
-            error_type=type(exc).__name__,
+            error_code=answer,
+            error_kind=type(exc).__name__,
         )
     read[calendar_id] = answer
     return answer
@@ -1892,7 +1892,7 @@ async def let_go_of(tenant_id: uuid.UUID, connection_ids: list[str]) -> None:
             log.warning(
                 "reservation_calendar.revoke_failed",
                 tenant_id=str(tenant_id),
-                error_type=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
 
 

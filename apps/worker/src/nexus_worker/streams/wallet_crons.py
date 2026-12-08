@@ -186,7 +186,7 @@ async def attention_resolve_tick() -> int:
             log.warning(
                 "attention_resolve.partner_failed",
                 partner_id=str(partner_id),
-                error=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
     return resolved
 

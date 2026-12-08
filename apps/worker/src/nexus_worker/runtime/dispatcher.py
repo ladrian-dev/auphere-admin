@@ -465,7 +465,9 @@ async def fill_profile(event: InboundEvent, *, customer_id: uuid.UUID) -> None:
             recipient=event.user_id, tenant_id=event.tenant_id, channel_id=event.channel_id
         )
     except Exception as exc:
-        log.info("pipeline.profile_unavailable", provider=event.provider, error=type(exc).__name__)
+        log.info(
+            "pipeline.profile_unavailable", provider=event.provider, error_kind=type(exc).__name__
+        )
         return
     if profile is None:
         return

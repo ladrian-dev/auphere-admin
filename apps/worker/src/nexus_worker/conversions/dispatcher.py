@@ -73,7 +73,7 @@ async def deliver(out: Outgoing, client: MetaClient) -> Outcome:
         log.warning(
             "ad_conversion.deliver_unexpected",
             tenant_id=str(out.tenant_id),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         return Outcome("retry", "unexpected")
     return Outcome("sent")
@@ -133,7 +133,7 @@ async def run_conversion_dispatcher(
                 log.error(
                     "ad_conversion.dispatcher.drain_failed",
                     tenant_id=str(tid),
-                    error=type(exc).__name__,
+                    error_kind=type(exc).__name__,
                 )
 
     while not stop.is_set():
@@ -145,7 +145,7 @@ async def run_conversion_dispatcher(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("ad_conversion.dispatcher.tick_failed", error=type(exc).__name__)
+            log.error("ad_conversion.dispatcher.tick_failed", error_kind=type(exc).__name__)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick)
     log.info("ad_conversion.dispatcher.stopped")

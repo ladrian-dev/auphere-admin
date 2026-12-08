@@ -66,7 +66,7 @@ async def embed(texts: Sequence[str]) -> list[list[float]] | None:
     try:
         vectors = await embedder(texts)
     except Exception as exc:
-        log.warning("knowledge.embed_failed", error=type(exc).__name__, count=len(texts))
+        log.warning("knowledge.embed_failed", error_kind=type(exc).__name__, count=len(texts))
         return None
     if len(vectors) != len(texts) or any(len(v) != DIMENSIONS for v in vectors):
         log.warning("knowledge.embed_bad_shape", count=len(texts))

@@ -61,7 +61,7 @@ async def read(
             )
             return dict(got) if isinstance(got, dict) else None
         except Exception as exc:
-            log.info("inbox.comment_post.read_failed", error=type(exc).__name__)
+            log.info("inbox.comment_post.read_failed", error_kind=type(exc).__name__)
             return None
 
     post: dict[str, str | None] | None = None

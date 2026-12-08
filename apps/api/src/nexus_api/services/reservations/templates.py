@@ -279,9 +279,9 @@ class _Live:
 def _meta_error(exc: MetaAPIError) -> dict[str, Any]:
     """Del error de Meta, lo que puede ir al log: tipo y códigos, sin su texto."""
     return {
-        "error_type": type(exc).__name__,
+        "error_kind": type(exc).__name__,
         "status_code": exc.status_code,
-        "code": exc.code,
+        "error_code": exc.code,
         "subcode": exc.subcode,
     }
 
@@ -491,7 +491,7 @@ async def ensure_templates(
                 "reservation_templates.record_failed",
                 tenant_id=str(tenant_id),
                 template=spec.name,
-                error_type=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
             continue
         out.requested.append(spec.name)

@@ -305,7 +305,7 @@ async def meta_webhook(
             if session.in_transaction():
                 await session.rollback()
             log.warning(
-                "webhook.meta.element_failed", field=element.field, error=type(exc).__name__
+                "webhook.meta.element_failed", field=element.field, error_kind=type(exc).__name__
             )
 
     if owner_result is not None and not handled:

@@ -140,7 +140,7 @@ async def _forward(body: bytes, signature: str | None, *, provider: str) -> bool
         )
     except httpx.HTTPError as exc:
         log.warning(
-            "webhook.meta_social.forward_failed", provider=provider, error=type(exc).__name__
+            "webhook.meta_social.forward_failed", provider=provider, error_kind=type(exc).__name__
         )
         return False
     log.info("webhook.meta_social.forwarded", provider=provider, status=resp.status_code)
@@ -331,7 +331,7 @@ async def _read_page_comment(
         )
         return dict(found) if isinstance(found, dict) else None
     except Exception as exc:
-        log.info("webhook.meta_social.comment_read_failed", error=type(exc).__name__)
+        log.info("webhook.meta_social.comment_read_failed", error_kind=type(exc).__name__)
         return None
 
 

@@ -349,7 +349,7 @@ async def _expected_pending(client: AmigableCobroClient) -> int | None:
     try:
         summary, _ranking = await client.get_resumen()
     except HTTPConnectorError as exc:
-        log.warning("amigable_cobro.summary_unavailable", error=type(exc).__name__)
+        log.warning("amigable_cobro.summary_unavailable", error_kind=type(exc).__name__)
         call_trace.note(summary_unavailable=True)
         return None
     return int(summary.get("pending_accounts_count") or 0)
@@ -547,7 +547,7 @@ def _log_call(
         **trace.facts,
     }
     if error is not None:
-        fields["error"] = error
+        fields["error_kind"] = error
     if trace.network_error is not None:
         fields["network_error"] = trace.network_error
     if trace.http_status is not None:
@@ -1334,7 +1334,9 @@ class RegisterGlobalPayment(_AmigableWriteTool):
             except HTTPConnectorUnavailable as exc:
                 # A timeout or a 5xx: Amigable may have applied it. Never again
                 # in this turn (requisito 6.4).
-                log.warning("amigable_cobro.global_payment_uncertain", error=type(exc).__name__)
+                log.warning(
+                    "amigable_cobro.global_payment_uncertain", error_kind=type(exc).__name__
+                )
                 return {"ok": False, "message": _PAYMENT_UNCERTAIN}
             except HTTPConnectorError as exc:
                 # Amigable answered no: nothing was written, it can be retried.

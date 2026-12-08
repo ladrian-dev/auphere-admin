@@ -468,7 +468,7 @@ async def edit_template(
             log.warning(
                 "template.edit.list_failed",
                 waba_id=creds.waba_id,
-                error_type=type(exc).__name__,
+                error_kind=type(exc).__name__,
                 code=exc.code,
                 subcode=exc.subcode,
             )
@@ -523,7 +523,7 @@ async def edit_template(
             log.warning(
                 "template.edit.meta_rejected",
                 waba_id=creds.waba_id,
-                error_type=type(exc).__name__,
+                error_kind=type(exc).__name__,
                 status_code=exc.status_code,
                 code=exc.code,
                 subcode=exc.subcode,

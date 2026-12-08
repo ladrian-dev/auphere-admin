@@ -1260,7 +1260,7 @@ def _make_driver(
                 client_ref=str(raw_ref) if raw_ref else None,
             )
         except Exception as exc:
-            log.warning("companion.knowledge_load_failed", error=type(exc).__name__)
+            log.warning("companion.knowledge_load_failed", error_kind=type(exc).__name__)
             knowledge_context = ""
         # La identidad **ya no viaja pegada al conocimiento** (spec 015, R1).
         # Iba delante de él, y el conocimiento se añade después de la historia

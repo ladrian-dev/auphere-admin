@@ -238,7 +238,7 @@ async def publish(
     try:
         await jobs_service.enqueue_job(redis, job)
     except Exception as exc:
-        log.warning("console.publish.enqueue_failed", error=type(exc).__name__)
+        log.warning("console.publish.enqueue_failed", error_kind=type(exc).__name__)
     return out
 
 
