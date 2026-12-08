@@ -345,7 +345,7 @@ una ruta que no existe.
 
 ### Pruebas (en rojo antes de implementar)
 
-- [ ] T032 [P] [US3] `apps/api/tests/unit/test_http_request_log.py`, con la app de prueba y `capture_rendered()`:
+- [X] T032 [P] [US3] `apps/api/tests/unit/test_http_request_log.py`, con la app de prueba y `capture_rendered()`:
   - `GET` a una ruta con parámetro: una línea con `http.method`, la plantilla en `http.route`, `http.status_code` y `duration_ms`;
   - `/health`, `/health/live`, `/health/ready` y `/health/workers` en verde: ninguna línea; `/health/ready` en 503: su línea;
   - excepción no controlada: estado 500, y la excepción sigue subiendo;
@@ -355,10 +355,18 @@ una ruta que no existe.
 
   `test_tokens_stay_out_of_request_logs.py` sigue en verde. _Requisitos: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7_
 
+  **Hecho (2026-12-08).** También comprueba que el `CMD` del `Dockerfile` y el `command` de `docker-compose.yml` llevan `--no-access-log`. En los health checks en verde se descarta la línea de `httpx`, que es del cliente de la prueba. Dos pruebas más van contra la app de verdad (`nexus_api.main`):
+  - una petición a `/v1` sin ruta pasa por los middlewares de fuera (obsolescencia, tiempo de webhooks), que nunca contestan por su cuenta, y deja una sola línea; `/health`, ninguna;
+  - todas las rutas de health reales caen en el filtro de `/health`.
+
+  Nada en `infra/` ni en `docs/` lee la línea de acceso de uvicorn; ninguna tarea de ECS de la API sustituye el `CMD`. Las 12 pruebas de integración que leen logs durante una petición están en verde (270).
+
 ### Implementación
 
-- [ ] T033 [US3] `LoggingContextMiddleware` en `apps/api/src/nexus_api/core/logging_context.py` (research R4): hora al entrar; al salir, `unbind_contextvars("method", "path")` y `http.request`; 500 y relanzar con una excepción; nada en `/health*` con estado < 400; `unmatched` sin ruta casada. _Requisitos: 3.1, 3.2, 3.3, 3.4, 3.6, 3.7_
-- [ ] T034 [US3] `--no-access-log` en el `CMD` de `apps/api/Dockerfile` (y en el `command` de la API en `docker-compose.yml`, si lanza uvicorn), y `uvicorn.access` a `WARNING` en `apps/api/src/nexus_api/logging.py`. T032 en verde. _Requisitos: 3.5_
+- [X] T033 [US3] `LoggingContextMiddleware` en `apps/api/src/nexus_api/core/logging_context.py` (research R4): hora al entrar; al salir, `unbind_contextvars("method", "path")` y `http.request`; 500 y relanzar con una excepción; nada en `/health*` con estado < 400; `unmatched` sin ruta casada. _Requisitos: 3.1, 3.2, 3.3, 3.4, 3.6, 3.7_
+- [X] T034 [US3] `--no-access-log` en el `CMD` de `apps/api/Dockerfile` (y en el `command` de la API en `docker-compose.yml`, si lanza uvicorn), y `uvicorn.access` a `WARNING` en `apps/api/src/nexus_api/logging.py`. T032 en verde. _Requisitos: 3.5_
+
+  **Hecho (2026-12-08).** Las claves de `http.request` llevan punto, así que van en un `**{...}` literal: T043 tiene que leer un diccionario literal de claves constantes como campos declarados, no como `**kwargs`. Un 5xx se escribe en `info`, como el resto: el estado está en `http.status_code`.
 
 **Checkpoint**: T032 en verde; `test_tokens_stay_out_of_request_logs.py` en verde.
 
@@ -414,7 +422,7 @@ evento de cierre por paso.
   _Requisitos: 7.4, 7.7_
 - [ ] T043 [US5] `apps/api/tests/isolation/test_096_closing_events.py`, con `_event_sweep.py` (T015):
   - catálogo leído de `specs/096-logs-limpios/contracts/events.md`;
-  - nombre literal, sin `**kwargs`, solo campos declarados (donde se declara `error` se admiten `error`, `error_kind` y `error_code`), ningún campo de texto ni `result`;
+  - nombre literal, sin `**kwargs` (un `**{...}` literal de claves constantes cuenta como sus campos: así va `http.request`, contrato `log-record.md` §3), solo campos declarados (donde se declara `error` se admiten `error`, `error_kind` y `error_code`), ningún campo de texto ni `result`;
   - `tenant_id` explícito donde «Negocio» dice «siempre»;
   - los eventos sustituidos ya no se emiten: `pipeline.skipped.*`, `inbound.persisted`, los 13 finales de `outbound.dispatcher.*`, `tool.error`, `tool.run_failed` y `llm.all_attempts_exhausted`. Los de los crons los barre T042, para que la primera tanda se pueda fusionar sin ellos.
 

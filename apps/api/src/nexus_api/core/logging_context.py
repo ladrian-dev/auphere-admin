@@ -8,12 +8,17 @@ Each request binds:
 
 The bindings live in `structlog.contextvars` so any logger in any module emits
 them automatically. Garantía 6 of architecture/agent-isolation.md.
+
+Spec 096 (requisito 3): the same middleware writes one ``http.request`` per
+request, with the route template and never the concrete path, and nothing for a
+health check that passes.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager
@@ -63,6 +68,37 @@ class RedactAccessLog(logging.Filter):
         return True
 
 
+#: Sin ruta casada, ``http.route`` dice esto y nunca la ruta pedida (3.7).
+UNMATCHED = "unmatched"
+_HEALTH = "/health"
+
+
+def _route_template(request: Request) -> str:
+    """La plantilla de la ruta, que el enrutado deja en ``scope["route"]``."""
+    path = getattr(request.scope.get("route"), "path", None)
+    return path if isinstance(path, str) else UNMATCHED
+
+
+def _write_request_line(request: Request, status: int, started: float) -> None:
+    """``http.request`` (contrato ``log-record.md`` §3). Un health check en
+    verde no escribe nada (3.3); en rojo, sí (3.4)."""
+    path = request.url.path
+    if status < 400 and (path == _HEALTH or path.startswith(_HEALTH + "/")):
+        return
+    # La ruta concreta y el método del contexto no se heredan aquí (3.2): ya van
+    # la plantilla y ``http.method``.
+    structlog.contextvars.unbind_contextvars("method", "path")
+    log.info(
+        "http.request",
+        **{
+            "http.method": request.method,
+            "http.route": _route_template(request),
+            "http.status_code": status,
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+        },
+    )
+
+
 class LoggingContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -74,9 +110,16 @@ class LoggingContextMiddleware(BaseHTTPMiddleware):
             method=request.method,
             path=safe_path(request.url.path),
         )
+        started = time.perf_counter()
         try:
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception:
+                # Una excepción no controlada: su línea con 500, y sigue subiendo (3.6).
+                _write_request_line(request, 500, started)
+                raise
             response.headers["x-request-id"] = request_id
+            _write_request_line(request, response.status_code, started)
             return response
         finally:
             structlog.contextvars.clear_contextvars()

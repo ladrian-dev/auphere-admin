@@ -16,5 +16,9 @@ def configure_logging() -> None:
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     # Spec 052 (CE-005): abrir un enlace con token no lo deja en el registro.
     access = logging.getLogger("uvicorn.access")
+    # Spec 096 (3.5): la línea de cada petición es ``http.request``; la de acceso
+    # de uvicorn se apaga en el arranque (``--no-access-log``), y esto la calla
+    # si alguien arranca sin el flag.
+    access.setLevel(logging.WARNING)
     if not any(isinstance(f, RedactAccessLog) for f in access.filters):
         access.addFilter(RedactAccessLog())
