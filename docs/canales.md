@@ -188,7 +188,11 @@ El mismo enlace, no un flujo aparte. La tabla `channel_signup_links` lleva
     Sale también en la app de escritorio.
   - En el agente, con `POST …/agents/{id}/channels/owner-links` y `channel`.
     `AgentChannelsOut` trae `pending_links` (uno por canal) y conserva
-    `pending_link` (el de WhatsApp).
+    `pending_link` (el de WhatsApp). Se llega igual que en WhatsApp (AU-1,
+    2026-12-07): «Conectar» en la tarjeta de Instagram o Messenger abre el
+    diálogo del canal (`ConnectSocial`, sobre el `ConnectMethodDialog` que
+    también usa WhatsApp), y «Compartir un enlace» lleva al enlace del dueño.
+    Con un enlace pendiente de ese canal, la tarjeta avisa y no abre nada.
   - Pide `channels:write` y que el partner tenga el canal (`enabled_kinds`).
     Sin el canal, la ruta da 404 y la consola no ofrece el botón.
   - El panel de operador sigue solo con WhatsApp: su lista filtra

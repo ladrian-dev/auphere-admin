@@ -1,11 +1,11 @@
 "use client";
 
-import { ArrowLeft, CircleAlert, ExternalLink, Link as LinkIcon } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Button, Callout, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, StatusBadge, cn } from "@nexus/ui";
+import { Button, Callout, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, StatusBadge, cn } from "@nexus/ui";
 
 import { moveChannelAction } from "@/app/(console)/clients/[ref]/agents/channel-actions";
 import { listCatalogsAction } from "@/app/(console)/clients/[ref]/channels/actions";
@@ -21,7 +21,10 @@ import type { SignupMode } from "@/lib/meta-fb-sdk";
 
 import type { Result } from "./builder-model";
 import { channelHref, ownerLinkCopy } from "./channel-model";
+import { ConnectMethodDialog, type ConnectStage } from "./connect-method-dialog";
 import { OwnerLinkPanel, type OwnerLinkActions } from "./owner-link-panel";
+
+export type { ConnectStage } from "./connect-method-dialog";
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
@@ -43,9 +46,6 @@ export const CONNECT_ACTIONS: ConnectActions = {
   move: (body) => moveChannelAction(body),
   catalogs: (body) => listCatalogsAction(body),
 };
-
-/** El paso del modal: elegir cómo se conecta, o el enlace para el dueño. */
-export type ConnectStage = "method" | "link";
 
 /** Dónde quedó el número: en este agente, o en el principal porque este no se pudo elegir. */
 export type Placed = "here" | "elsewhere";
@@ -120,18 +120,12 @@ export function ConnectWhatsApp({
   const abort = React.useRef<AbortController | null>(null);
   const veilRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => () => abort.current?.abort(), []);
-  const [linkCreated, setLinkCreated] = React.useState(false);
   const [offer, setOffer] = React.useState<{ channelId: string; list: CatalogList } | null>(null);
   const name = clientName ?? t("channels.proto.veil.theBusiness");
 
   function showVeil(next: Veil | null) {
     setVeil(next);
     onVeil?.(next !== null);
-  }
-
-  function go(stageNext: ConnectStage | null) {
-    setLinkCreated(false);
-    onStage(stageNext);
   }
 
   function configure(channelId: string) {
@@ -206,122 +200,72 @@ export function ConnectWhatsApp({
 
   return (
     <>
-      <Dialog open={stage !== null} onOpenChange={(open) => !open && go(null)}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto p-6 sm:max-w-140" data-slot="connect-whatsapp">
-          {stage === "link" ? (
-            <>
-              <DialogHeader>
-                <DialogTitle className="text-xl leading-tight font-semibold">{t("channels.proto.link.title")}</DialogTitle>
-                <DialogDescription className="max-w-prose text-pretty">{t(ownerLinkCopy(fromPhone).body)}</DialogDescription>
-              </DialogHeader>
-              <OwnerLinkPanel
-                bare
-                refId={refId}
-                agentId={agentId}
-                pending={null}
-                canWrite
-                fromPhone={fromPhone}
-                actions={ownerLinkActions}
-                initialMode={mode}
-                onCreated={(pending) => {
-                  setLinkCreated(true);
-                  onLinkCreated(pending);
-                }}
-                onDone={() => go(null)}
-              />
-              {linkCreated ? null : (
-                <DialogFooter className="-mx-6 -mb-6 px-6 py-4 sm:justify-start">
-                  <Button variant="ghost" onClick={() => go("method")}>
-                    <ArrowLeft aria-hidden="true" />
-                    {t("channels.proto.link.back")}
-                  </Button>
-                </DialogFooter>
-              )}
-            </>
-          ) : (
-            <>
-              <DialogHeader>
-                <DialogTitle className="text-xl leading-tight font-semibold">{t("channels.proto.connect.title")}</DialogTitle>
-                <DialogDescription className="max-w-prose text-pretty">
-                  {clientName ? t("channels.proto.connect.body", { name: clientName }) : t("channels.proto.connect.body.noName")}
-                </DialogDescription>
-              </DialogHeader>
-              {configured ? null : <Callout tone="info" title={t("ch.connect.byAuphere.title")}>{t("ch.connect.byAuphere.body")}</Callout>}
-              {/* Only what can be used: a mode this console has not enabled is
-                  not shown greyed out (§V, «ni botón apagado»; QA 2026-10-30). */}
-              {configured ? (
-              <fieldset className="grid min-w-0 gap-3">
-                <legend className="sr-only">{t("channels.proto.connect.modes")}</legend>
-                {MODES.filter(available).map((m) => {
-                  const on = available(m);
-                  return (
-                    <label
-                      key={m}
-                      className={cn(
-                        "flex min-w-0 items-start gap-3 rounded-lg border border-input bg-card p-4 transition-[border-color,box-shadow] duration-150 has-checked:border-primary has-checked:ring-1 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring motion-reduce:transition-none",
-                        on ? "cursor-pointer" : "cursor-not-allowed bg-muted",
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name={`${id}-mode`}
-                        value={m}
-                        checked={mode === m}
-                        disabled={!on}
-                        onChange={() => setMode(m)}
-                        className="mt-1 size-4 shrink-0 accent-primary"
-                      />
-                      <span className="grid min-w-0 gap-1">
-                        <span className="flex flex-wrap items-center gap-2 font-medium">
-                          {t(`channels.proto.connect.${m}` as MessageKey)}
-                          {m === "coexistence" ? <StatusBadge tone="positive">{t("channels.proto.connect.recommended")}</StatusBadge> : null}
-                        </span>
-                        <span className="text-sm text-pretty text-muted-foreground">{t(`channels.proto.connect.${m}.hint` as MessageKey)}</span>
-                        {configured && !on ? <span className="text-xs text-muted-foreground">{t("channels.proto.connect.off")}</span> : null}
-                      </span>
-                    </label>
-                  );
-                })}
-              </fieldset>
-              ) : null}
-              <div className="flex min-w-0 items-start gap-3 rounded-lg bg-muted px-4 py-3 text-sm" data-slot="connect-share">
-                <LinkIcon aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-foreground" />
-                <p className="min-w-0 text-pretty text-muted-foreground">
-                  <span className="font-medium text-foreground">{t("channels.proto.connect.share.lead")}</span> {t("channels.proto.connect.share.body")}{" "}
-                  <button
-                    type="button"
-                    onClick={() => go("link")}
-                    className="cursor-pointer rounded-sm font-medium text-primary-text underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {t("channels.proto.connect.share")}
-                  </button>
-                </p>
-              </div>
-              <DialogFooter className="-mx-6 -mb-6 px-6 py-4 sm:items-center sm:justify-between">
-                <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <ExternalLink aria-hidden="true" className="size-3" />
-                  {t("channels.proto.connect.opens")}
-                </p>
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button variant="ghost" onClick={() => go(null)}>
-                    {t("common.cancel")}
-                  </Button>
-                  {available(mode) ? (
-                    <Button
-                      onClick={() => {
-                        go(null);
-                        void start(mode);
-                      }}
-                    >
-                      {t("channels.proto.connect.go")}
-                    </Button>
-                  ) : null}
-                </div>
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <ConnectMethodDialog
+        stage={stage}
+        onStage={onStage}
+        slot="connect-whatsapp"
+        title={t("channels.proto.connect.title")}
+        description={clientName ? t("channels.proto.connect.body", { name: clientName }) : t("channels.proto.connect.body.noName")}
+        linkDescription={t(ownerLinkCopy(fromPhone).body)}
+        canConnect={available(mode)}
+        onConnect={() => void start(mode)}
+        link={(on) => (
+          <OwnerLinkPanel
+            bare
+            refId={refId}
+            agentId={agentId}
+            pending={null}
+            canWrite
+            fromPhone={fromPhone}
+            actions={ownerLinkActions}
+            initialMode={mode}
+            onCreated={(pending) => {
+              on.onCreated(pending);
+              onLinkCreated(pending);
+            }}
+            onDone={on.onDone}
+          />
+        )}
+      >
+        {configured ? null : <Callout tone="info" title={t("ch.connect.byAuphere.title")}>{t("ch.connect.byAuphere.body")}</Callout>}
+        {/* Only what can be used: a mode this console has not enabled is
+            not shown greyed out (§V, «ni botón apagado»; QA 2026-10-30). */}
+        {configured ? (
+          <fieldset className="grid min-w-0 gap-3">
+            <legend className="sr-only">{t("channels.proto.connect.modes")}</legend>
+            {MODES.filter(available).map((m) => {
+              const on = available(m);
+              return (
+                <label
+                  key={m}
+                  className={cn(
+                    "flex min-w-0 items-start gap-3 rounded-lg border border-input bg-card p-4 transition-[border-color,box-shadow] duration-150 has-checked:border-primary has-checked:ring-1 has-checked:ring-primary has-focus-visible:ring-2 has-focus-visible:ring-ring motion-reduce:transition-none",
+                    on ? "cursor-pointer" : "cursor-not-allowed bg-muted",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name={`${id}-mode`}
+                    value={m}
+                    checked={mode === m}
+                    disabled={!on}
+                    onChange={() => setMode(m)}
+                    className="mt-1 size-4 shrink-0 accent-primary"
+                  />
+                  <span className="grid min-w-0 gap-1">
+                    <span className="flex flex-wrap items-center gap-2 font-medium">
+                      {t(`channels.proto.connect.${m}` as MessageKey)}
+                      {m === "coexistence" ? <StatusBadge tone="positive">{t("channels.proto.connect.recommended")}</StatusBadge> : null}
+                    </span>
+                    <span className="text-sm text-pretty text-muted-foreground">{t(`channels.proto.connect.${m}.hint` as MessageKey)}</span>
+                    {configured && !on ? <span className="text-xs text-muted-foreground">{t("channels.proto.connect.off")}</span> : null}
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+        ) : null}
+      </ConnectMethodDialog>
 
       {/* El velo de Meta (§10.2). Esperando a la ventana: «Cancelar», Escape o la × dejan la espera
           (049, 7.2); un clic fuera no. Canjeando el código: no se cierra. Con un fallo: se cierra. */}
