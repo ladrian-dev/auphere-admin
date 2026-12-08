@@ -45,6 +45,7 @@ import type {
   Disconnected,
 } from "@/lib/backend/agent-connectors-types";
 import type { ConnectorOut } from "@/lib/backend/agent-tools-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { skillName, type Result } from "./builder-model";
 import { agentConnectorsHref, permissionLabel, settingFields, settingsSummary } from "./connector-model";
@@ -63,12 +64,12 @@ export type ConnectionPageActions = {
 };
 
 const SERVER_ACTIONS: Required<ConnectionPageActions> = {
-  reload: (body) => connectionPageAction(body),
-  activate: (body) => setActivationAction(body),
-  remove: (body) => removeActivationAction(body),
-  reconnect: (body) => reconnectConnectionAction(body),
-  disconnect: (body) => disconnectConnectionAction(body),
-  saveKey: (body) => connectApiKeyAction(body),
+  reload: (body) => settleAction(connectionPageAction(body)),
+  activate: (body) => settleAction(setActivationAction(body)),
+  remove: (body) => settleAction(removeActivationAction(body)),
+  reconnect: (body) => settleAction(reconnectConnectionAction(body)),
+  disconnect: (body) => settleAction(disconnectConnectionAction(body)),
+  saveKey: (body) => settleAction(connectApiKeyAction(body)),
   open: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
 };
 const NO_ACTIONS: ConnectionPageActions = {};

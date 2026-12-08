@@ -11,6 +11,7 @@ import { clientHref } from "@/components/shell/routes-v2";
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { ClientRead, Network } from "@/lib/backend/clients-v2";
+import { settleAction } from "@/lib/settle-action";
 
 import { foundSummary, isLive, languageName, pollDelay, readView, type NetworkLine, type ReadView } from "./client-read-model";
 
@@ -23,8 +24,8 @@ export type ClientReadActions = {
 };
 
 const DEFAULT_ACTIONS: ClientReadActions = {
-  load: (b) => getClientReadAction(b),
-  retry: (b) => startClientReadAction(b),
+  load: (b) => settleAction(getClientReadAction(b)),
+  retry: (b) => settleAction(startClientReadAction(b)),
 };
 
 /**

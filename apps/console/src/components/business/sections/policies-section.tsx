@@ -11,6 +11,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import { POLICY_KEYS, type Policies, type PoliciesBody, type PolicyKey, type SectionState } from "@/lib/backend/business-sections";
 import type { Suggestion } from "@/lib/backend/client-records";
+import { settleAction } from "@/lib/settle-action";
 
 import { asText, policySuggestions, sourceKey } from "./proposals-model";
 import { ConflictNotice, EditAction, ReadList, SectionFrame, problemOf, useReportState, useSectionEdit, type Result } from "./section-frame";
@@ -23,9 +24,9 @@ export type PoliciesActions = {
 };
 
 const SERVER_ACTIONS: PoliciesActions = {
-  save: (b) => savePoliciesAction(b),
-  decide: (b) => decideSuggestionAction(b),
-  reload: (b) => reloadSectionAction(b),
+  save: (b) => settleAction(savePoliciesAction(b)),
+  decide: (b) => settleAction(decideSuggestionAction(b)),
+  reload: (b) => settleAction(reloadSectionAction(b)),
 };
 
 /** Spec 055 (requisito 6): lo que no se entiende solo con su nombre lleva una línea. */

@@ -9,12 +9,13 @@ import { ConfirmDialog } from "@nexus/ui";
 import { lowerBalanceAction } from "@/app/(console)/usage/money-actions";
 import { useT } from "@/i18n/client";
 import type { BagOut, Money } from "@/lib/backend/money-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { moneyErrorText, moneyText, newIdempotencyKey, type Failed } from "./money-model";
 
 type Result<T> = { ok: true; data: T } | Failed;
 export type ReturnActions = { lower: (body: { ref: string; amount: Money; key: string }) => Promise<Result<BagOut>> };
-const SERVER: ReturnActions = { lower: (b) => lowerBalanceAction(b) };
+const SERVER: ReturnActions = { lower: (b) => settleAction(lowerBalanceAction(b)) };
 
 /**
  * Al archivar un cliente con saldo en su bolsa (spec 047, requisito 43.13): «A

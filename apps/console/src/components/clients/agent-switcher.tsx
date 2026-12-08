@@ -25,6 +25,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import { actionErrorText } from "@/lib/action-error";
 import type { ClientAgent } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { NewAgentDialog } from "./new-agent-dialog";
 
@@ -141,7 +142,7 @@ export function AgentSwitcher({ refId, agents, canWrite, clock }: { refId: strin
             error={archiveError ?? undefined}
             onConfirm={async () => {
               if (current.channels.length > 0) return;
-              const res = await archiveAgentAction({ ref: refId, agent: current.id });
+              const res = await settleAction(archiveAgentAction({ ref: refId, agent: current.id }));
               if (res.ok) {
                 toast.success(t("agents.archive.done", { name: current.name }));
                 setArchiving(false);
@@ -181,7 +182,7 @@ function RenameDialog({
       return;
     }
     startTransition(async () => {
-      const res = await renameAgentAction({ ref: refId, agent: agent.id, name: name.trim() });
+      const res = await settleAction(renameAgentAction({ ref: refId, agent: agent.id, name: name.trim() }));
       if (res.ok) {
         toast.success(t("agents.rename.done", { name: res.data.name }));
         onOpenChange(false);

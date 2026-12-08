@@ -13,6 +13,7 @@ import { testSendAction } from "@/app/(console)/clients/[ref]/channels/actions";
 import { actionErrorText } from "@/lib/action-error";
 import { useLocale, useT } from "@/i18n/client";
 import type { DiagnosticRow, DiagnosticState, Diagnostics } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 const TONE: Record<DiagnosticState, "positive" | "warning" | "danger" | "muted"> = { ok: "positive", warn: "warning", fail: "danger", unknown: "muted" };
 const ROW_KEYS = new Set(["credentials", "channel", "roles", "webhook", "health_check", "quality", "messaging_tier", "templates", "billing"]);
@@ -72,7 +73,7 @@ export function DiagnosticsTable({ refId, data, manage }: { refId: string; data:
 
   function send() {
     startSend(async () => {
-      const res = await testSendAction({ ref: refId, to });
+      const res = await settleAction(testSendAction({ ref: refId, to }));
       if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(t("diag.test.sent", { wamid: res.data.wamid }));
     });

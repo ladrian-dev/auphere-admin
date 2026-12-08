@@ -15,6 +15,7 @@ import type { MetaSocialAccount, MetaSocialConnectResult, MetaSocialKind, MetaSo
 import { SignupError, loginForCode, type SignupErrorCode } from "@/lib/meta-fb-sdk";
 
 import { BrandLogo } from "@/components/brand-logo";
+import { settleAction } from "@/lib/settle-action";
 
 import { MetaWindowVeil } from "./whatsapp-connect";
 
@@ -51,8 +52,8 @@ export type MetaSocialConnectActions = {
 
 export function consoleMetaSocialActions(refId: string): MetaSocialConnectActions {
   return {
-    connect: (kind, code) => metaSocialConnectAction({ ref: refId, kind, code }),
-    complete: (kind, nonce, accountId) => metaSocialCompleteAction({ ref: refId, kind, nonce, accountId }),
+    connect: (kind, code) => settleAction(metaSocialConnectAction({ ref: refId, kind, code })),
+    complete: (kind, nonce, accountId) => settleAction(metaSocialCompleteAction({ ref: refId, kind, nonce, accountId })),
   };
 }
 

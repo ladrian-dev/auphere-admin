@@ -13,6 +13,7 @@ import { useDiscardGuard } from "@/components/use-discard-guard";
 import type { MessageKey } from "@/i18n/messages";
 import { DAYS, type Day } from "@/lib/backend/business-sections";
 import { WEEKDAYS, type LocationHours, type TimeRange, type WeekHours, type Weekday } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas } from "../context";
 import { changedDays, dayValid, hoursPatch, reviewDays } from "../model/hours";
@@ -197,7 +198,7 @@ export function BusinessHoursDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      const res = await patchBusinessHoursAction(hoursPatch(original, draft));
+      const res = await settleAction(patchBusinessHoursAction(hoursPatch(original, draft)));
       if (res.ok) {
         toast.success(t("reservas.hours.saved"));
         refresh();

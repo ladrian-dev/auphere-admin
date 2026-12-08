@@ -25,6 +25,7 @@ import type { Cadence } from "@/lib/backend/schedules-types";
 import { WEEKDAY_KEYS, atTheBusiness } from "./when-model";
 
 import { createScheduleAction, previewScheduleAction } from "@/app/(console)/schedules/actions";
+import { settleAction } from "@/lib/settle-action";
 
 export const NAME_MAX = 60;
 export const INSTRUCTION_MAX = 2000;
@@ -126,7 +127,7 @@ export function NewScheduleSheet({
   React.useEffect(() => {
     if (!open || incomplete) return;
     let alive = true;
-    void previewScheduleAction({ ref: refId, ...timing }).then((res) => {
+    void settleAction(previewScheduleAction({ ref: refId, ...timing })).then((res) => {
       if (alive && res.ok) setPreview({ key, next: res.data.next });
     });
     return () => {
@@ -141,14 +142,14 @@ export function NewScheduleSheet({
   async function save() {
     setSaving(true);
     setError(null);
-    const res = await createScheduleAction({
+    const res = await settleAction(createScheduleAction({
       ref: refId,
       agent_id: form.agentId,
       name: form.name.trim(),
       instruction: form.instruction.trim(),
       email: form.email,
       ...timing,
-    });
+    }));
     setSaving(false);
     if (!res.ok) {
       setError(res.code ?? "unknown");

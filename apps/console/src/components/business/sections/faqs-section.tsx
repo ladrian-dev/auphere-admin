@@ -17,6 +17,7 @@ import type { ClientBuilderResult } from "@/lib/backend/agent-life-types";
 import type { QualityJob } from "@/lib/backend/agent-quality-types";
 import type { Faq, FaqBody, FaqPatch, Faqs, SectionState } from "@/lib/backend/business-sections";
 import type { BusinessRecord, Suggestion } from "@/lib/backend/client-records";
+import { settleAction } from "@/lib/settle-action";
 
 import { matchesText } from "./business-search";
 import { asFaq, faqSuggestions, sourceKey, type FaqValue } from "./proposals-model";
@@ -37,14 +38,14 @@ export type FaqsActions = {
 
 // Flechas perezosas: un test que simula el módulo sin alguna acción solo falla si la usa.
 const SERVER_ACTIONS: FaqsActions = {
-  create: (b) => createFaqAction(b),
-  update: (b) => updateFaqAction(b),
-  archive: (b) => archiveFaqAction(b),
-  decide: (b) => decideSuggestionAction(b),
-  reload: (b) => reloadSectionAction(b),
-  suggest: (b) => suggestFaqAction(b),
-  poll: (b) => clientBuilderJobAction(b),
-  load: (b) => getBusinessAction(b),
+  create: (b) => settleAction(createFaqAction(b)),
+  update: (b) => settleAction(updateFaqAction(b)),
+  archive: (b) => settleAction(archiveFaqAction(b)),
+  decide: (b) => settleAction(decideSuggestionAction(b)),
+  reload: (b) => settleAction(reloadSectionAction(b)),
+  suggest: (b) => settleAction(suggestFaqAction(b)),
+  poll: (b) => settleAction(clientBuilderJobAction(b)),
+  load: (b) => settleAction(getBusinessAction(b)),
 };
 
 /** Spec 084 (3.1): las que ve a la vez quien decide. */

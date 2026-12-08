@@ -2,9 +2,12 @@
 
 import { Button } from "@nexus/ui";
 import * as React from "react";
+import { toast } from "sonner";
 
 import { useT } from "@/i18n/client";
+import type { ActionResult } from "@/lib/actions";
 import type { Schedule } from "@/lib/backend/schedules-types";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   archiveScheduleAction,
@@ -28,10 +31,12 @@ export function ScheduleActions({ refId, schedule }: { refId: string; schedule: 
   const [busy, setBusy] = React.useState(false);
   const one = { ref: refId, id: schedule.id };
 
-  const call = async (fn: (raw: unknown) => Promise<unknown>) => {
+  // Sin respuesta, o con un fallo, el botón vuelve y se dice: antes se quedaba ocupado o callaba (AU-5).
+  const call = async (fn: (raw: unknown) => Promise<ActionResult<Schedule>>) => {
     setBusy(true);
-    await fn(one);
+    const res = await settleAction(fn(one));
     setBusy(false);
+    if (!res.ok) toast.error(res.status === 0 ? res.message : t("builder.channel.error"));
   };
 
   if (schedule.state === "archived") {

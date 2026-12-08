@@ -8,6 +8,7 @@ import { Button, Callout, Field, Input, NativeSelect, Section, TimeField } from 
 import { removeBlockAction } from "@/app/(console)/reservas/actions";
 import type { MessageKey } from "@/i18n/messages";
 import type { CapacitySchedule, CapacitySettings, ConfirmationWhen } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "../context";
 import { formatMinutes } from "../model/dates";
@@ -326,7 +327,7 @@ function BlocksSection() {
                 size="xs"
                 variant="ghost"
                 aria-label={t("reservas.blocks.remove.aria", { label: b.label })}
-                onClick={() => void write(() => removeBlockAction({ id: b.id }), { success: t("reservas.blocks.removed") })}
+                onClick={() => void write(() => settleAction(removeBlockAction({ id: b.id })), { success: t("reservas.blocks.removed") })}
               >
                 {t("reservas.blocks.remove")}
               </Button>

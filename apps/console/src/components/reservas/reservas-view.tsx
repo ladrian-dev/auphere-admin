@@ -12,6 +12,7 @@ import { getContactAction, reservasScreenAction } from "@/app/(console)/reservas
 import { useLocale, useT } from "@/i18n/client";
 import type { Booking } from "@/lib/backend/reservas";
 import { ActionError, keys, unwrap } from "@/lib/query";
+import { settleAction } from "@/lib/settle-action";
 
 import { BookingDetailSheet } from "./booking-detail";
 import { CancelDialog } from "./cancel-dialog";
@@ -105,7 +106,7 @@ function useScreen(initial: ReservasInitial): {
   const key = keys.reservasScreen(urlKey(follows ? { ...initial.url, date: "today" } : initial.url));
   const q = useQuery({
     queryKey: key,
-    queryFn: async () => unwrap(await reservasScreenAction(follows ? { ...initial.url, date: null } : initial.url)),
+    queryFn: async () => unwrap(await settleAction(reservasScreenAction(follows ? { ...initial.url, date: null } : initial.url))),
     initialData: initial,
     initialDataUpdatedAt: () => Date.now(),
     staleTime: FRESH_MS,
@@ -299,7 +300,7 @@ function Loaded({
     let live = true;
     const land = (prefill: NewPrefill) =>
       setOverlay((now) => (now?.kind === "new" && now.prefill === arrival.open ? { kind: "new", prefill } : now));
-    getContactAction({ id: arrival.fetch }).then(
+    settleAction(getContactAction({ id: arrival.fetch })).then(
       (res) => {
         if (!live) return;
         if (!res.ok && res.code === SESSION_EXPIRED) {

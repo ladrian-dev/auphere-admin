@@ -20,6 +20,7 @@ import { setCapabilityAction } from "@/app/(console)/clients/[ref]/capabilities/
 import { useT } from "@/i18n/client";
 import { actionErrorText } from "@/lib/action-error";
 import type { Capability, CapabilityModeChange } from "@/lib/backend/capabilities";
+import { settleAction } from "@/lib/settle-action";
 
 /**
  * Una habilidad (spec 017 R5; aligerada con el owner el 2026-09-28).
@@ -77,7 +78,7 @@ export function CapabilityCard({
 
   function save(change: { enabled?: boolean; mode?: CapabilityModeChange }) {
     startTransition(async () => {
-      const res = await setCapabilityAction({ ref: refId, key: cap.key, kind: cap.kind, ...change, agent: agentId });
+      const res = await settleAction(setCapabilityAction({ ref: refId, key: cap.key, kind: cap.kind, ...change, agent: agentId }));
       if (!res.ok) {
         if (change.enabled !== undefined) setEnabled(!change.enabled);
         toast.error(actionErrorText(res, t));

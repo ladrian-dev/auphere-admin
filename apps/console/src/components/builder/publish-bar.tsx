@@ -30,6 +30,7 @@ import { publishAction, publishPreviewAction, qualityJobAction, undoPublishActio
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { DiffRow, Gate, GateItem, PublishBody, PublishPreview, PublishResult, QualityJob, TestSummary } from "@/lib/backend/agent-quality-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { barState } from "./agent-proto-model";
 import { sleep, type Result } from "./builder-model";
@@ -44,10 +45,10 @@ export type PublishActions = {
 };
 
 const SERVER_ACTIONS: PublishActions = {
-  preview: (body) => publishPreviewAction(body),
-  publish: (body) => publishAction(body),
-  poll: (body) => qualityJobAction(body),
-  undo: (body) => undoPublishAction(body),
+  preview: (body) => settleAction(publishPreviewAction(body)),
+  publish: (body) => settleAction(publishAction(body)),
+  poll: (body) => settleAction(qualityJobAction(body)),
+  undo: (body) => settleAction(undoPublishAction(body)),
 };
 
 const CONDITIONS = new Set(["validator", "critical_tests", "regression", "ai_disclosure", "review"]);

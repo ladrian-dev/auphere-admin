@@ -9,6 +9,7 @@ import { cancelBookingAction, cancelPreviewAction } from "@/app/(console)/reserv
 import { useDiscardGuard } from "@/components/use-discard-guard";
 import type { MessageKey } from "@/i18n/messages";
 import type { Booking, CancelPreview } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "./context";
 import { formatMinutes } from "./model/dates";
@@ -36,7 +37,7 @@ export function CancelDialog({ booking: b, onClose }: { booking: Booking; onClos
   React.useEffect(() => {
     if (mode !== "services") return;
     let live = true;
-    cancelPreviewAction({ id: b.id })
+    settleAction(cancelPreviewAction({ id: b.id }))
       .then((res) => live && setPreview(res.ok ? { kind: "ok", data: res.data } : { kind: "none" }))
       .catch(() => live && setPreview({ kind: "none" }));
     return () => {
@@ -51,12 +52,12 @@ export function CancelDialog({ booking: b, onClose }: { booking: Booking; onClos
     setBusy(true);
     setError(null);
     try {
-      const res = await cancelBookingAction({
+      const res = await settleAction(cancelBookingAction({
         id: b.id,
         version: b.version,
         notify: !!b.contact.phone && notify,
         offer_slot: canOffer && offer === "yes",
-      });
+      }));
       if (res.ok) {
         toast.success(
           res.data.offer ? t("reservas.cancel.done.offer", { count: res.data.offer.candidates }) : t("reservas.cancel.done"),

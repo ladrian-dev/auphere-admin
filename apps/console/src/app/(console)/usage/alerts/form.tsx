@@ -11,6 +11,7 @@ import { parseAlertsForm } from "@/lib/usage-alerts-form";
 
 import { saveUsageAlertsAction } from "./actions";
 import { actionErrorText } from "@/lib/action-error";
+import { settleAction } from "@/lib/settle-action";
 
 export function UsageAlertsForm({ initial, canManage }: { initial: UsageAlerts; canManage: boolean }) {
   const t = useT();
@@ -29,7 +30,7 @@ export function UsageAlertsForm({ initial, canManage }: { initial: UsageAlerts; 
     }
     setError(null);
     start(async () => {
-      const res = await saveUsageAlertsAction(parsed.value);
+      const res = await settleAction(saveUsageAlertsAction(parsed.value));
       if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(t("hu.alerts.saved"));
     });

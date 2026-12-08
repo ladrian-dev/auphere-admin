@@ -37,6 +37,7 @@ import { amountInput, minorDigits, parseAmount } from "@/lib/amount";
 import type { Price, PriceKind } from "@/lib/backend/business-sections";
 import type { ReservasNotices, ReservasNoticesPatch, ReservasService, ServicePatch, StaffMember, WeekHours } from "@/lib/backend/reservas";
 import { CATEGORY_MAX, NAME_MAX } from "@/lib/business-rules";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "../context";
 import { formatMinutes } from "../model/dates";
@@ -383,7 +384,7 @@ function TeamSection() {
         destructive
         error={archive.error}
         onConfirm={async () => {
-          if (archiving && (await archive.run(() => archiveStaffAction({ id: archiving.id }), t("reservas.team.archived")))) setArchiving(null);
+          if (archiving && (await archive.run(() => settleAction(archiveStaffAction({ id: archiving.id })), t("reservas.team.archived")))) setArchiving(null);
         }}
       />
     </Section>
@@ -416,8 +417,8 @@ function StaffDialog({ member, onClose }: { member: StaffMember | null; onClose:
     const body = { name: name.trim(), email: email.trim() || null, hours: ownHours ? week : null };
     try {
       const res = member
-        ? await updateStaffAction({ id: member.id, ...body })
-        : await createStaffAction({ ...body, idempotencyKey: key.take(body) });
+        ? await settleAction(updateStaffAction({ id: member.id, ...body }))
+        : await settleAction(createStaffAction({ ...body, idempotencyKey: key.take(body) }));
       if (res.ok) {
         key.done();
         toast.success(t("reservas.settings.saved"));
@@ -556,7 +557,7 @@ function ServicesSection() {
         destructive
         error={archive.error}
         onConfirm={async () => {
-          if (archiving && (await archive.run(() => archiveServiceAction({ id: archiving.id }), t("reservas.svc.archived")))) setArchiving(null);
+          if (archiving && (await archive.run(() => settleAction(archiveServiceAction({ id: archiving.id })), t("reservas.svc.archived")))) setArchiving(null);
         }}
       />
     </Section>
@@ -635,7 +636,7 @@ function ServiceDialog({ service, onClose }: { service: ReservasService | null; 
     const currencyChoice = unset && kind === "amount" ? { price_currency: chosen } : {};
     try {
       const res = service
-        ? await updateServiceAction({ id: service.id, ...changes, ...(changes.price ? currencyChoice : {}) })
+        ? await settleAction(updateServiceAction({ id: service.id, ...changes, ...(changes.price ? currencyChoice : {}) }))
         : await (() => {
             const body = {
               name: name.trim(),
@@ -645,7 +646,7 @@ function ServiceDialog({ service, onClose }: { service: ReservasService | null; 
               category: category.trim() || null,
               ...currencyChoice,
             };
-            return createServiceAction({ ...body, idempotencyKey: key.take(body) });
+            return settleAction(createServiceAction({ ...body, idempotencyKey: key.take(body) }));
           })();
       if (res.ok) {
         key.done();

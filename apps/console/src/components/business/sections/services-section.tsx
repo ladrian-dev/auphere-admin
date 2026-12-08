@@ -42,6 +42,7 @@ import type { MessageKey } from "@/i18n/messages";
 import { amountInput, parseAmount } from "@/lib/amount";
 import type { Price, SectionState, Service, ServiceBody, Services } from "@/lib/backend/business-sections";
 import { CATEGORY_MAX, NAME_MAX } from "@/lib/business-rules";
+import { settleAction } from "@/lib/settle-action";
 
 import { matchesText } from "./business-search";
 import { ConflictNotice, SectionFrame, problemOf, useReportState, type Result } from "./section-frame";
@@ -58,11 +59,11 @@ export type ServicesActions = {
 };
 
 const SERVER_ACTIONS: ServicesActions = {
-  create: (b) => createServiceAction(b),
-  update: (b) => updateServiceAction(b),
-  archive: (b) => archiveServiceAction(b),
-  duplicate: (b) => duplicateServiceAction(b),
-  setAgents: (b) => setServiceAgentsAction(b),
+  create: (b) => settleAction(createServiceAction(b)),
+  update: (b) => settleAction(updateServiceAction(b)),
+  archive: (b) => settleAction(archiveServiceAction(b)),
+  duplicate: (b) => settleAction(duplicateServiceAction(b)),
+  setAgents: (b) => settleAction(setServiceAgentsAction(b)),
 };
 
 const FORM_ERRORS = new Set([

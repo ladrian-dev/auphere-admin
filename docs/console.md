@@ -1001,11 +1001,30 @@ cada cosa.
 - **Una llamada que no llega al servidor tampoco deja un botón ocupado**
   (AU-5, 2026-12-08). Sin red, con una página de error del borde o desde una
   pestaña de un despliegue anterior, la promesa se rechaza en el navegador, antes
-  de `run()`. `settleAction()` (`lib/settle-action.ts`) la convierte en
-  `{ok: false, status: 0}` (`unreachable` o `stale_build`), y la rama `!res.ok`
-  de quien llama lo dice y libera el botón. Lo usa el enlace del dueño. Unos 30
-  componentes con `setBusy(true) … setBusy(false)` sin `finally` siguen sin
-  usarlo: el registro del bug los cuenta.
+  de `run()`.
+  - `settleAction()` (`lib/settle-action.ts`) convierte ese rechazo en
+    `{ok: false, status: 0}` (`unreachable` o `stale_build`), y la rama `!res.ok`
+    de quien llama lo dice y libera el botón.
+  - Su `message` ya es una frase para la persona, «No se pudo hablar con el
+    servidor.», en el idioma de la página: unas 40 pantallas enseñan `message`
+    tal cual. Lo que lanzó el navegador queda en `info.cause`.
+  - `stale_build` además hace que la pestaña ofrezca recargar
+    (`lib/stale-build.ts`).
+  - Las acciones con otro vocabulario de fallos (el `reason` de entrar y del
+    alta) pasan un segundo argumento que dice qué es para ellas no tener
+    respuesta.
+  - **Toda llamada a una acción desde el navegador va envuelta.** La regla de
+    lint `console/settle-server-actions` (`eslint/settle-server-actions.mjs`) lo
+    pide. Una acción es lo que se importa de un módulo `"use server"`, llamada
+    directamente, por un espacio de nombres o con `(inyectada ?? acción)(…)`.
+    Tiene corrector: con `eslint --fix` envolvió las 359 llamadas que había.
+  - Lo que la regla no ve se envuelve a mano: una acción que llega por props
+    (de una página del servidor o en un objeto `actions`), o un alias.
+  - En el servidor (un componente de servidor que llama a una acción) no hay
+    botón que liberar: `settleAction` deja pasar el error tal cual.
+  - `signOutAction` y `googleStartAction` devuelven `{ ok }`. Al cerrar sesión
+    sin respuesta, la cookie sigue ahí: la pantalla lo dice y no lleva a
+    `/login`.
 - **«Reintentar» vuelve a pedir al servidor**: `router.refresh()` y luego
   `reset()`. Una pestaña de una versión anterior (sus Server Actions ya no
   existen tras las 12 h de Skew Protection) avisa una vez y ofrece recargar.

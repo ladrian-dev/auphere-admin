@@ -12,6 +12,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { LinkItem } from "@/lib/backend/client-records";
 import type { Network } from "@/lib/backend/clients-v2";
+import { settleAction } from "@/lib/settle-action";
 
 type Failed = { ok: false; status: number; message: string; code?: string | null };
 type Result<T> = { ok: true; data: T } | Failed;
@@ -110,7 +111,7 @@ export function BusinessLinks({
   const [pending, startTransition] = React.useTransition();
   const [tried, setTried] = React.useState(false);
   const base = React.useId();
-  const doSave = save ?? ((b) => putLinksAction(b));
+  const doSave = save ?? ((b) => settleAction(putLinksAction(b)));
   const networkName = (n: Network) => t(`business.links.network.${n}` as MessageKey);
   const free = OPTIONAL.filter((n) => !rows.some((r) => r.network === n));
 

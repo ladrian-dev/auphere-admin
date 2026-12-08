@@ -3,6 +3,7 @@
 import { ChevronUp, Languages, LogOut, Moon, Sun, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import {
   DropdownMenu,
@@ -20,6 +21,7 @@ import { useLocale, useT } from "@/i18n/client";
 import { roleKey } from "@/i18n/messages";
 import { signOutAction } from "@/lib/auth-actions";
 import type { Role } from "@/lib/permissions";
+import { settleAction } from "@/lib/settle-action";
 
 type Props = {
   user: { name: string; email: string };
@@ -148,7 +150,12 @@ export function ProfileMenu({ user, role, partnerName, account = [], variant, co
         <DropdownMenuItem
           variant="destructive"
           onClick={async () => {
-            await signOutAction();
+            // Sin respuesta, la cookie sigue ahí: no se finge que la sesión terminó (AU-5).
+            const res = await settleAction(signOutAction());
+            if (!res.ok) {
+              toast.error(t("common.error.backend"));
+              return;
+            }
             router.replace("/login");
             router.refresh();
           }}

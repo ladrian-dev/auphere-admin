@@ -8,7 +8,8 @@ vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("@/lib/reload-page", () => ({ reloadPage: h.reload }));
 
 const { UnrecognizedActionError } = await import("next/dist/client/components/unrecognized-action-error");
-const { TabGuard, reportIfStaleBuild } = await import("../tab-guard");
+const { TabGuard } = await import("../tab-guard");
+const { reportIfStaleBuild } = await import("@/lib/stale-build");
 
 const KEY = "nexus-console.account";
 

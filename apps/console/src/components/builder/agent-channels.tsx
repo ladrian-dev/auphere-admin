@@ -15,6 +15,7 @@ import type { MetaSignupConfig } from "@/components/channels/whatsapp-connect";
 import { useT } from "@/i18n/client";
 import type { AgentChannel, AgentChannels, ChannelPage, PendingOwnerLink } from "@/lib/backend/channel-config-types";
 import type { MetaSocialConnectResult, MetaSocialKind, WhatsAppSignupResult } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { ChannelMenu, UnlinkPending, type ChannelMenuActions } from "./channel-menu";
@@ -122,7 +123,7 @@ export function AgentChannelsPanel({
   }, [revoked]);
 
   async function reload() {
-    const res = await reloadAction({ ref: refId, agent: agentId });
+    const res = await settleAction(reloadAction({ ref: refId, agent: agentId }));
     if (res.ok) setData(res.data);
     return res;
   }

@@ -17,6 +17,7 @@ import { Button, Card, CardContent, Input, Label } from "@nexus/ui";
 import { setBillingEmailAction } from "@/app/(console)/billing/actions";
 import { useT } from "@/i18n/client";
 import { actionErrorText } from "@/lib/action-error";
+import { settleAction } from "@/lib/settle-action";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -48,7 +49,7 @@ export function BillingEmailForm({
       return;
     }
     start(async () => {
-      const res = await setBillingEmailAction({ billing_email: next || null });
+      const res = await settleAction(setBillingEmailAction({ billing_email: next || null }));
       if (!res.ok) return void toast.error(res.status === 422 ? t("billing.email.invalid") : actionErrorText(res, t));
       toast.success(t("billing.email.saved"));
       setEditing(false);

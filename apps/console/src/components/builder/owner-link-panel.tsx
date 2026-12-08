@@ -24,8 +24,8 @@ export type OwnerLinkActions = {
 };
 
 export const OWNER_LINK_ACTIONS: OwnerLinkActions = {
-  create: (body) => createOwnerLinkAction(body),
-  revoke: (body) => revokeOwnerLinkAction(body),
+  create: (body) => settleAction(createOwnerLinkAction(body)),
+  revoke: (body) => settleAction(revokeOwnerLinkAction(body)),
 };
 
 /**

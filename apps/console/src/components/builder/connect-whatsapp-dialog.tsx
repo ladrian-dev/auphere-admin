@@ -18,6 +18,7 @@ import type { MessageKey } from "@/i18n/messages";
 import type { ChannelPage, PendingOwnerLink } from "@/lib/backend/channel-config-types";
 import type { CatalogList, WhatsAppSignupResult } from "@/lib/backend/channels";
 import type { SignupMode } from "@/lib/meta-fb-sdk";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { channelHref, ownerLinkCopy } from "./channel-model";
@@ -43,8 +44,8 @@ export type ConnectActions = {
 
 export const CONNECT_ACTIONS: ConnectActions = {
   signup: (body) => runWhatsAppSignup(body),
-  move: (body) => moveChannelAction(body),
-  catalogs: (body) => listCatalogsAction(body),
+  move: (body) => settleAction(moveChannelAction(body)),
+  catalogs: (body) => settleAction(listCatalogsAction(body)),
 };
 
 /** Dónde quedó el número: en este agente, o en el principal porque este no se pudo elegir. */

@@ -16,11 +16,13 @@ describe("settleAction", () => {
   });
 
   it("sin respuesta (red, despliegue, una página de error del borde) es un fallo, no una excepción", async () => {
+    // El mensaje es una frase para una persona, en el idioma de la página: hay pantallas que lo enseñan tal cual.
     expect(await settleAction(Promise.reject(new TypeError("Failed to fetch")))).toEqual({
       ok: false,
       status: 0,
-      message: "Failed to fetch",
+      message: "No se pudo hablar con el servidor.",
       code: "unreachable",
+      info: { cause: "Failed to fetch" },
     });
     expect(await settleAction(Promise.reject(new Error("An unexpected response was received from the server.")))).toMatchObject({
       ok: false,
@@ -35,6 +37,21 @@ describe("settleAction", () => {
     window.removeEventListener("nexus-console:stale-build", offered);
     expect(res).toMatchObject({ ok: false, status: 0, code: "stale_build" });
     expect(offered).toHaveBeenCalledTimes(1);
+  });
+
+  it("en una página en inglés, la frase va en inglés", async () => {
+    document.documentElement.lang = "en";
+    try {
+      expect(await settleAction(Promise.reject(new TypeError("Failed to fetch")))).toMatchObject({ message: "Could not reach the server." });
+    } finally {
+      document.documentElement.lang = "";
+    }
+  });
+
+  it("con otro vocabulario de fallos (los formularios de entrada), quien llama dice qué es", async () => {
+    const signIn = Promise.reject(new TypeError("Failed to fetch")) as Promise<{ ok: true } | { ok: false; reason: "invalid" | "error" }>;
+    const res = await settleAction(signIn, () => ({ ok: false as const, reason: "error" as const }));
+    expect(res).toEqual({ ok: false, reason: "error" });
   });
 
   it("el control de Next (redirect) sigue su camino", async () => {

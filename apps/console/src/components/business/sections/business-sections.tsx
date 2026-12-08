@@ -5,6 +5,7 @@ import * as React from "react";
 import { Search } from "lucide-react";
 
 import { ConfirmDialog, Button, Input } from "@nexus/ui";
+import { toast } from "sonner";
 
 import { reloadSectionAction } from "@/app/(console)/clients/[ref]/business/actions";
 import { confirmSectionAction } from "@/app/(console)/clients/[ref]/client-v2-actions";
@@ -13,8 +14,10 @@ import { BusinessLinks } from "@/components/business/sources/business-links";
 import { BusinessSources } from "@/components/business/sources/business-sources";
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
+import { actionErrorText } from "@/lib/action-error";
 import type { Basics, Faqs, Hours, Locations, Policies, SectionState, SectorOption, Services, SpecialDates } from "@/lib/backend/business-sections";
 import type { BusinessRecord, LinkItem, Section, Sources } from "@/lib/backend/client-records";
+import { settleAction } from "@/lib/settle-action";
 
 import { BasicsSection } from "./basics-section";
 import { matchesText } from "./business-search";
@@ -128,7 +131,7 @@ export function BusinessSectionsView({
   const [, startTransition] = React.useTransition();
   function reloadAfterCurrency(key: "basics" | "services") {
     startTransition(async () => {
-      const res = await reloadSectionAction({ ref: refId, section: key });
+      const res = await settleAction(reloadSectionAction({ ref: refId, section: key }));
       if (!res?.ok) return;
       setData((prev) => ({ ...prev, [key]: res }));
       setVersions((prev) => ({ ...prev, [key]: prev[key] + 1 }));
@@ -146,8 +149,10 @@ export function BusinessSectionsView({
 
   function retry(key: keyof BusinessData, api: Reloadable) {
     startTransition(async () => {
-      const res = await reloadSectionAction({ ref: refId, section: api });
-      if (res?.ok) setData((prev) => ({ ...prev, [key]: res }));
+      const res = await settleAction(reloadSectionAction({ ref: refId, section: api }));
+      // Antes, sin respuesta, caía al error boundary; ahora la sección sigue y se dice (AU-5).
+      if (res.ok) setData((prev) => ({ ...prev, [key]: res }));
+      else toast.error(actionErrorText(res, t));
     });
   }
 
@@ -210,7 +215,7 @@ export function BusinessSectionsView({
   async function markAll() {
     let failed = false;
     for (const key of toMark) {
-      const res = await confirmSectionAction({ ref: refId, section: key as Section });
+      const res = await settleAction(confirmSectionAction({ ref: refId, section: key as Section }));
       if (!res.ok) {
         failed = true;
         continue;

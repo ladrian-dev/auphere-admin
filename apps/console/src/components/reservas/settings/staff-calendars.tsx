@@ -33,6 +33,7 @@ import {
 } from "@/app/(console)/reservas/actions";
 import type { MessageKey } from "@/i18n/messages";
 import type { StaffCalendar, StaffCalendarOption, StaffMember } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "../context";
 import { failureMessage } from "../model/vocab";
@@ -154,7 +155,7 @@ function useReturnFromGoogle() {
     router.replace(`${here.pathname}${here.search}`, { scroll: false });
     if (!UUID_RE.test(id)) return;
     const name = data.staff?.find((s) => s.id === id)?.name ?? "";
-    void refreshStaffCalendarAction({ id })
+    void settleAction(refreshStaffCalendarAction({ id }))
       .then((res) => {
         const status = res.ok ? res.data.calendar.status : null;
         if (status === "connected") toast.success(t("reservas.calendar.back.connected", { name }));
@@ -181,7 +182,7 @@ function PersonRow({ member, onOpen }: { member: StaffMember; onOpen: (kind: Ope
     setBusy(true);
     setError(null);
     try {
-      const res = await refreshStaffCalendarAction({ id: member.id });
+      const res = await settleAction(refreshStaffCalendarAction({ id: member.id }));
       if (!res.ok) {
         setError(failure(res, t));
       } else if (res.data.calendar.status === "connected") {
@@ -290,7 +291,7 @@ function ConnectDialog({ member, onClose }: { member: StaffMember; onClose: () =
   async function ask(share: boolean): Promise<string | null> {
     setError(null);
     try {
-      const res = await connectStaffCalendarAction({ id: member.id, share });
+      const res = await settleAction(connectStaffCalendarAction({ id: member.id, share }));
       if (res.ok) return res.data.redirect_url;
       setError(failure(res, t));
     } catch {
@@ -372,13 +373,12 @@ function ChooseDialog({ member, onClose }: { member: StaffMember; onClose: () =>
   const [loaded, setLoaded] = React.useState<{ attempt: number; res: LoadedCalendars } | null>(null);
   React.useEffect(() => {
     let live = true;
-    staffCalendarsAction({ id: member.id })
-      .then((res) => {
+    // Sin respuesta, lo mismo que cuando Google no contesta: se puede volver a intentar.
+    void settleAction(staffCalendarsAction({ id: member.id }), () => ({ ok: false as const, status: 0, code: "calendar_unavailable" })).then(
+      (res) => {
         if (live) setLoaded({ attempt, res });
-      })
-      .catch(() => {
-        if (live) setLoaded({ attempt, res: { ok: false, status: 0, code: "calendar_unavailable" } });
-      });
+      },
+    );
     return () => {
       live = false;
     };
@@ -394,7 +394,7 @@ function ChooseDialog({ member, onClose }: { member: StaffMember; onClose: () =>
     setBusy(true);
     setError(null);
     try {
-      const res = await staffCalendarAction({ id: member.id, calendar_id: picked });
+      const res = await settleAction(staffCalendarAction({ id: member.id, calendar_id: picked }));
       if (res.ok) {
         toast.success(t("reservas.calendar.saved"));
         refresh();
@@ -504,7 +504,7 @@ function DisconnectDialog({ member, onClose }: { member: StaffMember | null; onC
         if (!member) return;
         setError(null);
         try {
-          const res = await staffCalendarAction({ id: member.id, calendar_id: null });
+          const res = await settleAction(staffCalendarAction({ id: member.id, calendar_id: null }));
           if (!res.ok) {
             setError(failure(res, t));
             return;

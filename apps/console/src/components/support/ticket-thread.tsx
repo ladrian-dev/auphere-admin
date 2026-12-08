@@ -22,6 +22,7 @@ import { actionErrorText } from "@/lib/action-error";
 import type { TicketAttachment, TicketDetail, TicketTimelineItem, TicketTransition } from "@/lib/backend/support";
 
 import { normalizeImage } from "@nexus/ui/lib/normalize-image";
+import { settleAction } from "@/lib/settle-action";
 import { MAX_IMAGES, useSupport } from "./support-context";
 import { dayText, kindKey, stampText, statusKey } from "./support-words";
 import { uploadSupportImage } from "./upload-client";
@@ -42,14 +43,14 @@ export function TicketThread({ initial }: { initial: TicketDetail }) {
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
-    void markTicketReadAction({ ref: initial.ticket_ref }).then(() => support?.refreshUnread());
+    void settleAction(markTicketReadAction({ ref: initial.ticket_ref })).then(() => support?.refreshUnread());
     // Once per ticket opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial.ticket_ref]);
 
   async function move(action: TicketTransition) {
     setBusy(true);
-    const res = await transitionTicketAction({ ref: ticket.ticket_ref, action });
+    const res = await settleAction(transitionTicketAction({ ref: ticket.ticket_ref, action }));
     setBusy(false);
     if (res.ok) setTicket(res.data);
     else toast.error(actionErrorText(res, t));
@@ -357,11 +358,11 @@ function ReplyComposer({ ticketRef, reopens, onSent }: { ticketRef: string; reop
     }
     setSending(true);
     setError(null);
-    const res = await replyTicketAction({
+    const res = await settleAction(replyTicketAction({
       ref: ticketRef,
       body: text.trim(),
       upload_ids: images.filter((i) => i.status === "ready" && i.uploadId).map((i) => i.uploadId!),
-    });
+    }));
     setSending(false);
     if (!res.ok) {
       actionErrorText(res, t);

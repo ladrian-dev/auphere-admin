@@ -11,6 +11,7 @@ import { agentHref } from "@/components/shell/routes-v2";
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import { ACCESS_MODULES, type AccessModule, type CapacityKind, type ClientAccess, type ReservasMode } from "@/lib/backend/client-access";
+import { settleAction } from "@/lib/settle-action";
 
 import { accessBody, accessErrorKey, accessIsDirty, orderedModules, type AccessDraft } from "./access-model";
 import { ReservasFields } from "./reservas-fields";
@@ -102,7 +103,7 @@ function ConsoleForm({ refId, access, onSaved }: { refId: string; access: Client
 
   async function send(onLive?: "cancel_and_notify") {
     setError(null);
-    const res = await setClientAccessAction({ ref: refId, ...accessBody(access, draft, onLive) });
+    const res = await settleAction(setClientAccessAction({ ref: refId, ...accessBody(access, draft, onLive) }));
     if (!res.ok) {
       // Alguien reservó mientras tanto: la misma decisión, con la cuenta de la API.
       if (res.code === "live_reservations" && !onLive) {

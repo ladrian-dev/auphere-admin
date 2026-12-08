@@ -29,6 +29,7 @@ import { messages, type MessageKey } from "@/i18n/messages";
 import type { ClientSummary, SearchResult } from "@/lib/backend";
 import { can, type Role } from "@/lib/permissions";
 import type { PartnerModule } from "@/lib/principal-access";
+import { settleAction } from "@/lib/settle-action";
 
 import { agentHref, clientHref } from "./routes-v2";
 
@@ -68,7 +69,7 @@ export function ConsoleCommandPalette({ role, modules }: { role: Role; modules: 
       setLoading(true);
       setError(null);
       try {
-        const res = await searchClientsAction({ q });
+        const res = await settleAction(searchClientsAction({ q }));
         if (my !== seq.current) return;
         if (res.ok) setClients(res.data);
         else setError(res.message);

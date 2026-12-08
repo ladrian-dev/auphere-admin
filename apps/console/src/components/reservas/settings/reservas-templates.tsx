@@ -14,6 +14,7 @@ import {
   type ReservasTemplates,
   type ReservasTemplateState,
 } from "@/lib/backend/reservas-templates";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "../context";
 import { useActionLoad } from "../model/use-load";
@@ -62,7 +63,7 @@ const NOT_CREATED: Record<ReservasTemplateNotCreated, MessageKey> = {
 export function ReservasTemplatesSection() {
   const { t } = useReservas();
   const [attempt, setAttempt] = React.useState(0);
-  const load = useActionLoad(`reservas-templates-${attempt}`, async () => reservasTemplatesAction());
+  const load = useActionLoad(`reservas-templates-${attempt}`, async () => settleAction(reservasTemplatesAction()));
   return (
     <Section title={t("reservas.templates.title")} description={t("reservas.templates.body")}>
       {load.kind === "ok" ? (

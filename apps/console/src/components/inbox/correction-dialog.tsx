@@ -24,6 +24,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { InboxThreadItem } from "@/lib/backend/inbox";
 import { CORRECTION_LIMITS, type Correction, type CorrectionPii, type CorrectionScope } from "@/lib/backend/inbox-corrections";
+import { settleAction } from "@/lib/settle-action";
 
 export type CorrectionActions = {
   create: (body: { conversation: string; message: string; text: string; scope: CorrectionScope; key?: string }) => Promise<Result<Correction>>;
@@ -33,10 +34,10 @@ export type CorrectionActions = {
 };
 
 const SERVER_ACTIONS: CorrectionActions = {
-  create: (b) => createCorrectionAction(b),
-  edit: (b) => editCorrectionAction(b),
-  send: (b) => sendCorrectionAction(b),
-  undo: (b) => undoCorrectionAction(b),
+  create: (b) => settleAction(createCorrectionAction(b)),
+  edit: (b) => settleAction(editCorrectionAction(b)),
+  send: (b) => settleAction(sendCorrectionAction(b)),
+  undo: (b) => settleAction(undoCorrectionAction(b)),
 };
 
 type Failure = Extract<Result<unknown>, { ok: false }>;

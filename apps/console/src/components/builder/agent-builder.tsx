@@ -30,6 +30,7 @@ import type { AgentModel } from "@/lib/backend/models";
 import type { Currency, Money } from "@/lib/backend/money-types";
 import { agentHref } from "@/components/shell/routes-v2";
 import { ShellBackButton } from "@/components/shell/shell-back-button";
+import { settleAction } from "@/lib/settle-action";
 
 import { headerNotices } from "./agenda-model";
 import { AgendaNotReady } from "./agenda-row";
@@ -148,12 +149,12 @@ export type AgentBuilderActions = {
 };
 
 const SERVER_ACTIONS: AgentBuilderActions = {
-  save: (body) => saveAgentSpecAction(body),
-  reload: (body) => builderDraftAction(body),
-  decide: (body) => decideProposalAction(body),
-  header: (body) => agentHeaderAction(body),
+  save: (body) => settleAction(saveAgentSpecAction(body)),
+  reload: (body) => settleAction(builderDraftAction(body)),
+  decide: (body) => settleAction(decideProposalAction(body)),
+  header: (body) => settleAction(agentHeaderAction(body)),
   answer: answerQuestion,
-  agenda: (body) => agentAgendaAction(body),
+  agenda: (body) => settleAction(agentAgendaAction(body)),
 };
 
 /** Lo que la API registra al escribir el AgentSpec: compila el prompt del borrador. */

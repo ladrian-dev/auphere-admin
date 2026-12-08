@@ -14,6 +14,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { Citation, CopilotAnswer, CopilotContext, CopilotFixOffer, CopilotFixResult } from "@/lib/backend/agent-life-types";
 import type { Proposal } from "@/lib/backend/builder-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { blockOfPointer, type Result } from "./builder-model";
 import { MissingCapabilities } from "./missing-capabilities";
@@ -27,9 +28,9 @@ export type CopilotActions = {
 };
 
 const SERVER_ACTIONS: CopilotActions = {
-  ask: (body) => copilotAction(body),
-  fix: (body) => copilotFixAction(body),
-  decide: (body) => decideProposalAction(body),
+  ask: (body) => settleAction(copilotAction(body)),
+  fix: (body) => settleAction(copilotFixAction(body)),
+  decide: (body) => settleAction(decideProposalAction(body)),
 };
 
 /** Lo que la pantalla le pide al copiloto desde fuera: «¿Por qué dijo esto?». */

@@ -8,6 +8,7 @@ import { Button, Callout, Field, NativeSelect, Section, Switch, cn } from "@nexu
 import { patchSettingsAction } from "@/app/(console)/reservas/actions";
 import type { MessageKey } from "@/i18n/messages";
 import type { ReservasSettingsPatch } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas } from "../context";
 import { failureMessage } from "../model/vocab";
@@ -35,7 +36,7 @@ export function useSettingsPatch({ inline }: { inline?: (field: string) => boole
       setBusy(true);
       setRefused(null);
       try {
-        const res = await patchSettingsAction({ version: version.current, patch: body });
+        const res = await settleAction(patchSettingsAction({ version: version.current, patch: body }));
         if (res.ok) {
           version.current = res.data.version;
           toast.success(t("reservas.settings.saved"));

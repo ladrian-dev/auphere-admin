@@ -14,6 +14,7 @@ import { AttentionRow } from "@/components/attention/attention-row";
 import { useLocale, useT } from "@/i18n/client";
 import type { PanelAttention } from "@/lib/backend/home-usage";
 import type { Notification, NotificationPage } from "@/lib/backend/onboarding";
+import { settleAction } from "@/lib/settle-action";
 
 import { notificationText, severityTone } from "./render";
 
@@ -53,7 +54,7 @@ export function NotificationsList({
     (f: Filter) => {
       start(async () => {
         setError(null);
-        const res = await listNotificationsAction({ unread: f === "unread" ? true : undefined, limit: 20 });
+        const res = await settleAction(listNotificationsAction({ unread: f === "unread" ? true : undefined, limit: 20 }));
         if (!res.ok) {
           setError(res.message);
           return;
@@ -74,7 +75,7 @@ export function NotificationsList({
   function loadMore() {
     if (!cursor) return;
     start(async () => {
-      const res = await listNotificationsAction({ unread: filter === "unread" ? true : undefined, limit: 20, cursor });
+      const res = await settleAction(listNotificationsAction({ unread: filter === "unread" ? true : undefined, limit: 20, cursor }));
       if (!res.ok) {
         setError(res.message);
         return;
@@ -90,7 +91,7 @@ export function NotificationsList({
     setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
     setUnread((u) => Math.max(0, u - 1));
     start(async () => {
-      const res = await markNotificationReadAction({ id });
+      const res = await settleAction(markNotificationReadAction({ id }));
       if (!res.ok) {
         toast.error(res.message);
         reload(filter);
@@ -100,7 +101,7 @@ export function NotificationsList({
 
   function markAll() {
     start(async () => {
-      const res = await markAllNotificationsReadAction();
+      const res = await settleAction(markAllNotificationsReadAction());
       if (!res.ok) {
         toast.error(res.message);
         return;

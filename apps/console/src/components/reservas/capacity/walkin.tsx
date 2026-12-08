@@ -8,6 +8,7 @@ import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, Field, Input,
 import { addWaitlistAction, capacitySlotsAction, walkinAction } from "@/app/(console)/reservas/actions";
 import { useDiscardGuard } from "@/components/use-discard-guard";
 import type { CapacitySlots } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { ContactField, useContactChoice } from "../contact-field";
 import { useReservas, useWords } from "../context";
@@ -68,7 +69,7 @@ export function WalkinBox({ onDone, onDirty, bare = false }: { onDone?: () => vo
   const dirty = people !== 2 || choice.dirty;
   React.useEffect(() => onDirty?.(dirty), [dirty, onDirty]);
 
-  const check = useActionLoad(`${today}|${people}|${reload}`, () => capacitySlotsAction({ date: today, party_size: people, walkin: true }), {
+  const check = useActionLoad(`${today}|${people}|${reload}`, () => settleAction(capacitySlotsAction({ date: today, party_size: people, walkin: true })), {
     delayMs: 250,
   });
 
@@ -96,7 +97,7 @@ export function WalkinBox({ onDone, onDirty, bare = false }: { onDone?: () => vo
     if (problem) return;
     setBusy(true);
     const payload = { party_size: people, name: name.trim() || null, ...contact };
-    const res = await write(() => walkinAction({ ...payload, idempotencyKey: key.take(payload) }), { success: t("reservas.walkin.done") });
+    const res = await write(() => settleAction(walkinAction({ ...payload, idempotencyKey: key.take(payload) })), { success: t("reservas.walkin.done") });
     setBusy(false);
     if (res.ok) {
       key.done();
@@ -118,7 +119,7 @@ export function WalkinBox({ onDone, onDirty, bare = false }: { onDone?: () => vo
     setBusy(true);
     const { phone: written, ...rest } = contact;
     const payload = { name: name.trim(), phone: written ?? null, party_size: people, date: today, time, in_person: true, ...rest };
-    const res = await write(() => addWaitlistAction({ ...payload, idempotencyKey: key.take(payload) }), {
+    const res = await write(() => settleAction(addWaitlistAction({ ...payload, idempotencyKey: key.take(payload) })), {
       success: t("reservas.walkin.waitlisted", { theTime: words.theTime(time) }),
     });
     setBusy(false);

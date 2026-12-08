@@ -22,6 +22,7 @@ import type { MessageKey } from "@/i18n/messages";
 
 import { deleteClientAction, setClientStatusAction } from "@/app/(console)/clients/actions";
 import { actionErrorText } from "@/lib/action-error";
+import { settleAction } from "@/lib/settle-action";
 
 import { deleteIsOffered, moreMenuItems, statusActionNeedsConfirm, type MoreMenuItem } from "./lifecycle-status";
 
@@ -51,7 +52,7 @@ export function ClientLifecycleActions({ refId, status, name, canDelete, layout 
 
   function applyStatus(next: StatusNext) {
     startTransition(async () => {
-      const res = await setClientStatusAction({ ref: refId, status: next });
+      const res = await settleAction(setClientStatusAction({ ref: refId, status: next }));
       if (!res.ok) {
         toast.error(actionErrorText(res, t));
         return;
@@ -107,7 +108,7 @@ export function ClientLifecycleActions({ refId, status, name, canDelete, layout 
           typeToConfirm={name}
           error={deleteError}
           onConfirm={async () => {
-            const res = await deleteClientAction({ ref: refId, confirm_name: name });
+            const res = await settleAction(deleteClientAction({ ref: refId, confirm_name: name }));
             if (!res.ok) {
               setDeleteError(actionErrorText(res, t));
               return;

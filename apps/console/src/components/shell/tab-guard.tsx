@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { useT } from "@/i18n/client";
 import { reloadPage } from "@/lib/reload-page";
+import { STALE_BUILD_EVENT } from "@/lib/stale-build";
 
 /**
  * Keeps an open tab honest about two things that change under it (AU-5,
@@ -25,19 +26,12 @@ import { reloadPage } from "@/lib/reload-page";
  * **Which build.** Skew Protection keeps an old tab working for 12 hours after
  * a deploy. Older than that, its Server Actions no longer exist and Next throws
  * `UnrecognizedActionError`. Nothing can retry that: the tab says there is a new
- * version and offers to reload, once. `reportIfStaleBuild` lets code that
- * catches its own errors (the inbox's reconnect) say it too.
+ * version and offers to reload, once. `reportIfStaleBuild` (`lib/stale-build`)
+ * lets code that catches its own errors say it too; `settleAction` does it for
+ * every call from the browser.
  */
 
 const ACCOUNT_KEY = "nexus-console.account";
-const STALE_EVENT = "nexus-console:stale-build";
-
-/** `true`, and the tab offers to reload, when `error` comes from an older deployment. */
-export function reportIfStaleBuild(error: unknown): boolean {
-  if (!unstable_isUnrecognizedActionError(error)) return false;
-  window.dispatchEvent(new Event(STALE_EVENT));
-  return true;
-}
 
 function readAccount(): string | null {
   try {
@@ -80,17 +74,17 @@ export function TabGuard({ account }: { account: string }) {
   React.useEffect(() => {
     const offer = () =>
       toast(text, {
-        id: STALE_EVENT,
+        id: STALE_BUILD_EVENT,
         duration: Number.POSITIVE_INFINITY,
         action: { label: action, onClick: reloadPage },
       });
     const onRejection = (e: PromiseRejectionEvent) => {
       if (unstable_isUnrecognizedActionError(e.reason)) offer();
     };
-    window.addEventListener(STALE_EVENT, offer);
+    window.addEventListener(STALE_BUILD_EVENT, offer);
     window.addEventListener("unhandledrejection", onRejection);
     return () => {
-      window.removeEventListener(STALE_EVENT, offer);
+      window.removeEventListener(STALE_BUILD_EVENT, offer);
       window.removeEventListener("unhandledrejection", onRejection);
     };
   }, [text, action]);

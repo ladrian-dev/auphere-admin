@@ -59,6 +59,7 @@ import {
   type Weekday,
   type AudienceMode,
 } from "@/lib/backend/agent-tools-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { buildConsolePolicySchema, groupSlotsByDay } from "./settings-schema";
 
@@ -245,13 +246,13 @@ export function AgentSettingsForm({ refId, data, canWrite, actor, agentId, clock
     const part = buildPart(values);
     if (!part) return void toast.error(t("agentSettings.fixErrors"));
     startTransition(async () => {
-      const res = await saveAgentSettingsAction({
+      const res = await settleAction(saveAgentSettingsAction({
         ref: refId,
         settings: part.settings,
         audience: part.audience,
         paymentReview: part.paymentReview,
         agent: agentId,
-      });
+      }));
       if (!res.ok) {
         if (showError(res)) return;
         return void toast.error(audienceErrorText(res));

@@ -13,12 +13,13 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { ClientAgent } from "@/lib/backend";
 import { suggestedRole, type SuggestedAgent } from "@/lib/backend/suggested-agents";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { cardHref, isDefault, proposedAgentHref, visibleText, visibleTone } from "./life-model";
 
 type Dismiss = (body: { ref: string; id: string }) => Promise<Result<null>>;
-const DISMISS: Dismiss = (body) => dismissSuggestedAgentAction(body);
+const DISMISS: Dismiss = (body) => settleAction(dismissSuggestedAgentAction(body));
 
 /**
  * La pestaña Agentes de un cliente con la consola nueva (spec 047, historias 7

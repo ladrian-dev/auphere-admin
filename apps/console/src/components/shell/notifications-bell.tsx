@@ -24,6 +24,7 @@ import { notificationText, severityTone } from "@/components/notifications/rende
 import { useLocale, useT } from "@/i18n/client";
 import type { PanelAttention } from "@/lib/backend/home-usage";
 import type { Notification } from "@/lib/backend/onboarding";
+import { settleAction } from "@/lib/settle-action";
 
 /**
  * The unread count (CP-29): soft polling every 60 s, paused when the tab is
@@ -139,7 +140,7 @@ export function NotificationsBellMenu({ initialUnread }: { initialUnread: number
     const my = ++seq.current;
     setFeed({ state: "loading" });
     try {
-      const [res, live] = await Promise.all([listNotificationsAction({ limit: LIMIT }), attentionAction().catch(() => null)]);
+      const [res, live] = await Promise.all([settleAction(listNotificationsAction({ limit: LIMIT })), settleAction(attentionAction()).catch(() => null)]);
       if (my !== seq.current) return;
       const items = live && live.ok ? live.data.items : null;
       setNow(items);
@@ -155,7 +156,7 @@ export function NotificationsBellMenu({ initialUnread }: { initialUnread: number
     if (feed.state !== "ready") return;
     setMarking(true);
     try {
-      const res = await markAllNotificationsReadAction();
+      const res = await settleAction(markAllNotificationsReadAction());
       if (!res.ok) return setFeed({ ...feed, markError: true, announce: false });
       setFeed({ state: "ready", items: feed.items.map((n) => (n.condition ? n : { ...n, read: true })), markError: false, announce: true });
       // Lo de «Ahora» no se marca como leído: se arregla (3.3).

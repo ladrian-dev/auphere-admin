@@ -7,6 +7,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 
 import { createBlockAction } from "@/app/(console)/reservas/actions";
 import { useDiscardGuard } from "@/components/use-discard-guard";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "../context";
 import { openDays, weekdayOf } from "../model/dates";
@@ -51,7 +52,7 @@ export function BlockDialog({ prefill, onClose }: { prefill: { date?: string; fr
     setBusy(true);
     const payload = { date, from, until, label: label.trim() };
     try {
-      const res = await createBlockAction({ ...payload, idempotencyKey: key.take(payload) });
+      const res = await settleAction(createBlockAction({ ...payload, idempotencyKey: key.take(payload) }));
       if (res.ok) {
         key.done();
         toast.success(

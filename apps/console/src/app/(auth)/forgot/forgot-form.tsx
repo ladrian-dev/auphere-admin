@@ -11,6 +11,7 @@ import { Button, Form, FormControl, FormField, FormItem, FormLabel, FormMessage,
 
 import { useT } from "@/i18n/client";
 import { requestPasswordResetAction } from "@/lib/auth-actions";
+import { settleAction } from "@/lib/settle-action";
 
 import { takeEmailForForgot } from "./handoff";
 
@@ -68,7 +69,7 @@ export function ForgotForm() {
   function request(email: string, again: boolean) {
     setResending(again);
     startTransition(async () => {
-      const result = await requestPasswordResetAction({ email });
+      const result = await settleAction(requestPasswordResetAction({ email }));
       if (!result.ok) {
         setFailed(true);
         toast.error(t("common.error.backend"));

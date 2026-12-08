@@ -30,6 +30,7 @@ import { messages, type MessageKey } from "@/i18n/messages";
 import { actionErrorText } from "@/lib/action-error";
 import type { ClientAgent } from "@/lib/backend";
 import type { ChannelDetail, ChannelRole } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 import { CatalogPicker, catalogFailureKey } from "./catalog-picker";
 
@@ -145,7 +146,7 @@ export function ChannelCard({
   function changeRole(value: string) {
     const role = (value === "" ? null : value) as ChannelRole | null;
     startTransition(async () => {
-      const res = await setChannelRoleAction({ ref: refId, channelId: channel.id, role });
+      const res = await settleAction(setChannelRoleAction({ ref: refId, channelId: channel.id, role }));
       if (!res.ok) return void toast.error(res.message);
       toast.success(t("ch.role.saved"));
       router.refresh();
@@ -160,7 +161,7 @@ export function ChannelCard({
   }
 
   async function changeAgent(next: ClientAgent) {
-    const res = await assignChannelAgentAction({ ref: refId, channel: channel.id, agent: next.id });
+    const res = await settleAction(assignChannelAgentAction({ ref: refId, channel: channel.id, agent: next.id }));
     if (!res.ok) {
       // The dialog stays open with the reason: the number still answers as before.
       const known = res.code ? AGENT_ERRORS[res.code] : undefined;
@@ -174,7 +175,7 @@ export function ChannelCard({
 
   function soltar() {
     startTransition(async () => {
-      const res = await disconnectChannelAction({ ref: refId, channelId: channel.id });
+      const res = await settleAction(disconnectChannelAction({ ref: refId, channelId: channel.id }));
       if (!res.ok) return void toast.error(res.message);
       setConfirmarSoltar(false);
       // Desvincular nunca falla por Meta: el canal queda suelto igual y lo
@@ -188,7 +189,7 @@ export function ChannelCard({
 
   function quitarCatalogo() {
     startTransition(async () => {
-      const res = await clearCatalogAction({ ref: refId, channelId: channel.id });
+      const res = await settleAction(clearCatalogAction({ ref: refId, channelId: channel.id }));
       if (!res.ok) return void toast.error(res.message);
       setConfirmarQuitarCatalogo(false);
       if (res.data.catalog_error) {
@@ -203,7 +204,7 @@ export function ChannelCard({
   // y sin un segundo verbo que el partner tenga que aprender.
   function reintentar() {
     startTransition(async () => {
-      const res = await disconnectChannelAction({ ref: refId, channelId: channel.id });
+      const res = await settleAction(disconnectChannelAction({ ref: refId, channelId: channel.id }));
       if (!res.ok) return void toast.error(res.message);
       if (res.data.unlink_pending.length > 0) toast.warning(t("ch.pending.still"));
       else toast.success(t("ch.pending.done"));

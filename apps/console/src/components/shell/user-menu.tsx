@@ -2,6 +2,7 @@
 
 import { Headset, Languages, LogOut, Moon, Smartphone, Sun } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import {
   DropdownMenu,
@@ -17,6 +18,7 @@ import {
 import { useLocale, useT } from "@/i18n/client";
 import { roleKey } from "@/i18n/messages";
 import { signOutAction } from "@/lib/auth-actions";
+import { settleAction } from "@/lib/settle-action";
 import type { SidebarWho } from "./app-sidebar";
 
 type Props = { user: { name: string; email: string }; who: SidebarWho; partnerName: string; partnerSlug: string; collapsed: boolean };
@@ -114,7 +116,12 @@ export function UserMenu({ user, who, partnerName, collapsed }: Props) {
           <DropdownMenuItem
             variant="destructive"
             onClick={async () => {
-              await signOutAction();
+              // Sin respuesta, la cookie sigue ahí: no se finge que la sesión terminó (AU-5).
+              const res = await settleAction(signOutAction());
+              if (!res.ok) {
+                toast.error(t("common.error.backend"));
+                return;
+              }
               router.replace("/login");
               router.refresh();
             }}

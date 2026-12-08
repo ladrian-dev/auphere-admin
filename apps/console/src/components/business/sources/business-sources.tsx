@@ -17,6 +17,7 @@ import {
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { Source, Sources } from "@/lib/backend/client-records";
+import { settleAction } from "@/lib/settle-action";
 
 type Failed = { ok: false; status: number; message: string; code?: string | null };
 type Result<T> = { ok: true; data: T } | Failed;
@@ -32,12 +33,12 @@ export type BusinessSourcesActions = {
 };
 
 const DEFAULT_ACTIONS: BusinessSourcesActions = {
-  load: (b) => listSourcesAction(b),
-  upload: (f) => uploadSourceAction(f),
-  addUrl: (b) => addSourceUrlAction(b),
-  reread: (b) => rereadSourceAction(b),
-  remove: (b) => removeSourceAction(b),
-  restore: (b) => restoreSourceAction(b),
+  load: (b) => settleAction(listSourcesAction(b)),
+  upload: (f) => settleAction(uploadSourceAction(f)),
+  addUrl: (b) => settleAction(addSourceUrlAction(b)),
+  reread: (b) => settleAction(rereadSourceAction(b)),
+  remove: (b) => settleAction(removeSourceAction(b)),
+  restore: (b) => settleAction(restoreSourceAction(b)),
 };
 
 /** Lo que se espera entre consultas mientras algo se lee (1, 2, 4… hasta 10 s). */

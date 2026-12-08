@@ -11,6 +11,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { SectionState } from "@/lib/backend/business-sections";
 import type { Section } from "@/lib/backend/client-records";
+import { settleAction } from "@/lib/settle-action";
 
 /** Lo que devuelve una acción de servidor (`lib/actions.ts`), visto desde el navegador. */
 export type Result<T> =
@@ -191,7 +192,7 @@ function ConfirmButton({ refId, section, onConfirmed }: { refId: string; section
       disabled={pending}
       onClick={() =>
         startTransition(async () => {
-          const res = await confirmSectionAction({ ref: refId, section });
+          const res = await settleAction(confirmSectionAction({ ref: refId, section }));
           if (res.ok) {
             onConfirmed();
             toast.success(t("business.section.confirmed"));

@@ -4,13 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "@/i18n/client";
 
 const h = vi.hoisted(() => ({
-  toast: vi.fn(),
+  toast: Object.assign(vi.fn(), { error: vi.fn() }),
   replace: vi.fn(),
   refresh: vi.fn(),
-  signOut: vi.fn(async () => undefined),
+  signOut: vi.fn(async (): Promise<{ ok: boolean }> => ({ ok: true })),
 }));
 vi.mock("sonner", () => ({ toast: h.toast }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: h.replace, refresh: h.refresh }) }));
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ replace: h.replace, refresh: h.refresh }),
+}));
 vi.mock("@/lib/auth-actions", () => ({ signOutAction: h.signOut }));
 
 const { SessionExpiryNotice } = await import("../session-expiry-notice");
@@ -38,6 +41,7 @@ describe("SessionExpiryNotice", () => {
     vi.setSystemTime(NOW);
     window.localStorage.clear();
     h.toast.mockReset();
+    h.toast.error.mockReset();
     h.replace.mockReset();
     h.signOut.mockClear();
   });
@@ -54,6 +58,15 @@ describe("SessionExpiryNotice", () => {
     await act(async () => options.action.onClick());
     expect(h.signOut).toHaveBeenCalled();
     expect(h.replace).toHaveBeenCalledWith("/login");
+  });
+
+  it("if signing out gets no answer, it says so and does not go to the sign-in: the cookie is still there (AU-5)", async () => {
+    h.signOut.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    mount(at(23 * HOUR));
+    const [, options] = h.toast.mock.calls[0]!;
+    await act(async () => options.action.onClick());
+    expect(h.toast.error).toHaveBeenCalledWith("No se pudo hablar con el servidor.");
+    expect(h.replace).not.toHaveBeenCalled();
   });
 
   it("with 3 days left it says nothing now, and warns when the last day starts", () => {
