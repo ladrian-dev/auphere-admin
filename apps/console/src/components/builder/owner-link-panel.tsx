@@ -11,6 +11,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { OwnerLink, OwnerLinkChannel, OwnerLinkMode, PendingOwnerLink } from "@/lib/backend/channel-config-types";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { OWNER_LINK_MODES, ownerLinkCopy, ownerLinkModeName } from "./channel-model";
@@ -105,6 +106,24 @@ export function OwnerLinkPanel({
   const [created, setCreated] = React.useState<OwnerLink | null>(null);
   const [confirmRevoke, setConfirmRevoke] = React.useState(false);
 
+  // Al cambiar de vista, el botón pulsado desaparece y el foco caería en la página (AU-1, puertas de
+  // UI del 2026-12-08). Creado: a «Copiar enlace», lo siguiente que se hace (el aviso «Listo» es
+  // `role=status`). «Crear otro enlace» o revocar: al primer control del formulario. «Cancelar»: de
+  // vuelta a «Crear otro enlace». Revocar desde la tarjeta la quita: el foco lo pone quien la pinta.
+  const copyRef = React.useRef<HTMLButtonElement>(null);
+  const formRef = React.useRef<HTMLFormElement>(null);
+  const anotherRef = React.useRef<HTMLButtonElement>(null);
+  const moveFocus = React.useRef<"form" | "another" | null>(null);
+  React.useEffect(() => {
+    if (created) copyRef.current?.focus();
+  }, [created]);
+  React.useEffect(() => {
+    const to = moveFocus.current;
+    moveFocus.current = null;
+    if (to === "form" && creating) formRef.current?.querySelector<HTMLElement>("input[type=radio]:checked, button[type=submit]")?.focus();
+    if (to === "another" && !creating) anotherRef.current?.focus();
+  }, [creating]);
+
   if (!canWrite && !pending) return null;
   const modes = OWNER_LINK_MODES.filter((m) => !(m === "whatsapp_login" && loginUnavailable));
 
@@ -112,7 +131,8 @@ export function OwnerLinkPanel({
     setBusy(true);
     setError(null);
     const choice = whatsapp ? { mode } : { channel };
-    const res = await actions.create({ ...ids, ...choice, ...(replace ? { replace: true } : {}) });
+    // Sin respuesta del servidor también es un fallo que se dice, no un botón ocupado (AU-5).
+    const res = await settleAction(actions.create({ ...ids, ...choice, ...(replace ? { replace: true } : {}) }));
     setBusy(false);
     if (res.ok) {
       const next = { id: res.data.id, mode: res.data.mode, expires_at: res.data.expires_at, channel };
@@ -137,13 +157,14 @@ export function OwnerLinkPanel({
 
   async function revoke() {
     if (!pending) return;
-    const res = await actions.revoke({ ...ids, link: pending.id });
+    const res = await settleAction(actions.revoke({ ...ids, link: pending.id }));
     if (!res.ok) {
       toast.error(t("builder.channel.error"));
       return;
     }
     setConfirmRevoke(false);
     setPending(null);
+    moveFocus.current = "form";
     setCreating(true);
     toast.success(t("builder.ownerLink.revoked"));
     onRevoked?.();
@@ -175,7 +196,7 @@ export function OwnerLinkPanel({
               className="min-w-0 flex-1 basis-56 font-mono text-xs"
               onFocus={(e) => e.currentTarget.select()}
             />
-            <Button onClick={() => void copyLink()}>
+            <Button ref={copyRef} onClick={() => void copyLink()}>
               <Copy aria-hidden="true" />
               {t("builder.ownerLink.copy")}
             </Button>
@@ -225,7 +246,15 @@ export function OwnerLinkPanel({
           </div>
           {canWrite ? (
             <span className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
+              <Button
+                ref={anotherRef}
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  moveFocus.current = "form";
+                  setCreating(true);
+                }}
+              >
                 {t("builder.ownerLink.another")}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setConfirmRevoke(true)}>
@@ -236,6 +265,7 @@ export function OwnerLinkPanel({
         </div>
       ) : canWrite ? (
         <form
+          ref={formRef}
           className="grid min-w-0 gap-3"
           noValidate
           onSubmit={(e) => {
@@ -280,7 +310,16 @@ export function OwnerLinkPanel({
               {pending || exists ? t("builder.ownerLink.replace") : t("builder.ownerLink.create")}
             </Button>
             {pending ? (
-              <Button type="button" size="sm" variant="ghost" onClick={() => setCreating(false)} disabled={busy}>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  moveFocus.current = "another";
+                  setCreating(false);
+                }}
+                disabled={busy}
+              >
                 {t("builder.channel.cancel")}
               </Button>
             ) : null}

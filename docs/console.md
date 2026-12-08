@@ -998,6 +998,14 @@ cada cosa.
   `unexpected`, con su línea `console.request_error`. Solo pasan `redirect()` y
   `notFound()`. Un diálogo que no se cierra mientras está ocupado libera ese
   estado en un `finally`.
+- **Una llamada que no llega al servidor tampoco deja un botón ocupado**
+  (AU-5, 2026-12-08). Sin red, con una página de error del borde o desde una
+  pestaña de un despliegue anterior, la promesa se rechaza en el navegador, antes
+  de `run()`. `settleAction()` (`lib/settle-action.ts`) la convierte en
+  `{ok: false, status: 0}` (`unreachable` o `stale_build`), y la rama `!res.ok`
+  de quien llama lo dice y libera el botón. Lo usa el enlace del dueño. Unos 30
+  componentes con `setBusy(true) … setBusy(false)` sin `finally` siguen sin
+  usarlo: el registro del bug los cuenta.
 - **«Reintentar» vuelve a pedir al servidor**: `router.refresh()` y luego
   `reset()`. Una pestaña de una versión anterior (sus Server Actions ya no
   existen tras las 12 h de Skew Protection) avisa una vez y ofrece recargar.
