@@ -154,7 +154,7 @@ function CreatedKeyDialog({ created, onClose }: { created: ApiKeyCreated | null;
   const t = useT();
   return (
     <Dialog open={created !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent showCloseButton={false} className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("keys.created.title")}</DialogTitle>
           <DialogDescription>{t("keys.created.body")}</DialogDescription>

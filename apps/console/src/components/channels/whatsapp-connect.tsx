@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { toast } from "sonner";
@@ -79,9 +79,15 @@ export function MetaWindowVeil({ open, note, onCancel }: { open: boolean; note?:
         {note ? <p className="max-w-md text-sm text-pretty text-pistachio/80">{t(note)}</p> : null}
       </div>
       {onCancel ? (
-        <Button ref={cancelRef} type="button" variant="on-dark" className="mt-4" onClick={cancel}>
-          {t("common.cancel")}
-        </Button>
+        <>
+          <Button ref={cancelRef} type="button" variant="on-dark" className="mt-4" onClick={cancel}>
+            {t("common.cancel")}
+          </Button>
+          {/* AU-6 (2026-12-04): the × every modal has, the same path as «Cancelar». */}
+          <Button type="button" variant="on-dark" size="icon-sm" className="absolute top-4 right-4" aria-label={t("common.close")} onClick={cancel}>
+            <X aria-hidden="true" />
+          </Button>
+        </>
       ) : null}
     </div>
   );
