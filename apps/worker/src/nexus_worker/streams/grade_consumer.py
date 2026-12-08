@@ -30,6 +30,7 @@ from typing import Any
 import sqlalchemy as sa
 import structlog
 from nexus_api.core.llm_proxy import llm_proxy_partner_scope, partner_id_for_tenant_standalone
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.streams import xadd_capped
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
@@ -167,45 +168,68 @@ async def drain_once(
             await redis.xack(GRADE_STREAM, GROUP, entry_id)
             continue
 
-        intent = fields.get("intent") or "fallback"
-        try:
-            rubric_body = load_rubric_text(rubric_for_intent(intent))
-            if rubric_body is None:
-                # El operador activó el grader pero no hay rúbrica en
-                # disco. Marcarlo ``skipped`` y no ``error`` distingue
-                # "no se pudo graduar" de "salió mal", que es lo que
-                # mirará quien audite la calidad del agente.
-                overall, feedback = "skipped", "sin rúbrica para el intent"
-            else:
-                partner_id = await partner_id_for_tenant_standalone(tenant_id)
-                scope = (
-                    llm_proxy_partner_scope(partner_id)
-                    if partner_id is not None
-                    else contextlib.nullcontext()
-                )
-                with scope:
-                    verdict = await grader.grade(
-                        tenant_id=tenant_id,
-                        intent=intent,
-                        rubric_body=rubric_body,
-                        draft_response=fields.get("response") or "",
-                        tool_envelopes=json.loads(fields.get("tool_calls") or "[]"),
-                    )
-                overall = str(verdict.overall)
-                feedback = str(verdict.feedback or "")
-        except Exception as exc:
-            # El grader falló (proveedor caído, rúbrica ausente). Se marca
-            # ``error`` y se acusa: reintentar indefinidamente una muestra
-            # de calidad gastaría LLM sin que nadie lo esté esperando.
-            log.warning("grade.deferred_failed", tenant_id=str(tenant_id), error=exc)
-            overall, feedback = "error", str(exc)[:500]
-
-        with contextlib.suppress(Exception):
-            await _record_verdict(tenant_id, message_id, overall=overall, feedback=feedback)
-        await redis.xack(GRADE_STREAM, GROUP, entry_id)
+        # Spec 096 (2.1): el negocio de la muestra, en toda línea que deje; la
+        # del lote, al final, no es de ninguno.
+        with tenant_log_scope(tenant_id):
+            await _grade_one(
+                redis,
+                grader,
+                entry_id=entry_id,
+                fields=fields,
+                tenant_id=tenant_id,
+                message_id=message_id,
+            )
 
     log.info("grade.deferred_batch", entries=len(entries))
     return len(entries)
+
+
+async def _grade_one(
+    redis: Redis,
+    grader: Any,
+    *,
+    entry_id: str,
+    fields: dict[str, str],
+    tenant_id: uuid.UUID,
+    message_id: uuid.UUID,
+) -> None:
+    """Una muestra: graduarla, escribir el veredicto y acusarla."""
+    intent = fields.get("intent") or "fallback"
+    try:
+        rubric_body = load_rubric_text(rubric_for_intent(intent))
+        if rubric_body is None:
+            # El operador activó el grader pero no hay rúbrica en
+            # disco. Marcarlo ``skipped`` y no ``error`` distingue
+            # "no se pudo graduar" de "salió mal", que es lo que
+            # mirará quien audite la calidad del agente.
+            overall, feedback = "skipped", "sin rúbrica para el intent"
+        else:
+            partner_id = await partner_id_for_tenant_standalone(tenant_id)
+            scope = (
+                llm_proxy_partner_scope(partner_id)
+                if partner_id is not None
+                else contextlib.nullcontext()
+            )
+            with scope:
+                verdict = await grader.grade(
+                    tenant_id=tenant_id,
+                    intent=intent,
+                    rubric_body=rubric_body,
+                    draft_response=fields.get("response") or "",
+                    tool_envelopes=json.loads(fields.get("tool_calls") or "[]"),
+                )
+            overall = str(verdict.overall)
+            feedback = str(verdict.feedback or "")
+    except Exception as exc:
+        # El grader falló (proveedor caído, rúbrica ausente). Se marca
+        # ``error`` y se acusa: reintentar indefinidamente una muestra
+        # de calidad gastaría LLM sin que nadie lo esté esperando.
+        log.warning("grade.deferred_failed", tenant_id=str(tenant_id), error=exc)
+        overall, feedback = "error", str(exc)[:500]
+
+    with contextlib.suppress(Exception):
+        await _record_verdict(tenant_id, message_id, overall=overall, feedback=feedback)
+    await redis.xack(GRADE_STREAM, GROUP, entry_id)
 
 
 async def run_grade_consumer(

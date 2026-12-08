@@ -298,23 +298,27 @@ proceso; cada línea lleva el negocio de su turno.
 
 ### Pruebas (en rojo antes de implementar)
 
-- [ ] T028 [P] [US2] `apps/api/tests/isolation/test_096_turn_logs_carry_their_tenant.py`, con el arnés de T016:
+- [X] T028 [P] [US2] `apps/api/tests/isolation/test_096_turn_logs_carry_their_tenant.py`, con el arnés de T016:
   - turnos intercalados de los negocios A y B por el mismo `_slot_worker` del consumidor: toda línea emitida durante un turno lleva su `tenant_id` y su `channel_id` (aunque quien escribe no los pase), y ninguna el del otro;
   - tras el turno de A, la primera línea del de B no lleva nada de A;
   - **barrido de 2.3**: la lista de consumidores sale de las tareas que arranca `apps/worker/src/nexus_worker/bootstrap.py`, no se escribe a mano. Para cada consumidor con entradas de un negocio (`jobs/consumer.py`, `owner_fanout`, coexistencia, `grade_consumer`, `owner_outbox`, medición…), una entrada de prueba de un negocio: todas sus líneas llevan su `tenant_id`. Los que trabajan por partner o por stream entero (el consumidor de facturación, el reclamador) se excluyen por nombre, con la razón de research R14. Uno nuevo que no esté en ninguna de las dos listas pone la prueba en rojo.
 
   _Requisitos: 2.1, 2.2, 2.3, 8.2, 8.4_
-- [ ] T029 [P] [US2] `apps/api/tests/unit/test_tenant_log_scope.py`:
+
+  **Hecho (2026-12-08).** Como casi todas las líneas ya pasan `tenant_id` a mano, la prueba sondea con líneas que no lo pasan (una de structlog y otra de `logging`): en la llamada al modelo y en cada envío (negocio y canal exactos de la entrada), y en cada apertura de `tenant_scoped_session` (el negocio de los logs es el de la base). Once casos de consumidor; el barrido clasifica todo `_spawn` de `bootstrap.py`, y las periódicas, derivadas de `SCHEDULER_TASK_NAMES`, quedan para T042.
+- [X] T029 [P] [US2] `apps/api/tests/unit/test_tenant_log_scope.py`:
   - restaura lo anterior al salir, también con una excepción y anidado;
   - una tarea creada con `asyncio.create_task` dentro lo hereda, y lo que fija la tarea no vuelve al padre;
   - barrido: ninguna llamada a `bind_contextvars` en `apps/worker/src`.
 
   _Requisitos: 2.1, 2.2_
 
+  **Hecho.** El barrido mira por `ast`, y también `bind_tenant`, `clear_contextvars` y `unbind_contextvars`. Sin canal (o sin negocio), el ámbito oculta el de fuera.
+
 ### Implementación
 
-- [ ] T030 [US2] `tenant_log_scope(tenant_id, channel_id=None)` en `apps/api/src/nexus_api/core/logging_context.py`, junto a `bind_tenant`, sobre `structlog.contextvars.bound_contextvars`. T029 en verde salvo el barrido. _Requisitos: 2.1, 2.2_
-- [ ] T031 [US2] Los sitios de la tabla de research R14:
+- [X] T030 [US2] `tenant_log_scope(tenant_id, channel_id=None)` en `apps/api/src/nexus_api/core/logging_context.py`, junto a `bind_tenant`, sobre `structlog.contextvars.bound_contextvars`. T029 en verde salvo el barrido. _Requisitos: 2.1, 2.2_
+- [X] T031 [US2] Los sitios de la tabla de research R14:
   - `streams/consumer.py`: `handle_entry` (negocio y canal de la entrada) y `execute_due_turn`;
   - `runtime/dispatcher.py`: `run_turn` (el canal, justo después de `_load_turn`);
   - `streams/outbound.py`: `_drain_tenant`, y el canal por mensaje en `_send_one`;
@@ -324,6 +328,8 @@ proceso; cada línea lleva el negocio de su turno.
   `streams/claimer.py` y `billing/process_event.py` no fijan negocio (research R14). Si T028 encuentra otro consumidor, se añade aquí o a esa lista, con su razón.
 
   Ningún `bind_contextvars` en el worker. T028 y T029 en verde. _Requisitos: 2.1, 2.2, 2.3_
+
+  **Hecho (2026-12-08).** T028 encontró dos más: `push.dispatcher.drain_tenant` y `conversions.dispatcher.drain_tenant`, con ámbito por tanda; `heartbeat`, `scheduler-leader` y `promote-subscriber` no fijan negocio (R14 enmendado, con la razón de cada uno). La coexistencia lo fija en el `drain_once` que comparten sus tres consumidores.
 
 **Checkpoint**: T028 y T029 en verde. **Pendiente**: el 2.3 de los crons que recorren negocios llega con `each_tenant` en la Fase 7 (T048–T053).
 
@@ -402,7 +408,8 @@ evento de cierre por paso.
   Escenario 5.3. _Requisitos: 2.3, 7.4, 7.5_
 - [ ] T042 [P] [US5] `apps/worker/tests/unit/test_periodic_tasks.py`, de la segunda tanda (ver «Estrategia»):
   - toda tarea periódica del inventario de T002 corre por `run_periodic` con el nombre que tiene en `SCHEDULER_TASK_NAMES`;
-  - barrido: ya no se emite ningún `<cron>.tick`, `.swept`, `.tick_failed`, `.ok`, `.done`, `.pass` ni `.tick_done`.
+  - barrido: ya no se emite ningún `<cron>.tick`, `.swept`, `.tick_failed`, `.ok`, `.done`, `.pass` ni `.tick_done`;
+  - hereda de T028 la exención de las periódicas: T028 da por periódico todo nombre de `SCHEDULER_TASK_NAMES` que no clasifica, así que aquí, uno que no corra por `run_periodic` pone la prueba en rojo. Si no, un consumidor por negocio añadido al planificador pasaría los dos barridos sin caso.
 
   _Requisitos: 7.4, 7.7_
 - [ ] T043 [US5] `apps/api/tests/isolation/test_096_closing_events.py`, con `_event_sweep.py` (T015):
@@ -448,7 +455,7 @@ siguen viendo. El cambio ya está hecho y aplicado en staging (T013, T014).
 - [ ] T055 [P] `docs/logs.md`, nuevo (plan §6): qué escribe la cadena, el seudónimo y su clave, las zonas sin texto, cómo pasar un error (`log-record.md` §2), cómo fijar el negocio, cómo escribir un evento de cierre y cómo se prueba. Enlaza a los contratos. _Requisitos: 1.1, 2.1, 4.1, 7.7_
 - [ ] T056 [P] Buscar los eventos sustituidos donde se **leen**, no donde se emiten (eso lo barre T043): `docs/`, `scripts/`, `infra/`, el código de `apps/*/src` y `apps/admin` que consulte logs por nombre de evento, y la KB (`/Users/lmatos/Work/Auphere/nexus/`), sobre todo consultas de Logs Insights en runbooks y notas de diagnóstico. Pasarlas a los eventos nuevos. _Requisitos: 7.1, 7.2, 7.3, 7.4, 7.6_
 - [ ] T057 [P] Velocidad en `apps/api/tests/unit/test_log_pipeline.py`: 10.000 líneas típicas (con un `thread_id`, un error y un texto de 200 caracteres) por la cadena completa, por debajo de 50 µs de media por línea (plan, «Objetivos de rendimiento»). _Requisitos: 1.5_
-- [ ] T058 `/cso` sobre el cambio (secreto nuevo y variable de entorno nueva, regla del CLAUDE.md del workspace). Un hallazgo alto o crítico bloquea hasta mitigarlo o aceptarlo por escrito. _Requisitos: 1.4, 1.6_
+- [ ] T058 `/cso` sobre el cambio (secreto nuevo y variable de entorno nueva, regla del CLAUDE.md del workspace; y la garantía 6 de aislamiento, que toca US2 con `tenant_log_scope`). Un hallazgo alto o crítico bloquea hasta mitigarlo o aceptarlo por escrito. _Requisitos: 1.4, 1.6_
 - [ ] T059 `./scripts/verify.sh lint` y `./scripts/verify.sh py` en verde: esta spec toca las dos imágenes enteras. `js` y `mobile` no se tocan. _Requisitos: 8.4_
 - [ ] T060 Después de fusionar en `develop` y desplegar en staging: las comprobaciones de `quickstart.md` §3 (versión, health checks, 5xx por ruta, teléfono en claro, `tenant_id`, crons, alarmas), con las cifras de CE-001 a CE-007 contra una hora de la semana anterior. Se anotan aquí. _Requisitos: 1.1, 2.1, 3.3, 5.1, 7.4, 9.1_
 - [ ] T061 KB: la fila de A1 en `decisions/ADR-051-observabilidad-en-datadog.md` pasa a «en staging», con el PR. _Requisitos: constitución §IX_

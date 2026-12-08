@@ -40,6 +40,7 @@ from typing import Any
 import sqlalchemy as sa
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import OwnerConsultation, OwnerPhoneIndex, Tenant
@@ -119,6 +120,17 @@ async def _list_tenants_with_pending(
 
 
 async def _drain_tenant(
+    sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
+    tenant_id: uuid.UUID,
+    client: MetaClient,
+    batch_size: int,
+) -> None:
+    # Spec 096 (2.1): toda línea de la tanda de un negocio lleva su negocio.
+    with tenant_log_scope(tenant_id):
+        await _drain_tenant_rows(sm, tenant_id, client, batch_size)
+
+
+async def _drain_tenant_rows(
     sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
     tenant_id: uuid.UUID,
     client: MetaClient,

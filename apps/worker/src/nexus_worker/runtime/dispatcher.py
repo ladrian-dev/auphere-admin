@@ -65,6 +65,7 @@ from typing import Any
 import sqlalchemy as sa
 import structlog
 from nexus_api.core.admin_gate import admin_only_suppresses, audience_suppresses, sender_is_admin
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -1158,7 +1159,7 @@ async def run_turn(
             await turns.finish_turn(ref, state="failed", reason="provider_failure")
             loaded = await _load_turn(ref)
             if loaded is not None:
-                with turns.turn_scope(ref):
+                with turns.turn_scope(ref), tenant_log_scope(ref.tenant_id, loaded.channel_id):
                     await _apply_gate(loaded, Gate("turn_failed", "provider_failure"))
             return {
                 "failed": True,
@@ -1194,6 +1195,13 @@ async def _run_claimed(ref: turns.TurnRef, *, pipeline: Any, provider: str) -> _
     if turn is None:
         log.warning("pipeline.skipped.tenant_unknown", tenant_id=str(ref.tenant_id))
         return _Outcome({"skipped": "tenant_unknown"}, "gated", None)
+    # Spec 096 (2.1): desde aquí se sabe el canal, y va en toda línea del turno.
+    # El latido (``keep_alive``) se creó antes: lleva el negocio, no el canal.
+    with tenant_log_scope(ref.tenant_id, turn.channel_id):
+        return await _run_loaded(ref, turn, pipeline=pipeline, provider=provider)
+
+
+async def _run_loaded(ref: turns.TurnRef, turn: _Turn, *, pipeline: Any, provider: str) -> _Outcome:
     ref.agent_id = turn.agent_id
     if len(turn.messages) > 1:
         log.info(

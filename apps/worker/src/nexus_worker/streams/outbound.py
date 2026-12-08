@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.otel_metrics import (
     ensure_outbound_gauges,
     record_meta_send_failure,
@@ -501,6 +502,18 @@ async def _drain_tenant(
     adapters: AdapterRegistry,
     batch_size: int,
 ) -> None:
+    # Spec 096 (2.1): toda línea de la tanda lleva su negocio; el canal, por
+    # mensaje, en ``_send_one``.
+    with tenant_log_scope(tenant_id):
+        await _drain_tenant_rows(sm, tenant_id, adapters, batch_size)
+
+
+async def _drain_tenant_rows(
+    sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
+    tenant_id: uuid.UUID,
+    adapters: AdapterRegistry,
+    batch_size: int,
+) -> None:
     settled: list[tuple[uuid.UUID, uuid.UUID, str]] = []
     async with sm() as session, tenant_scoped_session(session, tenant_id):
         result = await session.execute(
@@ -683,6 +696,19 @@ async def _send_one(
             message_id=str(msg.id),
         )
         return
+    # Spec 096 (2.1): desde aquí, el canal del mensaje en toda línea.
+    with tenant_log_scope(tenant_id, row[0]):
+        await _send_resolved(session, msg, adapters, tenant_id, row)
+
+
+async def _send_resolved(
+    session: AsyncSession,
+    msg: Message,
+    adapters: AdapterRegistry,
+    tenant_id: uuid.UUID,
+    row: Any,
+) -> None:
+    """El envío de ``_send_one`` con el canal y el destinatario ya resueltos."""
     (
         channel_id,
         business_phone,

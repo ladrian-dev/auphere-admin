@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable
 
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.services import push_fanout, push_payloads
@@ -116,6 +117,18 @@ async def drain_tenant(
     send: Callable[[push_fanout.Outgoing], Awaitable[push_fanout.Result]] | None = None,
 ) -> int:
     """Un tenant: tomar, enviar, anotar. Devuelve cuántos avisos intentó."""
+    # Spec 096 (2.1): toda línea de la tanda de un negocio lleva su negocio.
+    with tenant_log_scope(tenant_id):
+        return await _drain(tenant_id, apns=apns, fcm=fcm, send=send)
+
+
+async def _drain(
+    tenant_id: uuid.UUID,
+    *,
+    apns: ApnsClient,
+    fcm: FcmClient,
+    send: Callable[[push_fanout.Outgoing], Awaitable[push_fanout.Result]] | None,
+) -> int:
     sm = get_sessionmaker()
     async with sm() as session, tenant_scoped_session(session, tenant_id):
         outgoing = await push_fanout.claim(session, sm)

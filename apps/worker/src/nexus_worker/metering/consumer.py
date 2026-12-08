@@ -43,6 +43,7 @@ from typing import Any
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.streams import xadd_capped
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
@@ -614,32 +615,49 @@ async def _persist(rows_by_tenant: dict[uuid.UUID, list[dict[str, Any]]]) -> int
     for tenant_id, rows in rows_by_tenant.items():
         if not rows:
             continue
-        for row in rows:
-            # Spec 047 (0177): toda fila sale con su partida, también la que
-            # no viene de ``rows_from_entry``; tarea y decisión, si las hubo.
-            row.setdefault("task", None)
-            row.setdefault("route_decision_id", None)
-            row.setdefault("line", USAGE_LINE_BY_SOURCE.get(str(row.get("source") or "")))
-        if catalog:
-            # Spec 007: la segunda mitad del desglose. El catálogo ya está
-            # leído para valorar en dólares, así que ponderar aquí no cuesta
-            # ninguna consulta nueva.
-            _apply_lane_weights(rows, lane_weights_from(catalog))
-        if catalog or unit_prices:
-            _apply_costs(rows, catalog, unit_prices)
-            # WP-20 — el contador de presupuesto se alimenta AQUÍ, con el
-            # precio ya calculado. Va unos segundos por detrás del gasto
-            # real (el metering es asíncrono) y es un compromiso asumido:
-            # consultarlo en el camino crítico tiene que costar una
-            # lectura de Redis, no un agregado sobre ``usage_records``.
-            await _bump_budget(tenant_id, rows)
-        async with sm() as session, tenant_scoped_session(session, tenant_id):
-            for start in range(0, len(rows), INSERT_CHUNK):
-                chunk = rows[start : start + INSERT_CHUNK]
-                await session.execute(_INSERT_SQL, chunk)
-                sent += len(chunk)
-        await _debit_channel_wallet(tenant_id, rows)
-        await _record_build_line(tenant_id, rows)
+        # Spec 096 (2.1): el negocio de sus filas, en toda línea que dejen; la
+        # del lote, al final, no es de ninguno.
+        with tenant_log_scope(tenant_id):
+            sent += await _persist_tenant(sm, tenant_id, rows, catalog, unit_prices)
+    return sent
+
+
+async def _persist_tenant(
+    sm: Any,
+    tenant_id: uuid.UUID,
+    rows: list[dict[str, Any]],
+    catalog: Any,
+    unit_prices: Any,
+) -> int:
+    """Las filas de un negocio: valorarlas, insertarlas y cobrarlas. Devuelve
+    cuántas envió."""
+    sent = 0
+    for row in rows:
+        # Spec 047 (0177): toda fila sale con su partida, también la que
+        # no viene de ``rows_from_entry``; tarea y decisión, si las hubo.
+        row.setdefault("task", None)
+        row.setdefault("route_decision_id", None)
+        row.setdefault("line", USAGE_LINE_BY_SOURCE.get(str(row.get("source") or "")))
+    if catalog:
+        # Spec 007: la segunda mitad del desglose. El catálogo ya está
+        # leído para valorar en dólares, así que ponderar aquí no cuesta
+        # ninguna consulta nueva.
+        _apply_lane_weights(rows, lane_weights_from(catalog))
+    if catalog or unit_prices:
+        _apply_costs(rows, catalog, unit_prices)
+        # WP-20 — el contador de presupuesto se alimenta AQUÍ, con el
+        # precio ya calculado. Va unos segundos por detrás del gasto
+        # real (el metering es asíncrono) y es un compromiso asumido:
+        # consultarlo en el camino crítico tiene que costar una
+        # lectura de Redis, no un agregado sobre ``usage_records``.
+        await _bump_budget(tenant_id, rows)
+    async with sm() as session, tenant_scoped_session(session, tenant_id):
+        for start in range(0, len(rows), INSERT_CHUNK):
+            chunk = rows[start : start + INSERT_CHUNK]
+            await session.execute(_INSERT_SQL, chunk)
+            sent += len(chunk)
+    await _debit_channel_wallet(tenant_id, rows)
+    await _record_build_line(tenant_id, rows)
     return sent
 
 

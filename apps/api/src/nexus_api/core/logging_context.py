@@ -16,6 +16,8 @@ import logging
 import re
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager
+from types import EllipsisType
 
 import structlog
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -91,3 +93,28 @@ def bind_tenant(
         bindings["channel_id"] = str(channel_id)
     if bindings:
         structlog.contextvars.bind_contextvars(**bindings)
+
+
+def _text(value: uuid.UUID | str | None) -> str | EllipsisType:
+    # ``...`` es como structlog marca una clave sin valor: no sale en la línea.
+    return ... if value is None else str(value)
+
+
+def tenant_log_scope(
+    tenant_id: uuid.UUID | str | None, channel_id: uuid.UUID | str | None = None
+) -> AbstractContextManager[None]:
+    """El negocio y el canal de una unidad de trabajo, en toda línea que se
+    escriba dentro, la pase quien la pase (spec 096, requisitos 2.1 y 2.2).
+
+    Al salir deja lo que había, también con una excepción. Fija siempre las dos
+    claves: sin canal (o sin negocio) **oculta** el de fuera, para que la
+    entrada de B no salga con el canal de A. Una tarea creada dentro lo hereda;
+    lo que fije la tarea no vuelve aquí.
+
+    Es lo que usa el worker, cuyas tareas atienden a varios negocios seguidos
+    en el mismo contexto (research R14). ``bind_tenant`` es de la API: una
+    petición, un negocio, y el middleware limpia al terminar.
+    """
+    return structlog.contextvars.bound_contextvars(
+        tenant_id=_text(tenant_id), channel_id=_text(channel_id)
+    )

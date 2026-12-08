@@ -392,6 +392,7 @@ pone en:
 | `outbound._drain_tenant` | negocio; el canal, por mensaje en `_send_one` tras `:695` |
 | `jobs.consumer.process_entry` (`jobs/consumer.py:229`) | negocio (ya construye `bound` a mano: se sustituye) |
 | `owner_fanout`, coexistencia, `grade_consumer`, `owner_outbox`, medición | negocio (y canal si lo hay) por entrada |
+| `push.dispatcher.drain_tenant` y `conversions.dispatcher.drain_tenant` | negocio, por tanda. **Añadidos al implementar** (2026-12-08): no estaban en esta tabla y el barrido de T028 los encontró en `bootstrap.py` (`push-dispatcher`, `conversion-events-dispatcher`) |
 | cada iteración por negocio de los crons | negocio, con el ayudante `each_tenant` de `run_periodic` |
 
 El latido del turno (`turns.keep_alive`, creado en `dispatcher.py:1142`) se
@@ -404,6 +405,38 @@ Dos de la lista de arriba no fijan negocio, a sabiendas:
 - **El consumidor de facturación** (`billing/process_event.py`) trabaja por
   partner (créditos y cargos de Stripe) y ya lleva `partner_id` explícito en
   cada línea. No hay negocio que fijar.
+
+Tampoco fijan negocio, y no estaban en la lista (los encontró el barrido de
+T028):
+
+- **`heartbeat`**: el latido del proceso, no trabaja para ningún negocio.
+- **`scheduler-leader`**: el candado del planificador; arranca las periódicas,
+  que fijan el suyo con `each_tenant` (Fase 7).
+- **`promote-subscriber`**: invalida la caché de agentes. No abre la base ni
+  corre trabajo del negocio, y su línea ya lleva el negocio del mensaje.
+
+**Cómo se puso** (2026-12-08). Donde el negocio o el canal se conocen a mitad
+de una función, la función se parte en dos y la segunda corre dentro del
+ámbito (`_handle_event`, `_execute_due_turn`, `_run_loaded`,
+`_drain_tenant_rows`, `_send_resolved`, `_process_job`, `_grade_one`,
+`_persist_tenant`…), en vez de reindentar el cuerpo entero. La coexistencia
+lo fija una vez, en el `drain_once` que comparten sus tres consumidores.
+
+**El canal.** La tabla dice «y canal si lo hay» para el reingreso del dueño,
+la coexistencia, `grade_consumer`, `owner_outbox` y la medición: ninguno lo
+fija, porque ninguno trae en la entrada un canal del negocio. Las entradas de
+`grade_consumer`, de la medición y del reingreso no lo llevan; la coexistencia
+lleva el `phone_number_id` y busca el canal dentro de cada manejador; y
+`owner_outbox` escribe al dueño por el canal de Auphere
+(`resolve_channel_for_owner`), que no es del negocio: ponerlo en `channel_id`
+confundiría.
+
+**Residuo conocido.** LiteLLM crea su bucle de registro
+(`litellm_core_utils/logging_worker.py`) de forma perezosa, en la primera
+llamada, y ese bucle hereda el negocio de quien la hizo. Cada tarea que
+encola sí corre en el contexto de quien la encoló (`copy_context`), así que
+solo las líneas propias del bucle, que son errores raros, saldrían con el
+negocio de la primera llamada del proceso.
 
 La prueba del criterio 2.3 no enumera sitios: recorre las tareas que arranca
 `bootstrap.py` y, para cada consumidor con entradas de un negocio, comprueba
