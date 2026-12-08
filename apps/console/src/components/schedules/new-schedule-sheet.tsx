@@ -313,6 +313,7 @@ export function NewScheduleSheet({
             <Field label={t("schedules.new.time")} htmlFor="schedule-time">
               {(a11y) => (
                 <TimeField
+                  step={15}
                   {...a11y}
                   value={form.time}
                   onValueChange={(v) => set("time", v)}

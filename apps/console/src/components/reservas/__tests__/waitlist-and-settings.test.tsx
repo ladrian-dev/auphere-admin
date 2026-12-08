@@ -514,19 +514,24 @@ describe("Ajustes · Aforo", () => {
     renderView(capacityData(), { url: { tab: "settings" } });
     const section = screen.getByRole("region", { name: "Horario de reservas" });
     const firsts = within(section).getAllByRole("combobox", { name: "Primera llegada" });
-    await userEvent.selectOptions(firsts[1]!, "14:00");
+    const user = userEvent.setup();
+    await user.clear(firsts[1]!);
+    await user.type(firsts[1]!, "14:00");
+    await user.tab();
     expect(within(section).getByText(/Revisa las horas/)).toBeInTheDocument();
     expect(within(section).getByRole("button", { name: "Guardar" })).toBeDisabled();
   });
 
-  it("booking hours in 12 h (spec 091, 1.4): the options read «2:00 p. m.», the value stays `14:00`", async () => {
+  it("booking hours in 12 h (spec 091, 1.4; AU-4): the list reads «2:00 p. m.», the value stays `14:00`", async () => {
     renderView({ ...capacityData(), settings: capacitySettings({ clock: "12h" }) }, { url: { tab: "settings" } });
     const section = screen.getByRole("region", { name: "Horario de reservas" });
-    const first = within(section).getAllByRole("combobox", { name: "Primera llegada" })[1]! as HTMLSelectElement;
-    const option = Array.from(first.options).find((o) => o.value === "14:00");
-    expect(option?.textContent).toBe("2:00 p. m.");
-    await userEvent.selectOptions(first, "14:00");
-    expect(first).toHaveValue("14:00");
+    const first = within(section).getAllByRole("combobox", { name: "Primera llegada" })[1]! as HTMLInputElement;
+    const user = userEvent.setup();
+    await user.click(first);
+    await user.click(await screen.findByRole("option", { name: "2:00 p. m." }));
+    expect(first).toHaveValue("2:00 p. m.");
+    // 14:00 lands inside the first shift: the overlap says the value is `14:00`.
+    expect(within(section).getByText(/Revisa las horas/)).toBeInTheDocument();
   });
 
   it("confirmation by WhatsApp with its moment, «liberar», and upcoming blocks", async () => {

@@ -3,7 +3,7 @@
 import { Plus, X } from "lucide-react";
 import * as React from "react";
 
-import { Button, Callout, Field, Input, NativeSelect, Section } from "@nexus/ui";
+import { Button, Callout, Field, Input, NativeSelect, Section, TimeField } from "@nexus/ui";
 
 import { removeBlockAction } from "@/app/(console)/reservas/actions";
 import type { MessageKey } from "@/i18n/messages";
@@ -11,7 +11,7 @@ import type { CapacitySchedule, CapacitySettings, ConfirmationWhen } from "@/lib
 
 import { useReservas, useWords } from "../context";
 import { formatMinutes } from "../model/dates";
-import { scheduleValid, timeChoices } from "../model/hours";
+import { scheduleValid } from "../model/hours";
 import { seatsStep } from "../model/occupancy";
 import { kindOf, stayOptions, stayTitleKey } from "../model/vocab";
 import { Segmented, Stepper, useWrite } from "../shared";
@@ -235,21 +235,17 @@ function ScheduleSection() {
   );
 }
 
-/** A time of Aforo's schedule, every 15 minutes: the value is `HH:MM`, the label the business's format (spec 091). */
+/**
+ * A time of Aforo's schedule: the value is `HH:MM`, shown in the business's
+ * format (spec 091). The same field as everywhere else (AU-4): written by
+ * hand or chosen from the list, every 15 minutes. A time off the steps is
+ * caught by `scheduleValid`, as the API does.
+ */
 function TimeSelect({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   const { settings, locale } = useReservas();
-  const options = timeChoices({ clock: settings.clock, language: locale }, 15, 0, 23 * 60 + 45, value);
   return (
     <Field label={label} className={settings.clock === "12h" ? "w-36" : "w-32"}>
-      {(a11y) => (
-        <NativeSelect {...a11y} value={value} onChange={(e) => onChange(e.target.value)} wrapperClassName="w-full">
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </NativeSelect>
-      )}
+      {(a11y) => <TimeField {...a11y} step={15} value={value} onValueChange={onChange} clock={settings.clock} language={locale} />}
     </Field>
   );
 }

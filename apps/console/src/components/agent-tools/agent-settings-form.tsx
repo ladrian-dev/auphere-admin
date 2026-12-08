@@ -685,6 +685,7 @@ function SlotRow({ index, day, canWrite, clock, onRemove }: { index: number; day
             <FormLabel className="sr-only">{`${dayLabel} · ${t("agentSettings.schedule.open")}`}</FormLabel>
             <FormControl>
               <TimeField
+                step={30}
                 value={field.value}
                 onValueChange={field.onChange}
                 onBlur={field.onBlur}
@@ -710,6 +711,7 @@ function SlotRow({ index, day, canWrite, clock, onRemove }: { index: number; day
             <FormLabel className="sr-only">{`${dayLabel} · ${t("agentSettings.schedule.close")}`}</FormLabel>
             <FormControl>
               <TimeField
+                step={30}
                 value={field.value}
                 onValueChange={field.onChange}
                 onBlur={field.onBlur}

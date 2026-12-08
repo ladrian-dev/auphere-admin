@@ -4,7 +4,7 @@ import { Plus, X } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, NativeSelect, StatusBadge, Switch } from "@nexus/ui";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, StatusBadge, Switch, TimeField } from "@nexus/ui";
 
 import { patchBusinessHoursAction } from "@/app/(console)/reservas/actions";
 import { blockRows, draftFromHours, shiftsText, validateDraft, type HoursDraft } from "@/components/business/sections/hours-model";
@@ -15,21 +15,28 @@ import { DAYS, type Day } from "@/lib/backend/business-sections";
 import { WEEKDAYS, type LocationHours, type TimeRange, type WeekHours, type Weekday } from "@/lib/backend/reservas";
 
 import { useReservas } from "../context";
-import { changedDays, dayValid, hoursPatch, reviewDays, timeChoices } from "../model/hours";
+import { changedDays, dayValid, hoursPatch, reviewDays } from "../model/hours";
 import { failureMessage } from "../model/vocab";
 
-/** A from–to of the day: the value is `HH:MM`, the label the business's format (spec 091). */
+/**
+ * A from–to of the day: the value is `HH:MM`, shown in the business's format
+ * (spec 091). The same field as everywhere else (AU-4): written by hand or
+ * chosen from the list, every 30 minutes.
+ */
 function TimeSelect({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   const { settings, locale } = useReservas();
-  const options = timeChoices({ clock: settings.clock, language: locale }, undefined, undefined, undefined, value);
   return (
-    <NativeSelect size="sm" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} wrapperClassName={settings.clock === "12h" ? "w-32" : "w-24"}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </NativeSelect>
+    <TimeField
+      label={label}
+      hideLabel
+      step={30}
+      value={value}
+      onValueChange={onChange}
+      clock={settings.clock}
+      language={locale}
+      className={settings.clock === "12h" ? "w-32" : "w-28"}
+      inputClassName="h-8"
+    />
   );
 }
 
