@@ -123,6 +123,7 @@ las historias: el seudónimo (US1) y el objeto `error` (US4) viven en ella.
 
   Va en `nexus_api` porque cuatro de esas llamadas viven en la API, que no puede importar `nexus_worker`. _Requisitos: 1.7, 4.4_
 - [X] T012 [P] `apps/api/src/nexus_api/db/base.py`: `hide_parameters=True` en los tres `create_async_engine`. _Requisitos: 1.7, 4.3_
+  - **Enmienda del 2026-12-08: no basta.** Postgres repite la fila en su propio mensaje (`DETAIL`, o la primera línea de un `CAST`), y asyncpg cita el argumento que no puede codificar. `error_fields` y `coerce_values` resumen ahora un error de Postgres de esas clases (`_database_summary`, contrato §2). Las clases 08, 28, 40, 53, 57 y 58 conservan su texto. Casos en `test_log_pipeline.py` y quinto caso de T018.
 - [X] T013 Infraestructura, en `infra/terraform/20-services/`:
   - `data "aws_secretsmanager_secret" "log_pseudonym"` con `name = "nexus/${terraform.workspace}/log-pseudonym"`;
   - en `taskdefs.tf`, `{ name = "NEXUS_LOG_PSEUDONYM_KEY", valueFrom = data.aws_secretsmanager_secret.log_pseudonym.arn }` dentro de `local.secrets` (llega a las cinco tareas y a la de migración);
@@ -209,14 +210,27 @@ seudónimo.
   - `thread_id` con el segmento `:user:` sustituido.
 
   _Requisitos: 1.1, 1.2, 1.3, 1.5, 1.8, 8.1, 8.4_
-- [ ] T018 [P] [US1] `apps/api/tests/isolation/test_096_logs_carry_no_message_text.py`. Con el arnés de T016, un turno con un texto centinela único en el mensaje entrante, en la respuesta del agente y en los argumentos de una herramienta. La herramienta falla con una excepción cuyo mensaje lleva el centinela; el modelo también; y una escritura en base falla con él en los parámetros. El centinela no puede aparecer en ninguna línea, tampoco en las de fuera que registran el fallo: `handler.llm_failed`, `schedule_turn.tool_failed`, `turn.failed`, `consumer.turn_failed` y `jobs.handler_failed`. _Requisitos: 1.7, 4.3, 4.4, 8.3, 8.4_
+- [X] T018 [P] [US1] `apps/api/tests/isolation/test_096_logs_carry_no_message_text.py`. Con el arnés de T016, un turno con un texto centinela único en el mensaje entrante, en la respuesta del agente y en los argumentos de una herramienta. La herramienta falla con una excepción cuyo mensaje lleva el centinela; el modelo también; y una escritura en base falla con él en los parámetros. El centinela no puede aparecer en ninguna línea, tampoco en las de fuera que registran el fallo: `handler.llm_failed`, `schedule_turn.tool_failed`, `turn.failed`, `consumer.turn_failed` y `jobs.handler_failed`. _Requisitos: 1.7, 4.3, 4.4, 8.3, 8.4_
   - **Escrita el 2026-12-08, en rojo a propósito.** Cuatro casos por el camino con ventana. El texto entrante y la respuesta, y la escritura que falla (`provider_message_id` de más de 512 con el centinela), ya salen limpios. Filtran `tool.error` (herramienta que falla) y `handler.llm_failed` (modelo que falla): las dos registran `error=str(exc)` fuera de la zona. Se ponen en verde con T026/T027; entonces se marca.
+  - **En verde el 2026-12-08** con T026 y T027, sin tocar la prueba.
+  - Quinto caso, por la enmienda de T012: con el motor de la aplicación y el driver de verdad, una restricción única (23505), un `CAST` en el servidor (22P02) y un argumento que asyncpg no codifica (22000). Primero comprueba que el centinela está en `str(exc)`, y después que no sale en ninguna línea.
   - `schedule_turn.tool_failed` y `jobs.handler_failed` no salen de un turno de canal: los cubre el barrido de T019.
-- [ ] T019 [P] [US1] `apps/api/tests/isolation/test_096_log_calls_pass_no_exception_text.py`. Barrido por AST de `apps/{api,worker,channels,mcp}/src`, donde `e` es un nombre ligado en un `except`. Falla si el valor de un argumento de una llamada de log contiene, **en cualquier punto de su expresión**:
+- [X] T019 [P] [US1] `apps/api/tests/isolation/test_096_log_calls_pass_no_exception_text.py`. Barrido por AST de `apps/{api,worker,channels,mcp}/src`, donde `e` es un nombre ligado en un `except`. Falla si el valor de un argumento de una llamada de log contiene, **en cualquier punto de su expresión**:
   - `str(e)`, `repr(e)` o un f-string con `e`, también recortados o dentro de otra llamada (`str(exc)[:200]`);
   - una lectura de un atributo de texto de `e`: `message`, `args`, `reason`, `detail`, `text`, `body`, `response`, `__cause__` y `__context__`.
 
   **Sin lista de excepciones.** En rojo hoy por 273 llamadas con el texto y 21 que leen esos atributos (barrido del 2026-12-07). _Requisitos: 1.7, 4.4_
+  - **Hecho el 2026-12-08.** En rojo al escribirla con 294 argumentos en 291 llamadas (api 125, worker 156, channels 10, mcp 3), todos con nombre y todos de loggers; en verde tras T026 y T027.
+  - Ampliada al implementar: también mira las funciones que reciben la excepción en un parámetro con tipo anotado (`exc: TikTokAPIError`). Ese hueco escondía `tiktok_bm/adapter.py::_log_failure` (`detail=exc.message`), el único caso. El control positivo lo cubre.
+  - Y `getattr(e, "message", "")` con un atributo de texto: escondía `meta_message=` en `outbound.dispatcher.meta_social_refused` (`streams/outbound.py`), que pasa a `error=exc`. También en el control positivo.
+  - Y los alias dentro del mismo cuerpo, también en varios pasos (`error_str = f"…{exc}"`, `msg.last_error = error_str` y después `error=msg.last_error`) y `**motivo` con el texto en un valor. Encontró ocho (todas vistas también contra `HEAD`):
+    - cinco en `outbound.py` (`unsupported_capability`, `permanent_failure_no_retry`, `permanent_failure`, `retry` y `media_storage_failed`);
+    - `owner_outbox.permanent_failure`;
+    - `reminder_cron.dispatch_failed`, que además se saltaba la zona sin texto de `registry.dispatch`.
+    - `channel.unlink.step_failed` (`**motivo`).
+
+    Todas pasan a `error=exc`; lo guardado en la base no cambia.
+  - Lo que no ve: `log.x("… %s", exc)` con el texto en el formato, un texto que cruza de una función a otra, y un diccionario armado aparte (`**_meta_error(exc)`, que es de T036).
 - [X] T020 [P] [US1] Casos del seudónimo en `apps/api/tests/unit/test_log_pipeline.py` (`log-record.md` §4):
   - formato `p_` + 16 hex; misma entrada, mismo valor; el teléfono se normaliza a dígitos;
   - BSUID, identificadores de Instagram, Messenger y TikTok, y `wamid`, tal cual;
@@ -249,7 +263,7 @@ seudónimo.
   T020 en verde. _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.5, 1.8_
   - **Hecho el 2026-12-08.** `pseudonym()` es pública (la usan T017 y T020). `configure()` y `capture_rendered()` aceptan `pseudonym_key` (sin ella, la de `Settings`). Los exentos se miran por nombre arriba del todo y por ruta dentro (`error.code`); un campo de la lista de seudónimo también se sustituye dentro de un diccionario anidado. `event` ya no es exento (enmienda en `data-model.md` §2).
   - T022: el validador va detrás de `_forbid_dev_secrets_in_prod`, y en producción la clave entra además en su lista de culpables, para que el error las nombre todas.
-- [ ] T024 [US1] Las llamadas de la tabla «Llamadas que hay que cambiar en origen» de `data-model.md` §1:
+- [X] T024 [US1] Las llamadas de la tabla «Llamadas que hay que cambiar en origen» de `data-model.md` §1:
   - `direct_messages.py` (8) y `api/messages.py:56` → `recipient=<crudo>`;
   - `owner_channel_flow.py` (7) → `phone=<crudo>`, y `:180` → `owner_phone=`;
   - `webhooks/tiktok.py:174, 187, 209, 233, 271` → `provider_message_id=`, y `:129` → `provider_conversation_id=`;
@@ -259,9 +273,16 @@ seudónimo.
   - `model_lifecycle.py:483` → `to_model=`.
 
   `_mask_phone` y `mask_phone` dejan de usarse en logs. `mask_phone` sigue en la respuesta de `admin/send_only.py`. Adaptar las pruebas de T004 que lean esos campos. _Requisitos: 1.1, 1.5_
-- [ ] T025 [US1] Los dos campos de texto libre que nombra el Contexto de la spec (`data-model.md` §1): `apps/worker/src/nexus_worker/runtime/pipeline.py:1596` (`raw=`, la respuesta cruda del clasificador) pasa a `raw_length=`; `apps/api/src/nexus_api/services/email.py:175` (`body=`, el cuerpo de error del proveedor de correo) se queda con `status=` y, si viene, `error_code=`. Adaptar sus pruebas. _Requisitos: 1.7_
-- [ ] T026 [US1] Conversión del texto de excepción a `error=exc` en `apps/api/src` (barrido de R5: `str(e)`, `repr(e)` o un f-string como valor de `error`, `reason`, `detail`, `why` o `missing`). Si la llamada ya lleva `error=`, el otro argumento desaparece. Las lecturas de atributos de texto (`exc.message`, `exc.reason`…) pasan también a `error=exc`; las de códigos (`exc.code`, `exc.status_code`) se quedan, como `error_code=`. Una excepción de control de flujo con mensaje propio, como `Skip` en `billing/process_event.py` (`reason=str(skip)`), no pasa a `error=`: se le da un atributo con un código fijo (`skip.code`, por ejemplo `already_credited`) y se registra ese. Adaptar las pruebas de T004 afectadas. _Requisitos: 1.7, 4.3, 4.4_
-- [ ] T027 [US1] Lo mismo en `apps/worker/src`, `apps/mcp/src` y `apps/channels/src`. Después de T026, nunca a la vez: comparten pruebas. T019 en verde. _Requisitos: 1.7, 4.3, 4.4_
+  - **Hecho el 2026-12-08.** `_mask_phone` se borra; `mask_phone` queda solo en `admin/send_only.py`. `test_direct_message_log_trail.py` lee la salida renderizada (`capture_rendered`) e incluye un envío rechazado.
+- [X] T025 [US1] Los dos campos de texto libre que nombra el Contexto de la spec (`data-model.md` §1): `apps/worker/src/nexus_worker/runtime/pipeline.py:1596` (`raw=`, la respuesta cruda del clasificador) pasa a `raw_length=`; `apps/api/src/nexus_api/services/email.py:175` (`body=`, el cuerpo de error del proveedor de correo) se queda con `status=` y, si viene, `error_code=`. Adaptar sus pruebas. _Requisitos: 1.7_
+  - **Hecho el 2026-12-08.** `error_code=` es el `name` de Resend (`validation_error`…); `_without_links` se borra porque el cuerpo ya no se registra.
+- [X] T026 [US1] Conversión del texto de excepción a `error=exc` en `apps/api/src` (barrido de R5: `str(e)`, `repr(e)` o un f-string como valor de `error`, `reason`, `detail`, `why` o `missing`). Si la llamada ya lleva `error=`, el otro argumento desaparece. Las lecturas de atributos de texto (`exc.message`, `exc.reason`…) pasan también a `error=exc`; las de códigos (`exc.code`, `exc.status_code`) se quedan, como `error_code=`. Una excepción de control de flujo con mensaje propio, como `Skip` en `billing/process_event.py` (`reason=str(skip)`), no pasa a `error=`: se le da un atributo con un código fijo (`skip.code`, por ejemplo `already_credited`) y se registra ese. Adaptar las pruebas de T004 afectadas. _Requisitos: 1.7, 4.3, 4.4_
+  - **Hecho el 2026-12-08.** 103 con un codemod por posiciones del AST (`error=str(exc)`, también recortado, pasa a `error=exc`; el recorte se pierde: `error.message` no se trunca) y 22 a mano. `reason=`/`why=` con el texto, y `reason=exc.message` de `MetaAPIError` y `TikTokAPIError`, pasan a `error=exc` (su `str()` ya incluye el mensaje). Las 14 llamadas que quedan con `error=exc` y `code=exc.code` (Meta y TikTok, en api y channels) pasan a `error_code=exc.code`: el código del proveedor va dentro de `error.code` (contrato §2).
+  - Códigos fijos, añadidos sin renombrar lo que había: `MalformedResponseError.code` (`missing_block`, `empty_block`), `_Failure.code` del renderer (su motivo ya era un código), `BuilderUnavailable.why` y `BuilderUnavailable.log_fields()` (motivo, tipo de la causa y el `detail` de 063), y `ChannelResolutionError.code`.
+  - `auto_pass.py`: `describe_error` se borra; `reservations.auto_pass_failed` lleva `error=exc, exc_info=True`, y la traza conserva el error de debajo. Con `hide_parameters` (T012), los parámetros de SQL ya no salen.
+- [X] T027 [US1] Lo mismo en `apps/worker/src`, `apps/mcp/src` y `apps/channels/src`. Después de T026, nunca a la vez: comparten pruebas. T019 en verde. _Requisitos: 1.7, 4.3, 4.4_
+  - **Hecho el 2026-12-08.** 146 con el codemod (worker 143, mcp 3) y 23 a mano. `Skip` lleva `code` (`unknown_tier`, `not_a_credit_purchase`, `payment_pending`, `already_credited`, `non_positive_amount`) y `metering.billing_event_skipped` registra `reason=skip.code`. `jobs.agent_draft.unavailable` usa `**exc.log_fields()`. `ops.dlq.failed` deja `safe_cause` y pasa a `error=exc`: los identificadores los cambia la cadena.
+  - Pruebas: las que nombran un evento convertido y las que leen `error`, `reason`, `detail` o `why` de una línea capturada (api, worker, mcp y channels), todas en verde sin cambios salvo `test_auto_pass.py`.
 
 **Checkpoint**: T017–T021 en verde. Las pruebas de aislamiento existentes de la Fase 2 siguen en verde. `./scripts/verify.sh lint` y las suites de la API y del worker. La historia se puede fusionar sola, con T014 hecho antes.
 

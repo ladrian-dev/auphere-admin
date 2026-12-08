@@ -98,9 +98,7 @@ async def sweep_once(sm: object) -> dict[str, int]:
                 replenished += await replenish_allocations(session, partner_id=partner_id)
         except Exception as exc:
             # Un partner que falla no puede dejar sin saldo a los demás.
-            log.error(
-                "wallet_renewal_cron.renew_failed", partner_id=str(partner_id), error=str(exc)
-            )
+            log.error("wallet_renewal_cron.renew_failed", partner_id=str(partner_id), error=exc)
             continue
 
         for tenant_id in await _tenant_ids(sm, partner_id):
@@ -128,7 +126,7 @@ async def sweep_once(sm: object) -> dict[str, int]:
                     "wallet_renewal_cron.seed_failed",
                     partner_id=str(partner_id),
                     tenant_id=str(tenant_id),
-                    error=str(exc),
+                    error=exc,
                 )
 
     if renewed or seeded or replenished:
@@ -153,7 +151,7 @@ async def run_wallet_renewal_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("wallet_renewal_cron.tick_failed", error=str(exc))
+            log.error("wallet_renewal_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("wallet_renewal_cron.stopped")

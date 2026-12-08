@@ -384,7 +384,7 @@ async def process_tick(redis: Redis, *, now: float | None = None) -> list[Alert]
         try:
             fresh = await redis.set(alert.dedup_key, "1", nx=True, ex=DEDUP_TTL_S)
         except Exception as exc:
-            log.warning("platform_watcher.dedup_failed", error=str(exc))
+            log.warning("platform_watcher.dedup_failed", error=exc)
             fresh = True  # better a duplicate page than silence
         if not fresh:
             continue
@@ -396,7 +396,7 @@ async def process_tick(redis: Redis, *, now: float | None = None) -> list[Alert]
                 await redis.set(key, value)
             except Exception as exc:
                 # The entry stays new: it alerts again once the dedupe expires.
-                log.warning("platform_watcher.mark_failed", key=key, error=str(exc))
+                log.warning("platform_watcher.mark_failed", key=key, error=exc)
     return delivered
 
 
@@ -413,7 +413,7 @@ async def run_platform_watcher(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("platform_watcher.tick_failed", error=str(exc))
+            log.error("platform_watcher.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("platform_watcher.stopped")

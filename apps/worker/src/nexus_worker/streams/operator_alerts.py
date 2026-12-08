@@ -116,7 +116,7 @@ async def run_operator_alerter(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("operator_alerter.tick_failed", error=str(exc))
+            log.error("operator_alerter.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("operator_alerter.stopped")

@@ -628,7 +628,7 @@ async def money_and_model_gate(tenant_id: uuid.UUID) -> tuple[Gate | None, uuid.
             log.error(
                 "pipeline.skipped.llm_proxy_unavailable",
                 tenant_id=str(tenant_id),
-                reason=exc.reason,
+                error=exc,
             )
             return Gate(LLM_PROXY_UNAVAILABLE, "no_model"), partner_id
     return None, partner_id
@@ -973,7 +973,7 @@ async def _apply_gate(
             log.warning(
                 "pipeline.out_of_quota_notice_failed",
                 tenant_id=str(ref.tenant_id),
-                error=str(exc),
+                error=exc,
             )
 
 
@@ -1062,7 +1062,7 @@ async def _process_media(turn: _Turn) -> dict[uuid.UUID, str]:
                 "pipeline.media_processor.failed",
                 tenant_id=str(turn.ref.tenant_id),
                 media_kind=row["media_kind"],
-                error=str(exc),
+                error=exc,
             )
         # One inbound attachment = one ``media.<kind>`` unit (+ seconds for
         # audio when the provider reported them), processed or not.
@@ -1153,7 +1153,7 @@ async def run_turn(
                 conversation_id=str(conversation_id),
                 turn_id=str(ref.turn_id),
                 attempt=ref.attempt,
-                error=str(exc),
+                error=exc,
             )
             await turns.finish_turn(ref, state="failed", reason="provider_failure")
             loaded = await _load_turn(ref)

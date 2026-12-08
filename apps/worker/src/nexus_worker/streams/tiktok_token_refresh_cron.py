@@ -86,7 +86,7 @@ async def run_tiktok_token_refresh_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("tiktok_token_refresh.tick_failed", error=str(exc))
+            log.error("tiktok_token_refresh.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("tiktok_token_refresh.stopped")

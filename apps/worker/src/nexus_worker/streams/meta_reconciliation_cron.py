@@ -162,7 +162,7 @@ async def reconcile_day(day: date, *, redis: Redis | None = None) -> Reconciliat
         except Exception as exc:
             # Un cliente que no se pudo cuadrar no tapa a los demás; mañana se
             # ve que le falta la fila.
-            log.error("meta_reconciliation.tenant_failed", tenant_id=str(tenant_id), error=str(exc))
+            log.error("meta_reconciliation.tenant_failed", tenant_id=str(tenant_id), error=exc)
     if report.diffs:
         await _alert(report)
     log.info(
@@ -203,7 +203,7 @@ async def run_meta_reconciliation_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("meta_reconciliation_cron.tick_failed", error=str(exc))
+            log.error("meta_reconciliation_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("meta_reconciliation_cron.stopped")

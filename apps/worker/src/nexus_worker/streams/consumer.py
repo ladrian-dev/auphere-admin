@@ -245,7 +245,7 @@ async def execute_due_turn(
                 "consumer.turn_claim_failed",
                 tenant_id=str(tenant_id),
                 conversation_id=str(conversation_id),
-                error=str(exc),
+                error=exc,
             )
             return None
     if result.get("turn") == "busy":
@@ -351,7 +351,7 @@ class _TurnRunner:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("consumer.turn_poll_failed", error=str(exc))
+                log.error("consumer.turn_poll_failed", error=exc)
             await asyncio.sleep(TURN_POLL_S)
 
     async def drain(self) -> None:
@@ -439,7 +439,7 @@ async def run_inbound_consumer(
                         coalesce_window_ms=coalesce_window_ms,
                     )
             except Exception as exc:  # handle_entry never raises; belt+braces
-                log.error("consumer.slot_worker_failed", error=str(exc))
+                log.error("consumer.slot_worker_failed", error=exc)
 
     workers = [
         asyncio.create_task(_slot_worker(queue), name=f"slot-{i}") for i, queue in enumerate(queues)
@@ -470,7 +470,7 @@ async def run_inbound_consumer(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("consumer.xreadgroup_failed", error=str(exc))
+                log.error("consumer.xreadgroup_failed", error=exc)
                 await asyncio.sleep(1.0)
                 continue
 
@@ -512,7 +512,7 @@ async def _delivery_count(redis: Redis, stream: str, group: str, entry_id: str) 
     try:
         pending = await redis.xpending_range(stream, group, min=entry_id, max=entry_id, count=1)
     except Exception as exc:
-        log.warning("consumer.xpending_failed", entry_id=entry_id, error=str(exc))
+        log.warning("consumer.xpending_failed", entry_id=entry_id, error=exc)
         return 1
     if not pending:
         return 1
@@ -611,7 +611,7 @@ async def handle_entry(
         log.warning(
             "consumer.malformed_entry",
             entry_id=entry_id_str,
-            missing=str(exc),
+            error=exc,
         )
         await redis.xack(stream, group, entry_id_str)
         return True
@@ -651,7 +651,7 @@ async def handle_entry(
                 entry_id=entry_id_str,
                 tenant_id=str(event.tenant_id),
                 attempts=attempts,
-                error=str(exc),
+                error=exc,
             )
             if attempts >= max_attempts:
                 # Poison entry: retrying forever blocks the PEL and hides

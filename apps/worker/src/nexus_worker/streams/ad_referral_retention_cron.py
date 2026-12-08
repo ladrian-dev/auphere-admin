@@ -85,7 +85,7 @@ async def run_ad_referral_retention_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("ad_referral_retention_cron.tick_failed", error=str(exc))
+            log.error("ad_referral_retention_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("ad_referral_retention_cron.stopped")

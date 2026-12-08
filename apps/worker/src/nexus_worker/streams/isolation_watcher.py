@@ -55,7 +55,7 @@ async def run_isolation_watcher(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("isolation_watcher.tick_failed", error=str(exc))
+            log.error("isolation_watcher.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("isolation_watcher.stopped")

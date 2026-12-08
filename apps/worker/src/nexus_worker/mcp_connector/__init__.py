@@ -98,7 +98,7 @@ async def build_mcp_extra(
                     "mcp_connector.token_resolution_failed",
                     server_name=name,
                     credential_key=credential_key,
-                    error=str(exc),
+                    error=exc,
                 )
                 continue
         if credential_key and not token:

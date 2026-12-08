@@ -73,7 +73,7 @@ async def run_whatsapp_health_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("whatsapp_health.tick_failed", error=str(exc))
+            log.error("whatsapp_health.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("whatsapp_health.stopped")
@@ -225,7 +225,7 @@ async def _check_channel(
                 tenant_id=str(tenant_id),
                 phone_number_id=phone_number_id,
                 status=exc.status_code,
-                detail=str(exc),
+                error=exc,
             )
             channel.last_health_check_at = datetime.now(UTC)
             return

@@ -64,7 +64,7 @@ async def run_reminder_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("reminder_cron.tick_failed", error=str(exc))
+            log.error("reminder_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("reminder_cron.stopped")
@@ -151,7 +151,7 @@ async def _dispatch_one(
             tenant_id=str(tenant_id),
             job_id=str(job.id),
             attempts=job.attempts,
-            error=job.last_error,
+            error=exc,
         )
         return
     job.status = ScheduledJobStatus.SENT

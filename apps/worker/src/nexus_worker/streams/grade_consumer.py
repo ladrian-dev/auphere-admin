@@ -88,7 +88,7 @@ async def publish_grade_job(
             maxlen=MAX_STREAM_LEN,
         )
     except Exception as exc:
-        log.warning("grade.publish_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("grade.publish_failed", tenant_id=str(tenant_id), error=exc)
 
 
 async def ensure_group(redis: Redis) -> None:
@@ -163,7 +163,7 @@ async def drain_once(
             # Un payload inservible no se reintenta nunca con éxito. Se
             # acusa y se sigue: bloquear el PEL por una muestra de
             # calidad sería desproporcionado.
-            log.warning("grade.unparseable_entry", entry_id=entry_id, error=str(exc))
+            log.warning("grade.unparseable_entry", entry_id=entry_id, error=exc)
             await redis.xack(GRADE_STREAM, GROUP, entry_id)
             continue
 
@@ -197,7 +197,7 @@ async def drain_once(
             # El grader falló (proveedor caído, rúbrica ausente). Se marca
             # ``error`` y se acusa: reintentar indefinidamente una muestra
             # de calidad gastaría LLM sin que nadie lo esté esperando.
-            log.warning("grade.deferred_failed", tenant_id=str(tenant_id), error=str(exc))
+            log.warning("grade.deferred_failed", tenant_id=str(tenant_id), error=exc)
             overall, feedback = "error", str(exc)[:500]
 
         with contextlib.suppress(Exception):
@@ -233,7 +233,7 @@ async def run_grade_consumer(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("grade.consumer.tick_failed", error=str(exc))
+            log.error("grade.consumer.tick_failed", error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=1.0)
     log.info("grade.consumer.stopped")

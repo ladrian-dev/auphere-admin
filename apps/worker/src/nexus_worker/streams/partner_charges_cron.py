@@ -62,7 +62,7 @@ async def run_partner_charges_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("partner_charges_cron.tick_failed", error=str(exc))
+            log.error("partner_charges_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("partner_charges_cron.stopped")

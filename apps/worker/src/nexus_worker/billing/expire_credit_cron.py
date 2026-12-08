@@ -133,7 +133,7 @@ async def run_expire_credit_cron(*, stop: Any, tick_seconds: float = DEFAULT_TIC
             # Money that should have expired and did not is a smaller problem
             # than a scheduler that dies: the next tick catches up, because
             # the query looks at a date and not at what happened since.
-            log.error("expire_credit_cron.tick_failed", error=str(exc))
+            log.error("expire_credit_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("expire_credit_cron.stopped")

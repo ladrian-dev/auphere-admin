@@ -38,7 +38,7 @@ async def run_support_ticket_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("support_ticket_cron.tick_failed", error=str(exc)[:200])
+            log.error("support_ticket_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("support_ticket_cron.stopped")

@@ -348,7 +348,7 @@ def record_usage(
             )
         )
     except Exception as exc:  # pragma: no cover - defensivo
-        log.warning("usage.record_failed", meter=meter, error=str(exc))
+        log.warning("usage.record_failed", meter=meter, error=exc)
 
 
 def record_llm_usage(
@@ -388,7 +388,7 @@ def record_llm_usage(
                     route_decision_id=route_decision_id,
                 )
     except Exception as exc:  # pragma: no cover - defensivo
-        log.warning("usage.record_llm_failed", model=model, error=str(exc))
+        log.warning("usage.record_llm_failed", model=model, error=exc)
 
 
 def record_voice_minutes(
@@ -421,7 +421,7 @@ def record_voice_minutes(
             task=task,
         )
     except Exception as exc:  # pragma: no cover - defensivo
-        log.warning("usage.record_voice_failed", model=model, error=str(exc))
+        log.warning("usage.record_voice_failed", model=model, error=exc)
 
 
 async def record_channel_message(
@@ -550,7 +550,7 @@ async def _publish(scope: _TurnScope) -> None:
             tenant_id=str(scope.tenant_id),
             turn_id=scope.turn_id,
             events=len(scope.events),
-            error=str(exc),
+            error=exc,
         )
     finally:
         scope.events.clear()

@@ -111,7 +111,7 @@ async def drain_once(redis: Any, stream: str, handler: Handler, *, consumer_name
                 stream=stream,
                 entry_id=entry_id,
                 tenant_id=fields.get("tenant_id"),
-                error=str(exc)[:200],
+                error=exc,
             )
             await xadd_capped(
                 redis,
@@ -148,7 +148,7 @@ async def run_consumer(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("coexistence.consumer_tick_failed", stream=stream, error=str(exc)[:200])
+            log.error("coexistence.consumer_tick_failed", stream=stream, error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=1.0)
     log.info("coexistence.consumer_stopped", stream=stream)

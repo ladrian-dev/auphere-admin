@@ -38,7 +38,7 @@ async def run_service_memberships_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("service_memberships_cron.tick_failed", error=str(exc))
+            log.error("service_memberships_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("service_memberships_cron.stopped")

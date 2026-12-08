@@ -140,7 +140,7 @@ async def load_bindings(session: AsyncSession, tenant_id: uuid.UUID) -> dict[str
         # Un fallo leyendo la elección de modelo no puede tumbar el turno:
         # sin bindings el runtime usa la configuración global, que es
         # exactamente el comportamiento de antes de WP-19.
-        log.warning("model_resolver.load_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("model_resolver.load_failed", tenant_id=str(tenant_id), error=exc)
         return {}
 
     bindings: dict[str, ModelBinding] = {}
@@ -580,7 +580,7 @@ async def get_catalog_snapshot(*, force: bool = False) -> CatalogSnapshot:
             _snapshot = await _load_snapshot_from_db()
             _snapshot_at = time.monotonic()
         except Exception as exc:
-            log.error("model_resolver.catalog_load_failed", error=str(exc), stale=bool(_snapshot))
+            log.error("model_resolver.catalog_load_failed", error=exc, stale=bool(_snapshot))
             if _snapshot is None:
                 raise
         return _snapshot
@@ -922,7 +922,7 @@ async def load_route_facts(
                 await apply_partner_to_session(session, partner_id)
                 allowed = await read_allowlist(session, partner_id) or None
     except Exception as exc:
-        log.warning("model_resolver.facts_unreadable", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("model_resolver.facts_unreadable", tenant_id=str(tenant_id), error=exc)
         return RouteFacts.unreadable()
     return RouteFacts(
         eu_only=bool(row.eu_only) if row is not None else False,

@@ -1590,11 +1590,12 @@ def make_classify_node(loader: AgentLoader, llm: LLMRouter) -> NodeFn:
                 # The router already retried + fell back. If it still
                 # failed, route to ``fallback`` so the turn completes with
                 # a graceful reply instead of leaving the message stuck.
-                log.error("classify.llm_failed", tenant_id=str(tenant_id), error=str(exc))
+                log.error("classify.llm_failed", tenant_id=str(tenant_id), error=exc)
                 raw = ""
             intent = classification_label(raw)
             if intent not in VALID_INTENTS:
-                log.info("classify.unknown_label_using_fallback", raw=raw)
+                # Spec 096: la longitud, no el texto del modelo.
+                log.info("classify.unknown_label_using_fallback", raw_length=len(raw or ""))
                 intent = "fallback"
             # CP-11: the console's "hand off after N turns" rule is a routing
             # decision, not a prompt hint — override the classifier.
@@ -1868,7 +1869,7 @@ async def _dispatch_memory_tool(
             log.exception(
                 "memory.unhandled_exception",
                 intent=intent,
-                error=str(exc),
+                error=exc,
             )
             message = (
                 "Memory operation failed unexpectedly. Tell the customer the "
@@ -1982,7 +1983,7 @@ async def _dispatch_tool(
             "result": {},
         }
     except ToolError as exc:
-        log.warning("tool.error", tool=call.name, intent=intent, error=str(exc))
+        log.warning("tool.error", tool=call.name, intent=intent, error=exc)
         failed: dict[str, Any] = {
             "tool": call.name,
             "intent": intent,
@@ -2383,7 +2384,7 @@ def make_handler_node(
                             tenant_id=str(tenant_id),
                             intent=intent,
                             iteration=iteration,
-                            error=str(exc),
+                            error=exc,
                         )
                         final_text = _apology(state)
                         turn_failure = {"kind": "llm_failed", "detail": str(exc)}
@@ -3359,9 +3360,7 @@ async def _rewrite_claims_a_booking(
                 bundle = await loader.load(tenant_id, _agent_uuid(state))
         except Exception as exc:
             # Without the bundle the brake still runs, on the global classify chain.
-            log.warning(
-                "booking_brake.bundle_unavailable", tenant_id=str(tenant_id), error=str(exc)
-            )
+            log.warning("booking_brake.bundle_unavailable", tenant_id=str(tenant_id), error=exc)
     brake = booking_brake.BrakeTurn(
         tenant_id=tenant_id,
         agent_id=(bundle.agent_id if bundle is not None else None) or _agent_uuid(state),
@@ -3433,7 +3432,7 @@ async def _ask_agent_to_rewrite(
             "outcome_grader.rewrite_failed",
             tenant_id=str(tenant_id),
             intent=intent,
-            error=str(exc),
+            error=exc,
         )
         return ""
 

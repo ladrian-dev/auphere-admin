@@ -93,7 +93,7 @@ async def run_owner_outbox_dispatcher(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("owner_outbox.dispatcher.tick_failed", error=str(exc))
+                log.error("owner_outbox.dispatcher.tick_failed", error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     finally:
@@ -230,7 +230,7 @@ async def _send_one(
                 "owner_outbox.permanent_failure",
                 tenant_id=str(row.tenant_id),
                 consultation_id=str(row.id),
-                error=row.cancelled_reason,
+                error=exc,
             )
         else:
             log.info(
@@ -238,7 +238,7 @@ async def _send_one(
                 tenant_id=str(row.tenant_id),
                 consultation_id=str(row.id),
                 attempts=row.reminded_count,
-                error=str(exc)[:200],
+                error=exc,
             )
         return
 

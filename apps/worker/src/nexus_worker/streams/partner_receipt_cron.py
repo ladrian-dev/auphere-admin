@@ -62,7 +62,7 @@ async def run_partner_receipt_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("partner_receipt_cron.tick_failed", error=str(exc))
+            log.error("partner_receipt_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("partner_receipt_cron.stopped")
@@ -91,7 +91,7 @@ async def _maybe_emit(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg
         try:
             await _emit_one(sm, slug, year, month, today)
         except Exception as exc:
-            log.warning("partner_receipt_cron.partner_failed", partner=slug, error=str(exc))
+            log.warning("partner_receipt_cron.partner_failed", partner=slug, error=exc)
 
 
 async def _emit_one(

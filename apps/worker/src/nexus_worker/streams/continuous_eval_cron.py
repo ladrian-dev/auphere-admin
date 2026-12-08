@@ -71,7 +71,7 @@ async def run_continuous_eval_cron(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("continuous_eval_cron.tick_failed", error=str(exc))
+                log.error("continuous_eval_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("continuous_eval_cron.stopped")
@@ -91,7 +91,7 @@ async def _process(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg]
             log.error(
                 "continuous_eval_cron.tenant_failed",
                 tenant_id=str(tid),
-                error=str(exc),
+                error=exc,
             )
 
 
@@ -168,7 +168,7 @@ async def _run_for_tenant(sm: sa.orm.sessionmaker, tenant_id: uuid.UUID) -> None
                 "continuous_eval_cron.run_aborted",
                 tenant_id=str(tenant_id),
                 run_id=str(run.id),
-                error=str(exc),
+                error=exc,
             )
             return
 

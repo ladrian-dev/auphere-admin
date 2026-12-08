@@ -97,7 +97,7 @@ def trace_turn(
                 tags=tags,
             )
     except Exception as exc:
-        log.warning("langfuse.trace_failed", error=str(exc))
+        log.warning("langfuse.trace_failed", error=exc)
         trace = None
     yield trace
 
@@ -127,7 +127,7 @@ def span(
                 metadata=_redact(metadata or {}),
             )
     except Exception as exc:
-        log.warning("langfuse.span_failed", name=name, error=str(exc))
+        log.warning("langfuse.span_failed", name=name, error=exc)
         s = None
     try:
         yield s
@@ -137,7 +137,7 @@ def span(
             try:
                 end()
             except Exception as exc:
-                log.warning("langfuse.span_end_failed", name=name, error=str(exc))
+                log.warning("langfuse.span_end_failed", name=name, error=exc)
 
 
 def record_generation(
@@ -189,7 +189,7 @@ def record_generation(
         if callable(end):
             end(usage_details=usage_details)
     except Exception as exc:
-        log.warning("langfuse.generation_failed", role=role, model=model, error=str(exc))
+        log.warning("langfuse.generation_failed", role=role, model=model, error=exc)
 
 
 def update_trace(*, output: Any = None, level: str | None = None) -> None:
@@ -202,4 +202,4 @@ def update_trace(*, output: Any = None, level: str | None = None) -> None:
         if callable(upd):
             upd(output=_redact(output), level=level)
     except Exception as exc:
-        log.warning("langfuse.update_trace_failed", error=str(exc))
+        log.warning("langfuse.update_trace_failed", error=exc)

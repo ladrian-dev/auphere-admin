@@ -2177,7 +2177,7 @@ class LLMRouter:
                             role=role,
                             model=model,
                             attempt=attempt,
-                            error=str(exc),
+                            error=exc,
                             fast_retry=fast_retry,
                             **_error_classes(exc),
                         )
@@ -2508,7 +2508,7 @@ class LLMRouter:
                                 "llm.retention_refused",
                                 tenant_id=str(tenant_id),
                                 deployment=deployment.key,
-                                error=str(exc),
+                                error=exc,
                             )
                             failure = exc
                             break
@@ -2521,7 +2521,7 @@ class LLMRouter:
                                 role=decision.task,
                                 model=deployment.key,
                                 attempt=attempt,
-                                error=str(exc),
+                                error=exc,
                                 fast_retry=fast,
                                 **_error_classes(exc),
                             )
@@ -2619,7 +2619,7 @@ class LLMRouter:
                 role=role,
                 primary_model=primary_model,
                 fallback_model=self.fallback_model,
-                error=str(exc),
+                error=exc,
             )
             text = await self.provider.acomplete(
                 tenant_id=tenant_id,

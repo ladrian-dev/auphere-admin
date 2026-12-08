@@ -168,11 +168,10 @@ def make_agent_draft_handler(*, complete_factory: CompleteFactory | None = None)
                 "jobs.agent_draft.unavailable",
                 tenant_id=str(ctx.tenant_id),
                 job_id=str(ctx.job_id),
-                why=str(exc),
-                # Solo el tipo: el mensaje del proveedor puede citar el prompt.
-                cause=type(exc.__cause__).__name__ if exc.__cause__ else None,
-                # Spec 063 (3.2): dónde y cómo, nunca qué.
-                detail=exc.detail,
+                # Spec 096: el motivo es un código, la causa solo su tipo (el
+                # mensaje del proveedor puede citar el prompt) y el detalle, dónde
+                # y cómo, nunca qué (spec 063, 3.2).
+                **exc.log_fields(),
                 **last_output(complete),
             )
             raise JobFailed(UNAVAILABLE) from exc

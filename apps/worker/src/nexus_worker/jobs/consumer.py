@@ -198,7 +198,7 @@ async def _run(spec: HandlerSpec, ctx: JobContext, store: JobStore, heartbeat_s:
             tenant_id=str(ctx.tenant_id),
             job_id=str(ctx.job_id),
             kind=ctx.kind,
-            error=str(exc)[:200],
+            error=exc,
         )
         return _Ending(error_code=INTERNAL)
     finally:
@@ -281,7 +281,7 @@ async def _guarded(redis: Redis, entry: _Entry, **kwargs: Any) -> None:
     except Exception as exc:
         # La fila no pudo cerrarse: la entrada sigue en el PEL y otra pasada la
         # reclama. Una entrada así nunca para a las demás.
-        log.error("jobs.entry_failed", entry_id=entry_id, error=str(exc)[:200])
+        log.error("jobs.entry_failed", entry_id=entry_id, error=exc)
 
 
 async def drain_once(
@@ -403,7 +403,7 @@ async def run_jobs_consumer(
                 # tarea existe para evitar. El grupo se vuelve a asegurar por si
                 # lo que falló es que el stream desapareció (``NOGROUP``).
                 group_ready = False
-                log.error("jobs.consumer.tick_failed", error=str(exc)[:200])
+                log.error("jobs.consumer.tick_failed", error=exc)
                 await _pause(stop, set(), 1.0)
     finally:
         # Parar con ``stop`` o con una cancelación: lo que sigue en marcha tiene

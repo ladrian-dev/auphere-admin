@@ -79,7 +79,7 @@ async def run_connector_reconcile_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("connector_reconcile.tick_failed", error=str(exc))
+            log.error("connector_reconcile.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("connector_reconcile.stopped")
@@ -121,7 +121,7 @@ async def _reconcile_tenant(
                     "connector_reconcile.failed",
                     tenant_id=str(tenant_id),
                     connector=connector.slug,
-                    error=str(exc)[:200],
+                    error=exc,
                 )
                 continue
             if result is not None:

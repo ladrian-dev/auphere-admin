@@ -96,7 +96,7 @@ async def deliver(
         else:
             sent = await fcm.send(push_payloads.fcm(outgoing.notice, token=outgoing.token))
     except Exception as exc:  # pragma: no cover - defensa: el reparto sigue
-        log.warning("push.deliver_failed", error=str(exc))
+        log.warning("push.deliver_failed", error=exc)
         sent = SendResult(outcome="retry", error_code="unexpected")
     return push_fanout.Result(
         delivery_id=outgoing.delivery_id,
@@ -164,7 +164,7 @@ async def _run_listener(work: PushWorkSet, stop: asyncio.Event) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("push.listener.reconnecting", error=str(exc))
+            log.warning("push.listener.reconnecting", error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=2.0)
         finally:
@@ -201,7 +201,7 @@ async def run_push_dispatcher(
             try:
                 await drain_tenant(tid, apns=apns, fcm=fcm)
             except Exception as exc:
-                log.error("push.dispatcher.drain_failed", tenant_id=str(tid), error=str(exc))
+                log.error("push.dispatcher.drain_failed", tenant_id=str(tid), error=exc)
 
     last_sweep = float("-inf")
     try:
@@ -219,7 +219,7 @@ async def run_push_dispatcher(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("push.dispatcher.tick_failed", error=str(exc))
+                log.error("push.dispatcher.tick_failed", error=exc)
             remaining = max(0.1, sweep_seconds - (asyncio.get_running_loop().time() - last_sweep))
             wait_task = asyncio.create_task(work.wait(remaining))
             stop_task = asyncio.create_task(stop.wait())

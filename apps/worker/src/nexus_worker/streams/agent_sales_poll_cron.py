@@ -65,7 +65,7 @@ async def run_agent_sales_poll_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("agent_sales_poll_cron.tick_failed", error=str(exc))
+            log.error("agent_sales_poll_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("agent_sales_poll_cron.stopped")
@@ -84,7 +84,7 @@ async def _poll_all_tenants(sm: sa.orm.sessionmaker) -> None:  # type: ignore[ty
             log.warning(
                 "agent_sales_poll_cron.tenant_failed",
                 tenant_id=str(tenant_id),
-                error=str(exc),
+                error=exc,
             )
 
 

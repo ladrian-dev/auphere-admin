@@ -290,7 +290,7 @@ async def run_data_retention_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("data_retention.failed", error=str(exc))
+            log.error("data_retention.failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("data_retention.stopped")

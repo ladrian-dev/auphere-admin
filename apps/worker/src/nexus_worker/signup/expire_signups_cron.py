@@ -64,7 +64,7 @@ async def run_expire_signups_cron(*, stop: Any, tick_seconds: float = DEFAULT_TI
             # que un planificador muerto: la pereza del repositorio ya impide
             # que se pueda usar, y la siguiente pasada se pone al día porque la
             # consulta mira una fecha, no lo que pasó desde entonces.
-            log.error("expire_signups_cron.tick_failed", error=str(exc))
+            log.error("expire_signups_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("expire_signups_cron.stopped")

@@ -146,7 +146,7 @@ async def apply_hard_cutoff(
         )
         return True
     except Exception as exc:
-        log.error("budget.cutoff_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.error("budget.cutoff_failed", tenant_id=str(tenant_id), error=exc)
         return False
 
 

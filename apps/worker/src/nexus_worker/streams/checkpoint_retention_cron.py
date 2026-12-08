@@ -159,7 +159,7 @@ async def run_checkpoint_retention_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("checkpoint_retention.failed", error=str(exc))
+            log.error("checkpoint_retention.failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("checkpoint_retention.stopped")

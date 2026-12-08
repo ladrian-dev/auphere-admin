@@ -68,7 +68,7 @@ async def run_model_lifecycle_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("model_lifecycle_cron.tick_failed", error=str(exc))
+            log.error("model_lifecycle_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("model_lifecycle_cron.stopped")

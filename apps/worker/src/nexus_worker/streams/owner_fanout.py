@@ -227,7 +227,7 @@ async def run_owner_fanout_consumer(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("owner_fanout.consumer.xreadgroup_failed", error=str(exc))
+            log.error("owner_fanout.consumer.xreadgroup_failed", error=exc)
             await asyncio.sleep(1.0)
             continue
 
@@ -246,7 +246,7 @@ async def run_owner_fanout_consumer(
                     log.warning(
                         "owner_fanout.consumer.malformed_entry",
                         entry_id=entry_id_str,
-                        error=str(exc),
+                        error=exc,
                     )
                     await redis.xack(OWNER_FANOUT_STREAM, OWNER_FANOUT_GROUP, entry_id_str)
                     continue
@@ -262,7 +262,7 @@ async def run_owner_fanout_consumer(
                         entry_id=entry_id_str,
                         tenant_id=str(tenant_id),
                         consultation_id=str(consultation_id),
-                        error=str(exc),
+                        error=exc,
                     )
                     continue
                 await redis.xack(OWNER_FANOUT_STREAM, OWNER_FANOUT_GROUP, entry_id_str)

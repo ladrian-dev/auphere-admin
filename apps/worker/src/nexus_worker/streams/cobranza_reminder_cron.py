@@ -187,7 +187,7 @@ async def run_cobranza_reminder_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("cobranza_reminder_cron.tick_failed", error=str(exc))
+            log.error("cobranza_reminder_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("cobranza_reminder_cron.stopped")
@@ -255,7 +255,7 @@ async def _cron_pass(redis: Any, *, now: datetime | None = None) -> None:
             log.error(
                 "cobranza_reminder_cron.tenant_failed",
                 tenant_id=str(tenant_id),
-                error=f"{type(exc).__name__}: {exc}",
+                error=exc,
             )
             continue
         log.info(
@@ -282,7 +282,7 @@ async def _claim_local_day(redis: Any, tenant_id: uuid.UUID, local_day: date) ->
         log.warning(
             "cobranza_reminder_cron.day_marker_unavailable",
             tenant_id=str(tenant_id),
-            error=str(exc),
+            error=exc,
         )
         return True
     return bool(claimed)
@@ -351,8 +351,8 @@ async def send_due_reminders_for_tenant(
             log.warning(
                 "cobranza_reminder.channel_unresolved",
                 tenant_id=str(tenant_id),
-                reason=exc.reason,
-                detail=str(exc),
+                reason=exc.code,
+                error=exc,
             )
             return {
                 "status": "no_channel" if exc.reason == "whatsapp_not_connected" else exc.reason,
@@ -430,7 +430,7 @@ async def _approved_templates(session: AsyncSession) -> set[str]:
     try:
         templates, _waba = await fetch_templates(session)
     except Exception as exc:  # connector/credentials hiccup — skip this tick
-        log.warning("cobranza_reminder_cron.templates_unavailable", error=str(exc))
+        log.warning("cobranza_reminder_cron.templates_unavailable", error=exc)
         return set()
     wanted = {TEMPLATE_PROXIMO, TEMPLATE_VENCIDO}
     return {
@@ -604,7 +604,7 @@ async def _queue_reminder(
             "cobranza_reminder.skipped_opt_out",
             tenant_id=str(tenant_id),
             channel_id=str(channel.id),
-            account=account_id,
+            external_customer_id=account_id,
             stage=stage,
         )
         return None

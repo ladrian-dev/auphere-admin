@@ -154,7 +154,7 @@ class LiveMediaProcessor(MediaProcessor):
         except Exception as exc:
             log.warning(
                 "media_processor.unexpected_error",
-                extra={"media_kind": media_kind, "s3_key": s3_key, "error": str(exc)},
+                extra={"media_kind": media_kind, "s3_key": s3_key, "error": exc},
             )
             return ProcessedMedia(
                 kind=media_kind,

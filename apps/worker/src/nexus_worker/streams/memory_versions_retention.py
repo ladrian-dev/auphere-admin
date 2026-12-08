@@ -105,7 +105,7 @@ async def run_memory_versions_retention_cron(
             # on the next tick. A persistent DB error here would be
             # surfaced by other monitoring well before the table grows
             # to operationally relevant size.
-            log.exception("memory_versions_retention.error", error=str(exc))
+            log.exception("memory_versions_retention.error", error=exc)
 
         try:
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)

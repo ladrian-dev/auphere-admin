@@ -75,7 +75,7 @@ async def run_meta_social_cron(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("meta_social_cron.tick_failed", error=str(exc))
+                log.error("meta_social_cron.tick_failed", error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     finally:

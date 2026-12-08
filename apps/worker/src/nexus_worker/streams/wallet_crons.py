@@ -219,7 +219,7 @@ async def _loop(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error(f"{name}.tick_failed", error=str(exc)[:200])
+            log.error(f"{name}.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=every)
     log.info(f"{name}.stopped")

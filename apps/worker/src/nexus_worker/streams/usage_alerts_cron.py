@@ -61,9 +61,7 @@ async def evaluate_all_partners() -> int:
                         percent=ev.percent,
                     )
             except Exception as exc:
-                log.error(
-                    "usage_alerts_cron.partner_failed", partner_id=str(partner.id), error=str(exc)
-                )
+                log.error("usage_alerts_cron.partner_failed", partner_id=str(partner.id), error=exc)
     return evaluated
 
 
@@ -107,7 +105,7 @@ async def evaluate_all_wallets() -> int:
                 log.error(
                     "usage_alerts_cron.wallet_failed",
                     partner_id=str(partner.id),
-                    error=str(exc),
+                    error=exc,
                 )
             # Spec 030 (R15.3): each client with a console hears about its own
             # balance, with the same rule its Panel uses.
@@ -123,7 +121,7 @@ async def evaluate_all_wallets() -> int:
                 log.error(
                     "usage_alerts_cron.client_balance_failed",
                     partner_id=str(partner.id),
-                    error=str(exc),
+                    error=exc,
                 )
     return evaluated
 
@@ -141,7 +139,7 @@ async def run_usage_alerts_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("usage_alerts_cron.tick_failed", error=str(exc))
+            log.error("usage_alerts_cron.tick_failed", error=exc)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("usage_alerts_cron.stopped")

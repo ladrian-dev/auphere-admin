@@ -254,7 +254,7 @@ async def _run_listener(work: OutboundWorkSet, stop: asyncio.Event) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("outbound.listener.reconnecting", error=str(exc))
+            log.warning("outbound.listener.reconnecting", error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=2.0)
         finally:
@@ -326,7 +326,7 @@ async def run_outbound_dispatcher(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("outbound.dispatcher.tick_failed", error=str(exc))
+                log.error("outbound.dispatcher.tick_failed", error=exc)
             # Wake on the next notification, or in time for the sweep.
             remaining = max(0.1, sweep_seconds - (asyncio.get_running_loop().time() - last_sweep))
             wait_task = asyncio.create_task(work.wait(remaining))
@@ -440,7 +440,7 @@ async def _expire_codes_of_undrained_tenants(
                         _redact_code(msg)
                         wiped += 1
     except Exception as exc:  # pragma: no cover - defensive
-        log.warning("outbound.dispatcher.code_sweep_failed", error=str(exc)[:200])
+        log.warning("outbound.dispatcher.code_sweep_failed", error=exc)
     return wiped
 
 
@@ -485,7 +485,7 @@ async def _publish_outbound_backlog(
                 )
             ).one()
     except Exception as exc:  # pragma: no cover - defensive
-        log.warning("outbound.dispatcher.backlog_gauge_failed", error=str(exc))
+        log.warning("outbound.dispatcher.backlog_gauge_failed", error=exc)
         return
     pending, oldest_s = int(row[0]), max(0.0, float(row[1]))
     set_outbound_backlog(pending=pending, oldest_pending_s=oldest_s)
@@ -845,7 +845,7 @@ async def _send_one(
             "outbound.dispatcher.media_storage_failed",
             tenant_id=str(tenant_id),
             message_id=str(msg.id),
-            error=msg.last_error,
+            error=exc,
         )
         return
     except Exception as exc:
@@ -1230,10 +1230,10 @@ async def _social_send_refused(
         failure_code=code,
         # What Meta said, so a refusal is diagnosed from the log and not
         # guessed (staging, 2026-10-31: Messenger «permission_lost»). No token
-        # travels in a Graph error.
+        # travels in a Graph error. Its message goes inside ``error`` (spec 096).
         meta_code=getattr(exc, "code", None),
         meta_subcode=getattr(exc, "subcode", None),
-        meta_message=str(getattr(exc, "message", "") or "")[:300],
+        error=exc,
         fbtrace_id=getattr(exc, "fbtrace_id", None),
     )
     return True
@@ -1311,7 +1311,7 @@ async def _maybe_flag_reauth(
             "outbound.dispatcher.reauth_flag_failed",
             tenant_id=str(tenant_id),
             provider=provider,
-            error=str(flag_exc),
+            error=flag_exc,
         )
 
 
@@ -1363,7 +1363,7 @@ async def _handle_send_exception(
             "outbound.dispatcher.unsupported_capability",
             tenant_id=str(tenant_id),
             message_id=str(msg.id),
-            error=msg.last_error,
+            error=exc,
         )
         return
 
@@ -1398,7 +1398,7 @@ async def _handle_send_exception(
             message_id=str(msg.id),
             status_code=status_code,
             meta_code=meta_code,
-            error=msg.last_error,
+            error=exc,
         )
         return
 
@@ -1413,7 +1413,7 @@ async def _handle_send_exception(
             tenant_id=str(tenant_id),
             message_id=str(msg.id),
             attempts=msg.attempts,
-            error=msg.last_error,
+            error=exc,
         )
     else:
         log.info(
@@ -1421,7 +1421,7 @@ async def _handle_send_exception(
             tenant_id=str(tenant_id),
             message_id=str(msg.id),
             attempts=msg.attempts,
-            error=msg.last_error,
+            error=exc,
         )
 
 

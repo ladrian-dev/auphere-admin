@@ -167,7 +167,7 @@ async def _max_context_for(model: str) -> int | None:
         row = catalog.get(model)
         return row.max_context if row is not None else None
     except Exception as exc:  # pragma: no cover - defensivo
-        log.warning("companion.max_context_unavailable", model=model, error=str(exc))
+        log.warning("companion.max_context_unavailable", model=model, error=exc)
         return None
 
 
@@ -480,7 +480,7 @@ async def _close_the_turn(
         )
         text = answer.strip()
     except Exception as exc:
-        log.warning("companion.closing_step_failed", reason=reason, error=str(exc))
+        log.warning("companion.closing_step_failed", reason=reason, error=exc)
         text = ""
 
     if text:

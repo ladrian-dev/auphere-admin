@@ -197,7 +197,7 @@ async def _release(ref: TurnRef, key: str) -> None:
         async with sm() as session, tenant_scoped_session(session, ref.tenant_id):
             await session.execute(_RELEASE_SQL, {"key": key})
     except Exception as exc:  # pragma: no cover - lo peor: el reintento no la repite
-        log.warning("turn.effect_release_failed", idempotency_key=key, error=str(exc))
+        log.warning("turn.effect_release_failed", idempotency_key=key, error=exc)
 
 
 async def claim_reply(session: AsyncSession) -> tuple[str, uuid.UUID | None] | None:

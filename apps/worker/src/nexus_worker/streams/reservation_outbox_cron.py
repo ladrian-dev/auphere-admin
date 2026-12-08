@@ -230,7 +230,7 @@ class _Sender:
                 log.warning(
                     "reservation_outbox.no_channel",
                     tenant_id=str(self.ctx.tenant_id),
-                    reason=exc.reason,
+                    reason=exc.code,
                 )
                 self._default_channel = None
         return self._default_channel

@@ -368,7 +368,7 @@ async def _execute(redis: Redis, args: argparse.Namespace, *, now: float | None 
     try:
         return await _COMMANDS[args.command](redis, args, time.time() if now is None else now)
     except Exception as exc:
-        log.error("ops.dlq.failed", command=args.command, error=safe_cause(str(exc)))
+        log.error("ops.dlq.failed", command=args.command, error=exc)
         return EXIT_FAILED
 
 
