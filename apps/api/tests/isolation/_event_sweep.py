@@ -7,7 +7,11 @@ miran qué argumentos lleva cada llamada (nombres reservados, texto de
 excepción, alarmas).
 
 Una llamada de log es ``<algo>.<método>(...)`` con un método de
-``LOG_METHODS`` y al menos un argumento posicional: el nombre del evento.
+``LOG_METHODS`` y al menos un argumento posicional: el nombre del evento. Spec
+096 (T043): también la de un alias que elige el nivel,
+``write = log.warning if fallo else log.info`` y luego ``write("evento", ...)``.
+Y un ``**{...}`` literal de claves constantes cuenta como sus campos (así va
+``http.request``, cuyas claves llevan punto); cualquier otro ``**`` es dinámico.
 """
 
 from __future__ import annotations
@@ -40,16 +44,70 @@ def source_files() -> Iterator[tuple[Path, str]]:
             yield path, str(path.relative_to(ROOT))
 
 
+def _is_log_method(node: ast.expr) -> bool:
+    return isinstance(node, ast.Attribute) and node.attr in LOG_METHODS
+
+
+def level_aliases(tree: ast.AST) -> set[str]:
+    """Los nombres que solo guardan un método de log: ``write = log.info`` o
+    ``write = log.warning if fallo else log.info``."""
+    aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+        ):
+            continue
+        value = node.value
+        if _is_log_method(value) or (
+            isinstance(value, ast.IfExp)
+            and _is_log_method(value.body)
+            and _is_log_method(value.orelse)
+        ):
+            aliases.add(node.targets[0].id)
+    return aliases
+
+
 def log_calls(tree: ast.AST) -> Iterator[ast.Call]:
     """Las llamadas con forma de log de un árbol."""
+    aliases = level_aliases(tree)
     for node in ast.walk(tree):
         if (
             isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr in LOG_METHODS
             and node.args
+            and (
+                _is_log_method(node.func)
+                or (isinstance(node.func, ast.Name) and node.func.id in aliases)
+            )
         ):
             yield node
+
+
+def _literal_keys(value: ast.expr) -> set[str] | None:
+    """Las claves de un ``**{...}`` literal de claves constantes, o ``None``."""
+    if not isinstance(value, ast.Dict) or None in value.keys:
+        return None
+    keys = [k.value for k in value.keys if isinstance(k, ast.Constant)]
+    if len(keys) != len(value.keys) or not all(isinstance(k, str) for k in keys):
+        return None
+    return set(keys)
+
+
+def call_fields(node: ast.Call) -> tuple[frozenset[str], bool]:
+    """Los campos de una llamada y si pasa algún ``**`` que no se puede leer."""
+    fields: set[str] = set()
+    dynamic = False
+    for k in node.keywords:
+        if k.arg:
+            fields.add(k.arg)
+            continue
+        keys = _literal_keys(k.value)
+        if keys is None:
+            dynamic = True
+        else:
+            fields |= keys
+    return frozenset(fields), dynamic
 
 
 def scan_source(source: str, where: str, events: set[str]) -> tuple[list[Emission], list[str]]:
@@ -79,13 +137,9 @@ def scan_source(source: str, where: str, events: set[str]) -> tuple[list[Emissio
             consumed.add(id(literal))
         else:
             continue
+        fields, dynamic = call_fields(node)
         emissions.append(
-            Emission(
-                where=f"{where}:{node.lineno}",
-                event=event,
-                fields=frozenset(k.arg for k in node.keywords if k.arg),
-                dynamic=any(k.arg is None for k in node.keywords),
-            )
+            Emission(where=f"{where}:{node.lineno}", event=event, fields=fields, dynamic=dynamic)
         )
     stray = [
         f"{where}:{node.lineno} «{node.value}»"

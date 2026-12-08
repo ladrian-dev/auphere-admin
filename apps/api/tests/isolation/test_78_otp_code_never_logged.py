@@ -140,7 +140,10 @@ async def test_code_cut_by_the_membership_leaves_no_trace(client, world) -> None
     adapter = _Adapter()
     with structlog.testing.capture_logs() as logs:
         await _drain_tenant(get_sessionmaker(), world["tenant_id"], {"meta": adapter}, batch_size=5)
-    assert "outbound.dispatcher.blocked_membership" in [e["event"] for e in logs]
+    # Spec 096 (T045): el final es ``outbound.outcome`` con su resultado.
+    assert ("outbound.outcome", "blocked_membership") in [
+        (e["event"], e.get("outcome")) for e in logs
+    ]
     assert _CODE not in repr(logs)
     assert adapter.calls == []
     [row] = await _rows(world["tenant_id"])

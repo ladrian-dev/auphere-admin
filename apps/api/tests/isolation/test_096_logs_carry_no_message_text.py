@@ -10,7 +10,7 @@ producción (arnés de T016, con ventana), con un texto centinela único:
 - en los parámetros de una escritura en base que falla (``hide_parameters``).
 
 El centinela no puede aparecer en ninguna línea, tampoco en las de fuera que
-registran el fallo (``tool.run_failed``, ``handler.llm_failed``,
+registran el fallo (``tool.call_complete``, ``handler.llm_failed``,
 ``turn.failed``, ``consumer.turn_failed``, ``consumer.dispatch_failed``).
 
 Al sustituir ``_proxied_acompletion`` no corre ``raise_mapped_proxy_failure``:
@@ -111,7 +111,9 @@ async def test_a_failing_tool_with_the_text_in_its_arguments_leaves_no_text(
             fake_redis, [entry(shop, whatsapp_phone(), "¿cuándo vine?")], wire=Wire(respond)
         )
 
-    assert "tool.run_failed" in _events(turns.lines), "la herramienta falló de verdad"
+    closings = [x for x in turns.lines if x.get("event") == "tool.call_complete"]
+    assert [x["outcome"] for x in closings] == ["error"], "la herramienta falló de verdad"
+    assert closings[0]["error"]["message"] == ""
     _assert_no_text(turns)
 
 

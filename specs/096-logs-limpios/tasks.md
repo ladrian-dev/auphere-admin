@@ -413,11 +413,22 @@ evento de cierre por paso.
 
 ### Pruebas (en rojo antes de implementar)
 
-- [ ] T037 [P] [US5] `apps/worker/tests/unit/test_inbound_outcome.py`: un `inbound.outcome` por mensaje para cada resultado (`turn`; `gated` con cada uno de los 12 motivos; `duplicate`; `no_turn` con `opted_out` y `reaction`; `tenant_unknown`). `pipeline.run.done` lleva `outcome` (`replied`, `llm_failed`, `handoff`). Escenario 5.1. _Requisitos: 7.1_
-- [ ] T038 [P] [US5] `apps/worker/tests/unit/test_outbound_outcome.py`: un `outbound.outcome` por mensaje para cada uno de los 15 resultados, también `unsupported_channel` y `token_revoked`. Un fallo de Meta lleva su código en `error.code` (escenario 5.2); los reintentos solo dejan sus eventos intermedios. _Requisitos: 7.2_
-- [ ] T039 [P] [US5] `apps/mcp/tests/test_tool_call_complete.py`: un `tool.call_complete` por llamada con `ok`, `error`, `not_in_whitelist`, `unknown_tool` y `dry_run`; `duration_ms`; ni argumentos ni respuesta; con error, sin mensaje. Y un caso de la herramienta de memoria en `apps/worker/tests/unit/test_inbound_outcome.py`. _Requisitos: 7.3_
-- [ ] T040 [P] [US5] `apps/api/tests/unit/test_llm_call_complete.py` sobre `llm_call`: un evento por llamada lógica con `ok`, `fell_back`, `exhausted` y `failed`; `attempts` suma todos los modelos; `provider`, `elapsed_ms`, `has_tools` y los cuatro recuentos de tokens; `tenant_id` literal. `llm.attempt_failed` sigue saliendo por intento. Además, por el `LLMRouter` real con `InMemoryProvider`, una llamada por `_call_with_resilience` y otra por `_routed` dan **un** evento cada una (las dos llaman a `provider.acomplete`, no la una a la otra). Y un `astream_with_tools` de `LiteLLMProvider` con el transporte simulado: un evento al acabar el flujo, también si el flujo falla a mitad. Escenario 5.4. _Requisitos: 7.6_
-- [ ] T041 [P] [US5] `apps/api/tests/unit/test_periodic.py` sobre `run_periodic`:
+- [X] T037 [P] [US5] `apps/worker/tests/unit/test_inbound_outcome.py`: un `inbound.outcome` por mensaje para cada resultado (`turn`; `gated` con cada uno de los 12 motivos; `duplicate`; `no_turn` con `opted_out` y `reaction`; `tenant_unknown`). `pipeline.run.done` lleva `outcome` (`replied`, `llm_failed`, `handoff`). Escenario 5.1. _Requisitos: 7.1_
+
+  **Hecho (2026-12-09), en dos ficheros**, como T040:
+  - `apps/worker/tests/unit/test_inbound_outcome.py`, sin base: las puertas de verdad (`gate_for` con sus hechos, la bolsa, el proxy y el presupuesto) con lo que escriben en la base sustituido. Los 12 motivos salen de esas puertas y se comparan con la lista del contrato. También `turn`, un turno reintentado (`attempt=2`), `tenant_unknown` en el turno y `pipeline.run.done`.
+  - `apps/api/tests/integration/test_096_inbound_outcome.py`, contra la base: lo que decide `accept_inbound` (duplicado, que gana a «sin turno»; `no_turn` con `opted_out` y `reaction`; `tenant_unknown` al guardar) y la espera de verdad. Dos mensajes seguidos sin saldo llevan los dos `waiting_reason`; fuera de la audiencia, ninguno. Se escribió después del código: con el despachador de antes, 7 de 7 en rojo.
+- [X] T038 [P] [US5] `apps/worker/tests/unit/test_outbound_outcome.py`: un `outbound.outcome` por mensaje para cada uno de los 15 resultados, también `unsupported_channel` y `token_revoked`. Un fallo de Meta lleva su código en `error.code` (escenario 5.2); los reintentos solo dejan sus eventos intermedios. _Requisitos: 7.2_
+
+  **Hecho (2026-12-09), en `apps/api/tests/integration/channels/test_096_outbound_outcome.py`** y no en el worker: casi todos los finales necesitan base (canal, contacto, membresía, ventana de Meta). Usa el `_drain_tenant` de verdad con los adaptadores de mentira de `channels/conftest.py`; `no_channel`, sin base, por `_send_one`. Una prueba compara los resultados probados con los 15 del contrato.
+  - Destapó un fallo que ya existía (desde `cde351bd`, TikTok): `failure_code="unsupported_capability"` tiene 22 caracteres y la columna, 20. El `UPDATE` reventaba, la tanda entera se deshacía y el mensaje se reintentaba en cada pasada. Nadie lee ese código; pasa a `no_capability` en T045, y la prueba comprueba que el mensaje queda guardado como fallido.
+- [X] T039 [P] [US5] `apps/mcp/tests/test_tool_call_complete.py`: un `tool.call_complete` por llamada con `ok`, `error`, `not_in_whitelist`, `unknown_tool` y `dry_run`; `duration_ms`; ni argumentos ni respuesta; con error, sin mensaje. Y un caso de la herramienta de memoria en `apps/worker/tests/unit/test_inbound_outcome.py`. _Requisitos: 7.3_
+
+  **Hecho (2026-12-09).** 7 casos en `apps/mcp/tests/test_tool_call_complete.py`. Los dos de la memoria (`ok`, y `error` sin mensaje ni el contenido de la memoria) están al final de `test_inbound_outcome.py`.
+- [X] T040 [P] [US5] `apps/api/tests/unit/test_llm_call_complete.py` sobre `llm_call`: un evento por llamada lógica con `ok`, `fell_back`, `exhausted` y `failed`; `attempts` suma todos los modelos; `provider`, `elapsed_ms`, `has_tools` y los cuatro recuentos de tokens; `tenant_id` literal. `llm.attempt_failed` sigue saliendo por intento. Además, por el `LLMRouter` real con `InMemoryProvider`, una llamada por `_call_with_resilience` y otra por `_routed` dan **un** evento cada una (las dos llaman a `provider.acomplete`, no la una a la otra). Y un `astream_with_tools` de `LiteLLMProvider` con el transporte simulado: un evento al acabar el flujo, también si el flujo falla a mitad. Escenario 5.4. _Requisitos: 7.6_
+
+  **Hecho (2026-12-08).** `llm_call` en `apps/api/tests/unit/test_llm_call_complete.py` (8 casos). El `LLMRouter` real y el flujo de `LiteLLMProvider` necesitan el worker, así que van en `apps/worker/tests/unit/test_llm_call_complete_router.py` (6 casos). Las llamadas directas de la API (juez, `test_agent`, `prompt_improver`, comprobación de arranque) no registran tokens: dan 0.
+- [X] T041 [P] [US5] `apps/api/tests/unit/test_periodic.py` sobre `run_periodic`:
   - con `every ≥ 300`, un evento por pasada;
   - con `every < 300`, un `ok` cada 300 s con `passes`, `counts` sumados y la duración más larga;
   - una pasada fallida da su `failed` en el momento, con el objeto `error`, y el bucle sigue;
@@ -425,13 +436,15 @@ evento de cierre por paso.
   - `each_tenant` fija el negocio de cada iteración, y una excepción de un negocio da `<name>.tenant_failed` sin tumbar la pasada.
 
   Escenario 5.3. _Requisitos: 2.3, 7.4, 7.5_
+
+  **Hecho (2026-12-08).** 9 casos, con un reloj de mentira que avanza al esperar.
 - [ ] T042 [P] [US5] `apps/worker/tests/unit/test_periodic_tasks.py`, de la segunda tanda (ver «Estrategia»):
   - toda tarea periódica del inventario de T002 corre por `run_periodic` con el nombre que tiene en `SCHEDULER_TASK_NAMES`;
   - barrido: ya no se emite ningún `<cron>.tick`, `.swept`, `.tick_failed`, `.ok`, `.done`, `.pass` ni `.tick_done`;
   - hereda de T028 la exención de las periódicas: T028 da por periódico todo nombre de `SCHEDULER_TASK_NAMES` que no clasifica, así que aquí, uno que no corra por `run_periodic` pone la prueba en rojo. Si no, un consumidor por negocio añadido al planificador pasaría los dos barridos sin caso.
 
   _Requisitos: 7.4, 7.7_
-- [ ] T043 [US5] `apps/api/tests/isolation/test_096_closing_events.py`, con `_event_sweep.py` (T015):
+- [X] T043 [US5] `apps/api/tests/isolation/test_096_closing_events.py`, con `_event_sweep.py` (T015):
   - catálogo leído de `specs/096-logs-limpios/contracts/events.md`;
   - nombre literal, sin `**kwargs` (un `**{...}` literal de claves constantes cuenta como sus campos: así va `http.request`, contrato `log-record.md` §3), solo campos declarados (donde se declara `error` se admiten `error`, `error_kind` y `error_code`), ningún campo de texto ni `result`;
   - `tenant_id` explícito donde «Negocio» dice «siempre»;
@@ -439,13 +452,41 @@ evento de cierre por paso.
 
   _Requisitos: 7.1, 7.2, 7.3, 7.6, 7.7_
 
+  **Hecho (2026-12-09).**
+  - `_event_sweep.py` lee dos formas más. El alias que elige el nivel (`write = log.warning if … else log.info`, que usan los cierres de herramienta, modelo, entrada y salida) y el `**{...}` literal. `test_49` sigue en verde y una prueba del fichero fija las dos.
+  - Los sustituidos se buscan solo en el primer argumento de las llamadas de log: literal, f-string o constante del módulo. Un contador que se llama igual (`nexus_mcp.metrics.TOOL_ERROR = "tool.error"`) no es un evento.
+  - Además comprueba que los cinco cierres se escriben en algún sitio.
+
 ### Implementación
 
-- [ ] T044 [US5] `inbound.outcome` en `apps/worker/src/nexus_worker/runtime/dispatcher.py`: en `accept_inbound` (duplicado, sin turno, negocio desconocido) y en `_apply_gate`/`_open_turn`, con el motivo en `reason`. Fuera `pipeline.skipped.*` e `inbound.persisted`; `pipeline.run.done` gana `outcome`. En `specs/047-la-fabrica-de-agentes/contracts/events.md`, la fila de `inbound.persisted` gana, al final de su celda de campos y **entre paréntesis** (el analizador de `test_49` ignora lo que va entre paréntesis), la nota «(ya no se emite: lo sustituye inbound.outcome, spec 096)». `test_49` en verde después del cambio. Adaptar `apps/worker/tests/unit/test_dispatcher_admin_gate.py`. T037 en verde. _Requisitos: 7.1, 7.7_
-- [ ] T045 [US5] `outbound.outcome` en cada final de `_send_one` y `_handle_send_exception` (`apps/worker/src/nexus_worker/streams/outbound.py`), con los 15 resultados del contrato. Fuera los 13 finales de `outbound.dispatcher.*`; `blocked_opt_out` deja de escribir `recipient`. `apps/api/tests/isolation/test_78_otp_code_never_logged.py` pasa a buscar `outbound.outcome` con `outcome="blocked_membership"`, sin perder ninguna aserción. T038 en verde. _Requisitos: 7.2, 9.2_
-- [ ] T046 [US5] `tool.call_complete` al volver de `MCPRegistry.dispatch` y de `_dispatch_memory_tool`. Fuera `tool.error` y `tool.run_failed`; `tool.approval` y `tool.whitelist_violation` se quedan. Adaptar `apps/api/tests/unit/connectors/test_drop_blank_tools.py`. T039 en verde. _Requisitos: 7.3_
-- [ ] T047 [US5] `llm.call_complete` desde `llm_call` (T011), con los campos del contrato y `tenant_id` literal. `_record_call` deja de escribirlo y sigue con la medición. Fuera `llm.all_attempts_exhausted`. Las cinco llamadas directas ya pasan por `llm_call`. T040 en verde; `test_49` y `test_response_model_is_served.py` siguen en verde. _Requisitos: 7.6, 7.7_
-- [ ] T048 [US5] `apps/api/src/nexus_api/core/periodic.py`, nuevo: `run_periodic` y `each_tenant`, con la firma que fijó el inventario de T002. Nunca deja morir el bucle. T041 en verde. _Requisitos: 2.3, 7.4, 7.5_
+- [X] T044 [US5] `inbound.outcome` en `apps/worker/src/nexus_worker/runtime/dispatcher.py`: en `accept_inbound` (duplicado, sin turno, negocio desconocido) y en `_apply_gate`/`_open_turn`, con el motivo en `reason`. Fuera `pipeline.skipped.*` e `inbound.persisted`; `pipeline.run.done` gana `outcome`. En `specs/047-la-fabrica-de-agentes/contracts/events.md`, la fila de `inbound.persisted` gana, al final de su celda de campos y **entre paréntesis** (el analizador de `test_49` ignora lo que va entre paréntesis), la nota «(ya no se emite: lo sustituye inbound.outcome, spec 096)». `test_49` en verde después del cambio. Adaptar `apps/worker/tests/unit/test_dispatcher_admin_gate.py`. T037 en verde. _Requisitos: 7.1, 7.7_
+
+  **Hecho (2026-12-09).**
+  - **Dónde.** Se escribe en `_run_loaded`/`_run_claimed`, no dentro de `_apply_gate`, que sirve también a `turn_failed`, `llm_failed` y `handoff`, que no son motivos de puerta.
+  - **`waiting_reason`.** `_apply_gate` devuelve por qué espera la conversación al acabar, o nada. Lo dice la conversación, no la marca: la marca solo sale cuando una espera empieza. Con `budget_hard_limit` es `turn_limit`, porque espera por el propio corte.
+  - **Reintentos.** Un turno que se reintenta vuelve a escribirlo, con el mismo `turn_id`; se cuenta por `message_id` (contrato §1).
+  - **Error del proxy.** `pipeline.skipped.llm_proxy_unavailable`, que estaba en error, pasa a `llm_proxy.unavailable`, también en error. El destino del mensaje va en `inbound.outcome`.
+  - **`pipeline.run.done`.** Gana `outcome` y también `reason`: el motivo con que la conversación pasa a una persona. Sale de `_run_outcome`, que comparte con `_close_turn`.
+  - **Contrato §1, al día.** `agent_id`, que llevaba `inbound.persisted`. `message_id` va vacío con `tenant_unknown` al guardar. `provider` lleva el del canal (`meta_instagram`, `meta_messenger`, no `instagram`).
+  - **Lo que se pierde, a propósito.** `wait_message` y `channel_role` del viejo `pipeline.skipped`: el mensaje de espera deja su `outbound.outcome`, y `send_only_channel` ya es el motivo.
+  - **Docstrings al día.** También el de `core/admin_gate.py`.
+- [X] T045 [US5] `outbound.outcome` en cada final de `_send_one` y `_handle_send_exception` (`apps/worker/src/nexus_worker/streams/outbound.py`), con los 15 resultados del contrato. Fuera los 13 finales de `outbound.dispatcher.*`; `blocked_opt_out` deja de escribir `recipient`. `apps/api/tests/isolation/test_78_otp_code_never_logged.py` pasa a buscar `outbound.outcome` con `outcome="blocked_membership"`, sin perder ninguna aserción. T038 en verde. _Requisitos: 7.2, 9.2_
+
+  **Hecho (2026-12-09).** Un ayudante, `_write_outcome`. Todos los finales llevan `tenant_id` explícito; también `refused`, que antes no lo llevaba.
+  - **Niveles.** `info` para lo que es una regla que se cumple (`sent`, `blocked_membership`, `code_expired`, `window_closed`, `opted_out`); `warning` para el resto.
+  - **`kind`.** Es `media`, como dice el contrato; antes salía el tipo (`image`…).
+  - **Fallos de Meta.** `error.code` lleva el código de Meta o, sin él, el estado HTTP. `meta_subcode` y `fbtrace_id`, que llevaba `meta_social_refused`, quedan declarados en el contrato §2.
+  - **Lo que deja de salir.** `idempotency_key` solo sale en `picked_up`.
+  - **Fallo de T038 arreglado.** `failure_code` pasa a `no_capability`.
+- [X] T046 [US5] `tool.call_complete` al volver de `MCPRegistry.dispatch` y de `_dispatch_memory_tool`. Fuera `tool.error` y `tool.run_failed`; `tool.approval` y `tool.whitelist_violation` se quedan. Adaptar `apps/api/tests/unit/connectors/test_drop_blank_tools.py`. T039 en verde. _Requisitos: 7.3_
+
+  **Hecho (2026-12-08).** `test_drop_blank_tools.py` no lee eventos de herramienta: nombra `connector_reconcile.tick_failed` en un docstring, que es un cierre de cron. Pasa a T050.
+- [X] T047 [US5] `llm.call_complete` desde `llm_call` (T011), con los campos del contrato y `tenant_id` literal. `_record_call` deja de escribirlo y sigue con la medición. Fuera `llm.all_attempts_exhausted`. Las cinco llamadas directas ya pasan por `llm_call`. T040 en verde; `test_49` y `test_response_model_is_served.py` siguen en verde. _Requisitos: 7.6, 7.7_
+
+  **Hecho (2026-12-08).** `llm_call` deja `current_llm_call()` en un `ContextVar`; `_record_call` le pasa el proveedor y el uso (`served`).
+- [X] T048 [US5] `apps/api/src/nexus_api/core/periodic.py`, nuevo: `run_periodic` y `each_tenant`, con la firma que fijó el inventario de T002. Nunca deja morir el bucle. T041 en verde. _Requisitos: 2.3, 7.4, 7.5_
+
+  **Hecho (2026-12-08).** Sin tareas migradas todavía: eso es la tanda 2 (T049–T053).
 - [ ] T049 [US5] Los dos ayudantes parciales pasan a llamar a `run_periodic`: `wallet_crons._loop` (5 crons) y `reservations_cron.run_for_reservation_tenants` (4), con `pass_over_tenants` sobre `each_tenant`. _Requisitos: 2.3, 7.4, 7.5_
 - [ ] T050 [US5] Migración de las tareas de `apps/worker/src/nexus_worker/streams/*_cron.py` que quedan, según el inventario. Su `<cron>.tick`, `.swept`, `.tick_failed`, `.ok`, `.done`, `.pass` y `.tick_done` pasan a los `counts` del cierre; los eventos de detalle se quedan. `ops.meta_reconciliation` se sigue escribiendo tal cual (T003). _Requisitos: 2.3, 7.4, 7.5, 9.1_
 - [ ] T051 [US5] Lo mismo en `billing/*_cron.py` y `signup/*_cron.py`. _Requisitos: 2.3, 7.4, 7.5_

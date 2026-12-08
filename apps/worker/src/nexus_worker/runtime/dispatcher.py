@@ -74,6 +74,7 @@ from nexus_api.db.models import (
     Channel,
     ChannelStatus,
     Conversation,
+    ConversationStatus,
     Customer,
     Message,
     Tenant,
@@ -82,7 +83,7 @@ from nexus_api.db.models import (
 from nexus_api.db.models.agent import AgentConfig, AgentConfigStatus
 from nexus_api.services import conversation_control, inbox_lifecycle, push_events, reception
 from nexus_api.services.channel_config import gate_audience
-from nexus_api.services.channel_routing import config_agent_enabled, config_role
+from nexus_api.services.channel_routing import config_agent_enabled
 from nexus_api.services.inbox_stream import publish_inbox_event
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -284,6 +285,42 @@ def _no_turn_reason(event: InboundEvent) -> str | None:
     return "reaction" if event.reaction_target_wamid else None
 
 
+def _id(value: Any) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _write_inbound_outcome(
+    *,
+    tenant_id: uuid.UUID,
+    message_id: Any,
+    outcome: str,
+    channel_id: uuid.UUID | None = None,
+    conversation_id: uuid.UUID | None = None,
+    turn_id: uuid.UUID | None = None,
+    agent_id: uuid.UUID | None = None,
+    provider: str | None = None,
+    reason: str | None = None,
+    waiting_reason: str | None = None,
+) -> None:
+    """Spec 096 (requisito 7.1): ``inbound.outcome``, el destino de un entrante
+    (contrato ``events.md`` §1). Uno por mensaje cada vez que se decide: un
+    turno que se reintenta lo vuelve a escribir con el mismo ``turn_id``."""
+    write = log.warning if outcome == "tenant_unknown" else log.info
+    write(
+        "inbound.outcome",
+        tenant_id=str(tenant_id),
+        message_id=_id(message_id),
+        channel_id=_id(channel_id),
+        conversation_id=_id(conversation_id),
+        turn_id=_id(turn_id),
+        agent_id=_id(agent_id),
+        provider=provider,
+        outcome=outcome,
+        reason=reason,
+        waiting_reason=waiting_reason,
+    )
+
+
 _PRIOR_INBOUND_SQL = sa.text(
     "SELECT id, conversation_id FROM messages "
     "WHERE provider_message_id = :wamid AND direction = 'inbound' LIMIT 1"
@@ -333,7 +370,14 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
         # ``tenants`` is global and reading it here keeps one transaction.
         known = await session.scalar(sa.select(Tenant.id).where(Tenant.id == event.tenant_id))
         if known is None:
-            log.warning("pipeline.skipped.tenant_unknown", tenant_id=str(event.tenant_id))
+            # Nada guardado: no hay ``message_id``.
+            _write_inbound_outcome(
+                tenant_id=event.tenant_id,
+                message_id=None,
+                outcome="tenant_unknown",
+                channel_id=event.channel_id,
+                provider=event.provider,
+            )
             return AcceptedInbound(event.tenant_id, event.channel_id, skipped="tenant_unknown")
 
         # The unique index on ``provider_message_id`` carries ``created_at``
@@ -344,6 +388,16 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
                 await session.execute(_PRIOR_INBOUND_SQL, {"wamid": event.provider_message_id})
             ).first()
             if prior is not None:
+                # Antes que «sin turno»: una baja o una reacción repetida es,
+                # ante todo, una entrega repetida.
+                _write_inbound_outcome(
+                    tenant_id=event.tenant_id,
+                    message_id=prior[0],
+                    outcome="duplicate",
+                    channel_id=event.channel_id,
+                    conversation_id=prior[1],
+                    provider=event.provider,
+                )
                 return AcceptedInbound(
                     event.tenant_id,
                     event.channel_id,
@@ -437,6 +491,17 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
         )
         customer_id = customer.id
 
+    if accepted.no_turn:
+        # Tras el commit: el mensaje ya está guardado.
+        _write_inbound_outcome(
+            tenant_id=event.tenant_id,
+            message_id=accepted.message_id,
+            outcome="no_turn",
+            channel_id=event.channel_id,
+            conversation_id=accepted.conversation_id,
+            provider=event.provider,
+            reason=accepted.no_turn,
+        )
     if needs_profile and event.provider in _profile_fetchers:
         await fill_profile(event, customer_id=customer_id)
     return accepted
@@ -609,7 +674,6 @@ async def money_and_model_gate(tenant_id: uuid.UUID) -> tuple[Gate | None, uuid.
     from nexus_api.metering.wallet import allow_channel_turn
 
     if not await allow_channel_turn(tenant_id):
-        log.info("pipeline.skipped.wallet_empty", tenant_id=str(tenant_id))
         return Gate("wallet_empty", "no_balance"), None
 
     from nexus_api.core.llm_proxy import (
@@ -628,8 +692,10 @@ async def money_and_model_gate(tenant_id: uuid.UUID) -> tuple[Gate | None, uuid.
             # configuración del despliegue. Tiene que verse en el log y en las
             # alarmas, y la conversación espera a una persona («Sin modelo
             # disponible») en vez de perderse.
+            # Spec 096: el destino del mensaje va en ``inbound.outcome``; esta
+            # línea es el detalle del error, y sigue en error.
             log.error(
-                "pipeline.skipped.llm_proxy_unavailable",
+                "llm_proxy.unavailable",
                 tenant_id=str(tenant_id),
                 error=exc,
             )
@@ -835,24 +901,27 @@ _WAIT_SENT_SQL = sa.text(
 
 async def _apply_gate(
     turn: _Turn, gate: Gate, *, mark_waiting: bool = True, fresh: bool = True
-) -> None:
+) -> str | None:
     """Una puerta no deja contestar: el motivo, la Bandeja y los avisos.
 
     Todo lo de la base en una transacción; los avisos, después del commit
     (requisitos 2.3 a 2.5, ``contracts/events.md`` §3). ``fresh=False`` es un
     turno que ya se abrió (el modelo falló a mitad): sus mensajes ya están
     atendidos y publicados, y el contacto ya recibió la respuesta neutra.
+
+    Devuelve por qué espera la conversación al acabar, o ``None`` si no espera
+    a nadie (spec 096: el ``waiting_reason`` de ``inbound.outcome``). Lo dice la
+    conversación, no la marca: la marca solo sale cuando una espera empieza.
     """
     ref = turn.ref
     attended = fresh and gate.reason is not None and gate.reason != "out_of_audience"
     mark: inbox_lifecycle.WaitingMark | None = None
-    wait_sent = False
     left_wait = False
     sm = get_sessionmaker()
     async with sm() as session, tenant_scoped_session(session, ref.tenant_id):
         conversation = await session.get(Conversation, ref.conversation_id)
         if conversation is None:  # pragma: no cover - borrada a mitad de turno
-            return
+            return None
         rows = list(
             (
                 await session.execute(
@@ -917,30 +986,13 @@ async def _apply_gate(
                 tool_calls=[],
                 actor_kind="system",
             )
-            wait_sent = True
+        waiting = (
+            conversation.waiting_reason
+            if conversation.status == ConversationStatus.ESCALATED
+            else None
+        )
         await session.flush()
 
-    for msg_row in turn.messages if fresh else []:
-        log.info(
-            "inbound.persisted",
-            tenant_id=str(ref.tenant_id),
-            agent_id=str(turn.agent_id) if turn.agent_id else None,
-            conversation_id=str(ref.conversation_id),
-            channel_id=str(turn.channel_id),
-            message_id=str(msg_row["id"]),
-            gate=gate.reason or gate.skipped,
-        )
-    log.info(
-        f"pipeline.skipped.{gate.skipped}",
-        tenant_id=str(ref.tenant_id),
-        conversation_id=str(ref.conversation_id),
-        turn_id=str(ref.turn_id),
-        reason=gate.reason,
-        channel_role=config_role(turn.channel_config)
-        if gate.skipped == "send_only_channel"
-        else None,
-        wait_message=wait_sent,
-    )
     if mark is not None:
         await inbox_lifecycle.announce_waiting(mark)
     if left_wait:
@@ -978,6 +1030,7 @@ async def _apply_gate(
                 tenant_id=str(ref.tenant_id),
                 error=exc,
             )
+    return waiting
 
 
 async def _open_turn(turn: _Turn) -> None:
@@ -1007,15 +1060,6 @@ async def _open_turn(turn: _Turn) -> None:
         # Spec 056 (8.1): ya no espera; su aviso pasa a atendido, tras el commit.
         await inbox_lifecycle.mark_waiting_handled(ref.tenant_id, [ref.conversation_id])
     for msg_row in turn.messages:
-        log.info(
-            "inbound.persisted",
-            tenant_id=str(ref.tenant_id),
-            agent_id=str(turn.agent_id) if turn.agent_id else None,
-            conversation_id=str(ref.conversation_id),
-            channel_id=str(turn.channel_id),
-            message_id=str(msg_row["id"]),
-            gate="open",
-        )
         await publish_inbox_event(
             None,
             tenant_id=ref.tenant_id,
@@ -1192,10 +1236,37 @@ def _skipped_payload(turn: _Turn, gate: Gate, **extra: Any) -> dict[str, Any]:
     return payload
 
 
+def _write_turn_outcomes(
+    turn: _Turn, outcome: str, *, reason: str | None = None, waiting_reason: str | None = None
+) -> None:
+    """``inbound.outcome`` de cada mensaje del turno (spec 096, requisito 7.1)."""
+    ref = turn.ref
+    for msg_row in turn.messages:
+        _write_inbound_outcome(
+            tenant_id=ref.tenant_id,
+            message_id=msg_row["id"],
+            outcome=outcome,
+            channel_id=turn.channel_id,
+            conversation_id=ref.conversation_id,
+            turn_id=ref.turn_id,
+            agent_id=turn.agent_id,
+            provider=turn.channel_provider,
+            reason=reason,
+            waiting_reason=waiting_reason,
+        )
+
+
 async def _run_claimed(ref: turns.TurnRef, *, pipeline: Any, provider: str) -> _Outcome:
     turn = await _load_turn(ref)
     if turn is None:
-        log.warning("pipeline.skipped.tenant_unknown", tenant_id=str(ref.tenant_id))
+        # El negocio o la conversación ya no están: sin canal ni turno que contar.
+        for message_id in ref.message_ids:
+            _write_inbound_outcome(
+                tenant_id=ref.tenant_id,
+                message_id=message_id,
+                outcome="tenant_unknown",
+                conversation_id=ref.conversation_id,
+            )
         return _Outcome({"skipped": "tenant_unknown"}, "gated", None)
     # Spec 096 (2.1): desde aquí se sabe el canal, y va en toda línea del turno.
     # El latido (``keep_alive``) se creó antes: lleva el negocio, no el canal.
@@ -1221,7 +1292,8 @@ async def _run_loaded(ref: turns.TurnRef, turn: _Turn, *, pipeline: Any, provide
     if gate is None:
         gate, partner_id = await money_and_model_gate(ref.tenant_id)
     if gate is not None:
-        await _apply_gate(turn, gate)
+        waiting = await _apply_gate(turn, gate)
+        _write_turn_outcomes(turn, "gated", reason=gate.skipped, waiting_reason=waiting)
         return _Outcome(_skipped_payload(turn, gate), "gated", gate.reason)
 
     # WP-20 — presupuesto, ANTES de abrir el turno: es el único punto en el
@@ -1240,9 +1312,13 @@ async def _run_loaded(ref: turns.TurnRef, turn: _Turn, *, pipeline: Any, provide
         warned = await apply_hard_cutoff(
             tenant_id=ref.tenant_id, conversation_id=ref.conversation_id, verdict=budget
         )
+        # La conversación espera por el propio corte (``turn_limit``), no por
+        # ``_apply_gate``.
+        _write_turn_outcomes(turn, "gated", reason=gate.skipped, waiting_reason=gate.reason)
         return _Outcome(_skipped_payload(turn, gate, handoff_sent=warned), "gated", gate.reason)
 
     await _open_turn(turn)
+    _write_turn_outcomes(turn, "turn")
     if partner_id is not None:
         from nexus_api.core.llm_proxy import llm_proxy_partner_scope
 
@@ -1411,15 +1487,34 @@ async def _run_graph(
                 ],
             }
         )
+    outcome, reason = _run_outcome(final)
     log.info(
         "pipeline.run.done",
         tenant_id=str(ref.tenant_id),
         turn_id=str(ref.turn_id),
         intent=final.get("intent"),
         response_present=bool(final.get("response")),
+        outcome=outcome,
+        reason=reason,
     )
     out: dict[str, Any] = final
     return out
+
+
+def _run_outcome(final: dict[str, Any]) -> tuple[str, str | None]:
+    """Cómo acabó una pasada del grafo: ``replied``, ``llm_failed`` o
+    ``handoff``, y el motivo con que la conversación pasa a una persona.
+
+    Requisito 1.5: el modelo (o su proveedor) falló sin recuperación. Spec 047
+    (T140): un turno enrutado también puede acabar en ``handoff`` con su motivo
+    (sin modelo, tope del turno, escalado). Solo se toman los motivos del
+    router; cualquier otro es un fallo del proveedor. Spec 096: lo mismo va en
+    ``pipeline.run.done``."""
+    failure = final.get("turn_failure")
+    if isinstance(failure, dict) and failure.get("kind") in ("llm_failed", "handoff"):
+        given = failure.get("reason")
+        return str(failure["kind"]), given if given in _ROUTER_REASONS else "provider_failure"
+    return "replied", None
 
 
 async def _close_turn(turn: _Turn, final: dict[str, Any]) -> _Outcome:
@@ -1434,12 +1529,9 @@ async def _close_turn(turn: _Turn, final: dict[str, Any]) -> _Outcome:
     # ``handoff`` with its own reason (no model, turn limit, escalated). Only
     # the reasons the router gives are taken; anything else is a provider
     # failure, as before. Today's agents never carry a reason.
-    failure = final.get("turn_failure")
-    reason: str | None = None
-    if isinstance(failure, dict) and failure.get("kind") in ("llm_failed", "handoff"):
-        given = failure.get("reason")
-        reason = given if given in _ROUTER_REASONS else "provider_failure"
-        await _apply_gate(turn, Gate(str(failure["kind"]), reason), fresh=False)
+    outcome, reason = _run_outcome(final)
+    if outcome != "replied":
+        await _apply_gate(turn, Gate(outcome, reason), fresh=False)
 
     # Bloque C — the briefing was delivered: clear ``takeover_context`` so the
     # next turn doesn't replay it. Outside the pipeline on purpose: a failure

@@ -57,7 +57,7 @@ from typing import Any, Final, Generic, Protocol, TypeVar, cast
 
 import structlog
 from nexus_api.core.errors import IsolationViolation
-from nexus_api.core.llm_call import llm_call
+from nexus_api.core.llm_call import current_llm_call, llm_call
 from nexus_api.core.llm_proxy import (
     apply_litellm_proxy_kwargs,
     proxy_required,
@@ -2027,24 +2027,23 @@ class LiteLLMProvider:
     ) -> None:
         """Telemetry + metering of one provider invocation.
 
-        Shared by the buffered and the streaming path. One INFO event here
-        gives the whole latency picture — where turn time goes and whether
-        the Anthropic prompt cache is actually hitting (``cache_read`` > 0;
-        if it is always zero, caching is not working and that alone
-        explains slow turns).
+        Shared by the buffered and the streaming path. The closing event
+        ``llm.call_complete`` is no longer written here, once per attempt:
+        spec 096 writes it once per logical call, from ``llm_call``. What
+        this attempt reported (the real provider, its tokens — ``cache_read``
+        > 0 says the prompt cache hit — and whether it carried tools) goes to
+        that open call.
         """
         hop = current_hop()
         deployment = hop.deployment if hop is not None else None
-        log.info(
-            "llm.call_complete",
-            tenant_id=str(tenant_id),
-            role=role,
-            task=task,
-            model=model,
-            elapsed_ms=elapsed_ms,
-            has_tools=has_tools,
-            **usage_counts,
-        )
+        call = current_llm_call()
+        if call is not None:
+            call.served(
+                provider=deployment.provider if deployment is not None else provider_of(model),
+                usage=usage_counts,
+                has_tools=has_tools,
+                task=task,
+            )
         # WP-05: llm_call_ms + llm_tokens_total (the cache-read ratio panel
         # derives from these counters). Never raises.
         record_llm_call(model=model, role=role, duration_ms=elapsed_ms, usage=usage_counts)
@@ -2206,12 +2205,7 @@ class LLMRouter:
                     call.answered(model=model)
                     return value
             assert last_exc is not None  # the loop ran at least once
-            log.error(
-                "llm.all_attempts_exhausted",
-                tenant_id=str(tenant_id),
-                role=role,
-                models=list(models),
-            )
+            # Spec 096: ``llm_call`` cierra la llamada como ``exhausted``.
             raise last_exc
 
     def _model_chain(self, primary: str, extra: Sequence[str] = ()) -> tuple[str, ...]:

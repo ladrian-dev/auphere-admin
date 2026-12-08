@@ -107,6 +107,43 @@ does NOT retry on callback errors — see ``dispatch`` below).
 """
 
 
+def _tool_error_code(exc: BaseException) -> str | None:
+    """El código de un fallo de herramienta, si lo trae (el suyo o el de su causa)."""
+    for candidate in (exc, exc.__cause__):
+        code = getattr(candidate, "code", None)
+        if isinstance(code, int | str) and not isinstance(code, bool) and code != "":
+            return str(code)
+    return None
+
+
+def _write_tool_closing(
+    tenant_id: Any, name: str, outcome: str, started: float, failure: BaseException | None
+) -> None:
+    """``tool.call_complete`` (contrato ``events.md`` §3). Sin argumentos ni
+    respuesta; con ``error``, solo tipo y código: la excepción viene de la zona
+    sin texto, así que su mensaje no sale."""
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    if outcome == "error" and failure is not None:
+        log.warning(
+            "tool.call_complete",
+            tenant_id=str(tenant_id),
+            tool=name,
+            outcome=outcome,
+            duration_ms=duration_ms,
+            error=failure,
+            error_code=_tool_error_code(failure),
+        )
+        return
+    write = log.warning if outcome in ("not_in_whitelist", "unknown_tool") else log.info
+    write(
+        "tool.call_complete",
+        tenant_id=str(tenant_id),
+        tool=name,
+        outcome=outcome,
+        duration_ms=duration_ms,
+    )
+
+
 class MCPRegistry:
     def __init__(
         self,
@@ -245,87 +282,101 @@ class MCPRegistry:
           so it's loud — silently skipping would mask a misconfiguration.
         """
         tenant_id = require_current_tenant()
-        wl = set(whitelist)
-        if name not in wl:
-            record_isolation_event(
-                ISOLATION_TOOL_WHITELIST_VIOLATION,
-                tenant_id,
-                {"tool": name, "whitelist": sorted(wl)},
-            )
-            log.warning(
-                "tool.whitelist_violation",
-                tenant_id=str(tenant_id),
-                tool=name,
-            )
-            raise ToolNotInWhitelist(
-                f"tool {name!r} is not in the active whitelist for tenant {tenant_id}"
-            )
-
-        tool = self._tools.get(name)
-        if tool is None:
-            raise ToolError(f"tool {name!r} is not registered in the MCP runtime")
-
-        # ── dry_run gate (ADR-020 Phase 3) ───────────────────────────────
-        # When the registry is in dry_run mode (QA Playground) and the
-        # tool declares any side_effects, we MUST NOT actually invoke it.
-        # The agent receives a synthetic envelope that lets the
-        # conversation continue, and the operator-side audit table gets
-        # one row per blocked attempt so the QA UI can show what would
-        # have happened in a real run.
-        if self._dry_run and tool.side_effects:
-            synthetic = make_envelope(
-                tool=name,
-                tenant_id=tenant_id,
-                args=dict(args),
-                result={
-                    "ok": True,
-                    "blocked_by": "dry_run",
-                    "side_effects_declared": list(tool.side_effects),
-                    "note": (
-                        "QA Playground intercepted this tool call. No real "
-                        "side effect was performed."
-                    ),
-                },
-                status="skipped:dry_run",
-            )
-            if self._dry_run_audit is not None:
-                # Audit before returning so the operator sees the row even
-                # if the agent's run errors out later in the turn.
-                try:
-                    await self._dry_run_audit(name, dict(args), synthetic)
-                except Exception:
-                    # Audit MUST NOT take down the conversation — log
-                    # loudly and move on. The contract is best-effort
-                    # persistence; the gate itself (no real call) holds
-                    # regardless.
-                    log.exception(
-                        "dry_run_audit_callback_failed",
-                        tool=name,
-                        tenant_id=str(tenant_id),
-                    )
-            record_invocation(name)
-            return synthetic
-
-        record_invocation(name)
         started = time.perf_counter()
-        # Spec 096 (criterio 4.4): la validación de los argumentos y la
-        # ejecución pueden fallar con el texto del cliente en el mensaje.
-        # Dentro de la zona, ningún log escribe ese texto, y la excepción que
-        # sale queda marcada para los logs de fuera.
-        with no_text_zone():
-            try:
-                envelope = await tool.invoke(args)
-            except ToolError:
-                record_error(name, "ToolError")
-                raise
-            except Exception as exc:
-                record_error(name, type(exc).__name__)
-                log.exception("tool.run_failed", tool=name, tenant_id=str(tenant_id))
-                raise ToolError(f"tool {name!r} failed: {exc}") from exc
-            finally:
-                elapsed_ms = int((time.perf_counter() - started) * 1000)
-                record_latency(name, elapsed_ms)
-        return envelope
+        # Spec 096 (requisito 7.3): un ``tool.call_complete`` por llamada, salga
+        # como salga. Cada rama pone su ``outcome`` antes de volver o lanzar.
+        outcome = "error"
+        failure: BaseException | None = None
+        try:
+            wl = set(whitelist)
+            if name not in wl:
+                record_isolation_event(
+                    ISOLATION_TOOL_WHITELIST_VIOLATION,
+                    tenant_id,
+                    {"tool": name, "whitelist": sorted(wl)},
+                )
+                log.warning(
+                    "tool.whitelist_violation",
+                    tenant_id=str(tenant_id),
+                    tool=name,
+                )
+                outcome = "not_in_whitelist"
+                raise ToolNotInWhitelist(
+                    f"tool {name!r} is not in the active whitelist for tenant {tenant_id}"
+                )
+
+            tool = self._tools.get(name)
+            if tool is None:
+                outcome = "unknown_tool"
+                raise ToolError(f"tool {name!r} is not registered in the MCP runtime")
+
+            # ── dry_run gate (ADR-020 Phase 3) ───────────────────────────
+            # When the registry is in dry_run mode (QA Playground) and the
+            # tool declares any side_effects, we MUST NOT actually invoke it.
+            # The agent receives a synthetic envelope that lets the
+            # conversation continue, and the operator-side audit table gets
+            # one row per blocked attempt so the QA UI can show what would
+            # have happened in a real run.
+            if self._dry_run and tool.side_effects:
+                synthetic = make_envelope(
+                    tool=name,
+                    tenant_id=tenant_id,
+                    args=dict(args),
+                    result={
+                        "ok": True,
+                        "blocked_by": "dry_run",
+                        "side_effects_declared": list(tool.side_effects),
+                        "note": (
+                            "QA Playground intercepted this tool call. No real "
+                            "side effect was performed."
+                        ),
+                    },
+                    status="skipped:dry_run",
+                )
+                if self._dry_run_audit is not None:
+                    # Audit before returning so the operator sees the row even
+                    # if the agent's run errors out later in the turn.
+                    try:
+                        await self._dry_run_audit(name, dict(args), synthetic)
+                    except Exception:
+                        # Audit MUST NOT take down the conversation — log
+                        # loudly and move on. The contract is best-effort
+                        # persistence; the gate itself (no real call) holds
+                        # regardless.
+                        log.exception(
+                            "dry_run_audit_callback_failed",
+                            tool=name,
+                            tenant_id=str(tenant_id),
+                        )
+                record_invocation(name)
+                outcome = "dry_run"
+                return synthetic
+
+            record_invocation(name)
+            invoked = time.perf_counter()
+            # Spec 096 (criterio 4.4): la validación de los argumentos y la
+            # ejecución pueden fallar con el texto del cliente en el mensaje.
+            # Dentro de la zona, ningún log escribe ese texto, y la excepción
+            # que sale queda marcada para los logs de fuera (el cierre de
+            # abajo, también).
+            with no_text_zone():
+                try:
+                    envelope = await tool.invoke(args)
+                except ToolError:
+                    record_error(name, "ToolError")
+                    raise
+                except Exception as exc:
+                    record_error(name, type(exc).__name__)
+                    raise ToolError(f"tool {name!r} failed: {exc}") from exc
+                finally:
+                    record_latency(name, int((time.perf_counter() - invoked) * 1000))
+            outcome = "ok"
+            return envelope
+        except BaseException as exc:
+            failure = exc
+            raise
+        finally:
+            _write_tool_closing(tenant_id, name, outcome, started, failure)
 
     async def dispatch_internal(
         self,

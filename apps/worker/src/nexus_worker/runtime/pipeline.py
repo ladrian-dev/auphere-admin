@@ -73,6 +73,7 @@ from nexus_api.core.respond_profiles import can_run
 from nexus_api.core.tenant_context import (
     conversation_context,
     customer_context,
+    get_current_tenant,
     tenant_context,
     tenant_scoped_session,
 )
@@ -1839,6 +1840,13 @@ def _tool_result_content(envelope: dict[str, Any]) -> str:
     return text
 
 
+def _tenant_for_log() -> str | None:
+    """El negocio del turno en curso, como texto, para los cierres que lo piden
+    explícito (contrato ``events.md``)."""
+    tenant_id = get_current_tenant()
+    return str(tenant_id) if tenant_id is not None else None
+
+
 async def _dispatch_memory_tool(
     memory_tool: NexusPostgresMemoryTool,
     call: ToolCall,
@@ -1862,13 +1870,23 @@ async def _dispatch_memory_tool(
     """
     # Spec 096 (criterio 4.4): lo que falle aquí puede llevar el contenido de
     # la memoria del cliente en el mensaje.
+    started = time.perf_counter()
     with no_text_zone():
         try:
             result_content = await memory_tool.call(call.arguments)
-        except Exception as exc:  # pragma: no cover — defence in depth
+        except Exception as exc:
             log.exception(
                 "memory.unhandled_exception",
                 intent=intent,
+                error=exc,
+            )
+            # Spec 096 (requisito 7.3): el cierre de la llamada, sin mensaje.
+            log.warning(
+                "tool.call_complete",
+                tenant_id=_tenant_for_log(),
+                tool=_MEMORY_TOOL_NAME,
+                outcome="error",
+                duration_ms=int((time.perf_counter() - started) * 1000),
                 error=exc,
             )
             message = (
@@ -1884,6 +1902,13 @@ async def _dispatch_memory_tool(
             }
             return envelope, message
 
+    log.info(
+        "tool.call_complete",
+        tenant_id=_tenant_for_log(),
+        tool=_MEMORY_TOOL_NAME,
+        outcome="ok",
+        duration_ms=int((time.perf_counter() - started) * 1000),
+    )
     # Memory tool result content is a string by contract (the SDK type is
     # ``str | list[content blocks]``; our subclass always returns str).
     text = result_content if isinstance(result_content, str) else str(result_content)
@@ -1983,7 +2008,8 @@ async def _dispatch_tool(
             "result": {},
         }
     except ToolError as exc:
-        log.warning("tool.error", tool=call.name, intent=intent, error=exc)
+        # Spec 096: el registro ya escribió su ``tool.call_complete`` con
+        # ``outcome=error``; aquí solo se arma lo que lee el modelo.
         failed: dict[str, Any] = {
             "tool": call.name,
             "intent": intent,

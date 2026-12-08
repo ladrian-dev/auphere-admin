@@ -27,11 +27,12 @@ Servicio: `runner`. Negocio: siempre (el de la entrada del stream, también con
 | Campo | Cuándo | Valor |
 |---|---|---|
 | `tenant_id` | siempre | UUID |
-| `message_id` | siempre | UUID del mensaje guardado |
+| `message_id` | siempre que se guardó (no con `tenant_unknown` al guardar) | UUID del mensaje guardado |
 | `channel_id` | si se conoce | UUID |
 | `conversation_id` | si se conoce | UUID |
 | `turn_id` | con `turn` o `gated` | UUID |
-| `provider` | si se conoce | `meta`, `instagram`, `messenger`, `tiktok` |
+| `agent_id` | con `turn` o `gated`, si el número tiene agente | UUID (lo llevaba `inbound.persisted`, garantía 6 de la 047) |
+| `provider` | si se conoce | el `provider` del canal: `meta`, `meta_instagram`, `meta_messenger`, `tiktok` |
 | `outcome` | siempre | ver abajo |
 | `reason` | con `gated` y `no_turn` | código de la lista |
 | `waiting_reason` | con `gated`, si la conversación queda esperando | código |
@@ -44,15 +45,23 @@ Servicio: `runner`. Negocio: siempre (el de la entrada del stream, también con
 | `no_turn` | Se guarda sin turno | `opted_out`, `reaction` |
 | `tenant_unknown` | El negocio o la conversación no existen | — |
 
+**Un turno que se reintenta** (mismo `turn_id`) vuelve a decidir el destino de
+sus mensajes y lo vuelve a escribir: se cuenta por `message_id` distinto. Una
+entrega repetida del stream escribe `duplicate` y, si su turno no había
+corrido, después `turn` o `gated`.
+
 **Sustituye a:** `pipeline.skipped.<motivo>` (los de la puerta y
-`tenant_unknown`) e `inbound.persisted`. La fila de `inbound.persisted` del
+`tenant_unknown`) e `inbound.persisted`. El `pipeline.skipped.llm_proxy_unavailable`
+en error pasa a `llm_proxy.unavailable`, también en error: es el detalle de un
+fallo de configuración del despliegue, no el destino del mensaje. La fila de `inbound.persisted` del
 catálogo de la 047 queda con una nota: ya no se emite.
 
 **Los tres finales de turno** que hoy salen por el mismo camino no son el
 destino de un mensaje, sino cómo acabó un turno que ya entró:
 
 - `llm_failed` y `handoff` pasan a un campo `outcome` (`replied`, `llm_failed`,
-  `handoff`) del evento `pipeline.run.done` que ya existe;
+  `handoff`) del evento `pipeline.run.done` que ya existe, con el motivo con
+  que la conversación pasa a una persona en `reason`;
 - `turn_failed` ya lo cuenta `turn.failed`, que se queda como está.
 
 **Fuera:** los descartes del webhook antes de encolar (`webhook.*.dedupe_*`,
@@ -69,7 +78,7 @@ enviado o falla para siempre. Servicio: `egress`. Negocio: siempre.
 | `tenant_id` | siempre | UUID |
 | `message_id` | siempre | UUID |
 | `channel_id` | si se conoce | UUID |
-| `provider` | si se conoce | `meta`, `instagram`, `messenger`, `tiktok` |
+| `provider` | si se conoce | el `provider` del canal: `meta`, `meta_instagram`, `meta_messenger`, `tiktok` |
 | `kind` | si se conoce | `text`, `template`, `media`, `reaction` |
 | `template` | con plantilla | nombre de la plantilla |
 | `attempts` | siempre | entero |
@@ -77,6 +86,7 @@ enviado o falla para siempre. Servicio: `egress`. Negocio: siempre.
 | `provider_message_id` | con `sent` | seudónimo (lleva el teléfono dentro, ver log-record §4) |
 | `outcome` | siempre | ver abajo |
 | `error` | con un fallo del proveedor | `kind`, `code` (código de Meta o estado HTTP), `message` |
+| `meta_subcode`, `fbtrace_id` | con un fallo del proveedor que los trae | el subcódigo y la traza de Meta, para diagnosticar un rechazo y abrirle un caso (los llevaba `meta_social_refused`) |
 
 | `outcome` | Sustituye a |
 |---|---|
