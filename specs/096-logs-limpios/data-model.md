@@ -116,9 +116,13 @@ nada que migrar.
   (research R8). Es aceptable: el mismo fallo lo registran a la vez el pool de
   conexiones y los demás servicios fuera de cualquier zona, y el filtro los ve.
 - El texto de una excepción que se guarda antes en una variable
-  (`msg = str(exc)` y después `detail=msg`): el barrido estático
-  (`test_096_log_calls_pass_no_exception_text.py`) solo ve la expresión que va
-  en la llamada. Fuera de una zona sin texto, lo que quede así solo lo cubre la
-  red de dígitos.
+  (`msg = str(exc)` y después `detail=msg`). **Enmienda del 2026-12-08**: el
+  barrido (`test_096_log_calls_pass_no_exception_text.py`) ya ve el alias
+  dentro del mismo cuerpo, también en varios pasos y en un campo de un objeto
+  (`msg.last_error`). Encontró ocho llamadas así, que pasan a `error=exc`.
+  Queda lo que cruza de una función a otra (un texto que se devuelve, o que
+  se guarda en la base y se lee después) y el texto en el formato
+  (`log.x("… %s", exc)`): fuera de una zona sin texto, eso solo lo cubre la red
+  de dígitos.
 - Los correos de usuarios de la consola y del panel (`console_user`, `email`,
   `operator`): son personas, pero no clientes finales, y no entran en esta spec.

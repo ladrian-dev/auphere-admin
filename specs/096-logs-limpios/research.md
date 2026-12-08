@@ -219,6 +219,17 @@ excepción (`[parameters: …]`), y con este procesador acabaría en
 `error.message`. Los tres pasan a `hide_parameters=True`, y la prueba 8.3 añade
 un fallo de base de datos con el centinela.
 
+**Enmienda del 2026-12-08: `hide_parameters` no basta.** Comprobado contra el
+Postgres local con el motor de la aplicación:
+
+- una restricción única repite la fila en `DETAIL`;
+- un `CAST` que falla en el servidor la cita en la primera línea;
+- asyncpg la cita si no puede codificar el argumento (`DataError`, 22000).
+
+La prueba de T018 no lo veía: su caso usaba un valor demasiado largo, que no se
+repite. La cadena resume ahora esos errores (contrato `log-record.md` §2,
+«Errores de Postgres»), y T018 lleva un quinto caso con el driver de verdad.
+
 ## R6. La versión
 
 **Hoy.** Los dos despliegues ya pasan `--build-arg NEXUS_GIT_SHA="$SHA"` a las

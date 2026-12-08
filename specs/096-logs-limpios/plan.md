@@ -313,7 +313,7 @@ importar `nexus_worker`).
 | Qué | Por qué hace falta | Alternativa más simple descartada |
 |---|---|---|
 | `run_periodic` y la migración de más de 40 bucles | Es la única forma de que **toda** pasada deje un cierre (7.4, CE-006), con la agrupación (7.5) en un solo sitio | Añadir el evento en cada bucle: más de 40 copias que divergen, como ya divergen hoy los `tick` |
-| `hide_parameters=True` | Sin él, un `INSERT` fallido mete el texto y el número del mensaje en `error.message` (1.7) | Enmascarar el SQL en la cadena: no ve nombres ni textos |
+| `hide_parameters=True`, y el resumen de los errores de Postgres en la cadena (enmienda del 2026-12-08) | Sin él, un `INSERT` fallido mete el texto y el número del mensaje en `error.message` (1.7). Y aun con él, Postgres repite la fila en su propio mensaje (`DETAIL`), así que la cadena deja solo el tipo, el `sqlstate` y los nombres | Enmascarar el SQL en la cadena: no ve nombres ni textos |
 | Sacar el escáner de `test_49` a un módulo de ayuda | Dos barridos con las mismas reglas y un solo escáner, para que no diverjan | Copiar el escáner en la prueba nueva |
 | Cambiar de nombre campos en unas 30 llamadas | El procesador decide por nombre; un nombre que no dice lo que lleva (`detail` con un `mid`, `phone` con el número de Auphere) lo engaña | Detectar por forma: el número del negocio y el del cliente son idénticos |
 | `docs/logs.md` | El subsistema no tenía documento, y la regla del repo es leerlo antes de tocarlo | Dejarlo solo en la spec: una spec se congela; el documento sigue vivo |

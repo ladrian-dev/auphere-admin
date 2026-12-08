@@ -179,6 +179,47 @@ def _skeleton(exc: BaseException) -> str:
     return "".join(out)
 
 
+# Clases de SQLSTATE cuyo mensaje no repite valores de una fila, y que se
+# registran tal cual: conexión (08), autorización (28: el filtro de prod busca
+# ``password authentication failed``, research R8), transacción (40), recursos
+# (53), intervención del operador (57) y sistema (58).
+_DB_TEXT_KEPT = frozenset({"08", "28", "40", "53", "57", "58"})
+_DB_NAMED = ("constraint_name", "table_name", "column_name")
+
+
+def _database_summary(exc: BaseException) -> str | None:
+    """Lo que se dice de un error de Postgres que puede repetir la fila.
+
+    ``hide_parameters`` oculta los parámetros, pero Postgres repite el valor
+    rechazado en su propio mensaje (``DETAIL: Key (phone)=(…)``, ``Failing row
+    contains (…)``, ``invalid input syntax for type uuid: "…"``), y SQLAlchemy
+    lo copia. Si algo de la cadena trae un ``sqlstate`` de otra clase que las de
+    ``_DB_TEXT_KEPT``, se queda lo que el driver da con nombre: su tipo, el
+    ``sqlstate``, la restricción, la tabla y la columna. ``None`` si no.
+    """
+    sqlstate: str | None = None
+    driver: BaseException | None = None
+    named: dict[str, str] = {}
+    for e in _chain(exc):
+        state = getattr(e, "sqlstate", None)
+        if not isinstance(state, str) or not state:
+            continue
+        if state[:2] in _DB_TEXT_KEPT:
+            return None
+        sqlstate = sqlstate or state
+        if driver is None or not type(e).__module__.startswith("sqlalchemy"):
+            driver = e
+        for attr in _DB_NAMED:
+            value = getattr(e, attr, None)
+            if isinstance(value, str) and value and attr not in named:
+                named[attr] = value
+    if driver is None:
+        return None
+    parts = [_kind(type(driver)), f"sqlstate={sqlstate}"]
+    parts += [f"{attr.removesuffix('_name')}={named[attr]}" for attr in _DB_NAMED if attr in named]
+    return " ".join(parts)
+
+
 def _live_exception(value: Any) -> BaseException | None:
     """La excepción de ``exc_info``: ``True``, una tupla o la excepción."""
     if isinstance(value, BaseException):
@@ -201,6 +242,7 @@ def error_fields(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
 
     exc = live if live is not None else given if isinstance(given, BaseException) else None
     no_text = in_no_text_zone() or (exc is not None and chain_is_marked(exc))
+    database = None if exc is None or no_text else _database_summary(exc)
 
     if exc is not None:
         kind = _kind(type(exc))
@@ -213,6 +255,8 @@ def error_fields(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
         message = ""
     elif given is not None and not isinstance(given, BaseException):
         message = str(given)
+    elif database is not None:
+        message = database
     elif exc is not None:
         message = str(exc)
     else:
@@ -220,7 +264,8 @@ def error_fields(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
 
     if live is None:
         stack = ""
-    elif no_text:
+    elif no_text or database is not None:
+        # ``exc`` es ``live`` cuando hay una viva: el resumen ya es el suyo.
         stack = _skeleton(live)
     else:
         stack = "".join(traceback.format_exception(type(live), live, live.__traceback__))
@@ -244,7 +289,9 @@ def _coerce(value: Any, no_text: bool) -> Any:
         return {k: _coerce(v, no_text) for k, v in value.items()}
     if isinstance(value, list | tuple | set | frozenset):
         return [_coerce(v, no_text) for v in value]
-    if isinstance(value, BaseException) and (no_text or chain_is_marked(value)):
+    if isinstance(value, BaseException) and (
+        no_text or chain_is_marked(value) or _database_summary(value) is not None
+    ):
         return _kind(type(value))
     return str(value)
 

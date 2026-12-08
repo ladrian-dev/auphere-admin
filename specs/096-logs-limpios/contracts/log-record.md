@@ -26,8 +26,8 @@ nunca con claves con punto.
 | Campo | Tipo | Qué es |
 |---|---|---|
 | `error.kind` | texto | Nombre cualificado del tipo de excepción; sin excepción, el argumento `error_kind`, o el nombre del evento |
-| `error.message` | texto | `str(exc)` con el Requisito 1 aplicado; **vacío** dentro de una zona sin texto |
-| `error.stack` | texto | Traza completa con el Requisito 1 aplicado; vacía si no hubo excepción viva; **solo marcos y tipos** dentro de una zona sin texto |
+| `error.message` | texto | `str(exc)` con el Requisito 1 aplicado; **vacío** dentro de una zona sin texto; con un **error de Postgres que puede repetir la fila** en la cadena, solo lo que el driver da con nombre: su tipo, `sqlstate`, restricción, tabla y columna |
+| `error.stack` | texto | Traza completa con el Requisito 1 aplicado; vacía si no hubo excepción viva; **solo marcos y tipos** dentro de una zona sin texto o con ese error de Postgres en la cadena |
 | `error.code` | texto | El argumento `error_code`: código del proveedor (Meta, OpenAI, Anthropic, Stripe) o uno propio |
 
 **Zona sin texto** (criterio 4.4): mientras se ejecuta una herramienta, se
@@ -49,6 +49,18 @@ Cómo se pasa un error desde el código:
 | `error_code="131026"` | Un código del proveedor o propio |
 
 Ninguna línea lleva ya el campo `exception` que escribía `format_exc_info`.
+
+**Errores de Postgres** (enmienda del 2026-12-08). `hide_parameters` oculta los
+parámetros, pero el valor rechazado vuelve en el texto de la excepción por
+otros caminos: Postgres lo repite en `DETAIL` (`Key (phone)=(…) already
+exists`, `Failing row contains (…)`) o en la primera línea (`invalid input
+syntax for type uuid: "…"`), y asyncpg lo cita si no puede codificar un
+argumento (`invalid input for query argument $1: '…'`). Por eso, si algo de la
+cadena trae un `sqlstate`, se resume como arriba. Se exceptúan las clases que
+no repiten datos y se leen tal cual: conexión (08), autorización (28, el filtro
+`password authentication failed` de R8), transacción (40), recursos (53),
+operador (57) y sistema (58). La misma excepción en otro campo sale como su
+tipo.
 
 ## 3. `http.request` (solo la API)
 

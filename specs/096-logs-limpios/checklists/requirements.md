@@ -59,4 +59,7 @@
 - Enmiendas al implementar (2026-12-08):
   - `event` sale de los campos exentos (`data-model.md` §2): en `logging` estándar es el mensaje formateado y puede llevar un teléfono.
   - El arnés de T016 va por defecto por el camino de producción (ventana de 3000 ms: guardar, programar y `execute_due_turn`), y también sin ventana.
+  - `hide_parameters` no basta: Postgres repite la fila en su mensaje. La cadena resume los errores de Postgres que pueden repetirla: tipo, `sqlstate` y nombres (`log-record.md` §2). Las clases 08, 28, 40, 53, 57 y 58 conservan su texto, por la alarma de R8.
+  - El barrido de T019 mira también los parámetros con tipo de excepción, `getattr(e, "message")` y los alias dentro del mismo cuerpo (`data-model.md` §5).
+  - Las lecturas de código del proveedor junto a `error=exc` pasan a `error_code=`, y quedan en `error.code` (contrato §2, T026).
 - Pasaron `/speckit-plan`, `/speckit-tasks` y `/speckit-analyze`; queda una decisión abierta para Luis (paso 5 del despliegue: prod antes de `main`), que no bloquea staging.

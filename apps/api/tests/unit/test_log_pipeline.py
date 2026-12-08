@@ -19,6 +19,7 @@ from typing import Any
 
 import asyncpg
 import pytest
+import sqlalchemy.exc as sa_exc
 import structlog
 from pydantic import BaseModel
 
@@ -281,6 +282,27 @@ def test_a_standard_logging_exception_has_the_error_object() -> None:
     assert "exc_info" not in line
 
 
+def test_a_standard_logging_error_in_extra_becomes_the_error_object() -> None:
+    """``extra={"error": exc}`` (``multimodal/processor.py``) llega por
+    ``ExtraAdder`` y sale como el objeto ``error``, no como texto suelto."""
+    with capture_rendered() as out:
+        logging.getLogger("nexus.demo").warning(
+            "media_processor.unexpected_error", extra={"media_kind": "audio", "error": _exc()}
+        )
+    line = out.lines[-1]
+    assert line["error"]["kind"] == "ValueError"
+    assert line["error"]["message"] == SECRET
+    assert line["media_kind"] == "audio"
+
+
+def _exc() -> ValueError:
+    try:
+        _boom()
+    except ValueError as exc:
+        return exc
+    raise AssertionError("unreachable")
+
+
 def test_uvicorn_lines_reach_the_chain() -> None:
     with capture_rendered() as out:
         logging.getLogger("uvicorn.error").warning("arranque raro")
@@ -296,6 +318,102 @@ def test_the_database_password_failure_text_stays_in_the_line() -> None:
     with capture_rendered() as out:
         structlog.get_logger().error("db.connect_failed", error=exc)
     assert "password authentication failed" in out.text
+
+
+def test_a_wrapped_database_password_failure_keeps_its_text_too() -> None:
+    """La conexión llega envuelta por SQLAlchemy: la clase 28 no se resume."""
+    inner = asyncpg.InvalidPasswordError('password authentication failed for user "nexus"')
+    exc = sa_exc.OperationalError("SELECT 1", None, inner, hide_parameters=True)
+    with capture_rendered() as out:
+        structlog.get_logger().error("db.connect_failed", error=exc)
+    assert "password authentication failed" in out.text
+
+
+# ── errores de la base que repiten la fila (enmienda del 2026-12-08) ────────
+
+
+def _unique_violation() -> asyncpg.UniqueViolationError:
+    """Lo que manda Postgres: el valor rechazado va en ``DETAIL``, y asyncpg lo
+    pone en ``str()``."""
+    return asyncpg.UniqueViolationError.new(
+        {
+            "S": "ERROR",
+            "C": "23505",
+            "M": 'duplicate key value violates unique constraint "customers_phone_key"',
+            "D": f"Key (phone)=({SECRET}) already exists.",
+            "n": "customers_phone_key",
+            "t": "customers",
+        }
+    )
+
+
+def _raise_integrity_error() -> None:
+    inner = _unique_violation()
+    try:
+        raise inner
+    except asyncpg.UniqueViolationError as exc:
+        # Lo que hace SQLAlchemy: la envuelve y la encadena.
+        raise sa_exc.IntegrityError(
+            "INSERT INTO customers (phone) VALUES ($1)", None, exc, hide_parameters=True
+        ) from exc
+
+
+def test_hide_parameters_does_not_hide_what_postgres_repeats() -> None:
+    """El punto de partida: el valor de la fila llega en el texto de la excepción."""
+    with pytest.raises(sa_exc.IntegrityError) as caught:
+        _raise_integrity_error()
+    assert SECRET in str(caught.value)
+
+
+def test_a_database_error_keeps_only_what_the_driver_names() -> None:
+    with capture_rendered() as out:
+        try:
+            _raise_integrity_error()
+        except sa_exc.IntegrityError as exc:
+            structlog.get_logger().error("demo.write_failed", error=exc, exc_info=True)
+    error = out.lines[-1]["error"]
+    assert SECRET not in out.text
+    assert error["kind"] == "sqlalchemy.exc.IntegrityError"
+    assert "UniqueViolationError" in error["message"]
+    assert "sqlstate=23505" in error["message"]
+    assert "constraint=customers_phone_key" in error["message"]
+    assert "table=customers" in error["message"]
+    assert "_raise_integrity_error" in error["stack"]
+    assert "asyncpg.exceptions.UniqueViolationError" in error["stack"]
+
+
+def test_a_value_postgres_could_not_read_does_not_reach_the_line() -> None:
+    """``invalid input syntax for type uuid: "…"``: el valor va en la primera
+    línea, no solo en ``DETAIL``."""
+    exc = asyncpg.InvalidTextRepresentationError.new(
+        {"S": "ERROR", "C": "22P02", "M": f'invalid input syntax for type uuid: "{SECRET}"'}
+    )
+    with capture_rendered() as out:
+        structlog.get_logger().warning("demo.read_failed", error=exc)
+    assert SECRET not in out.text
+    assert "sqlstate=22P02" in out.lines[-1]["error"]["message"]
+
+
+def test_an_error_raised_from_a_database_error_leaves_no_row_in_the_stack() -> None:
+    with capture_rendered() as out:
+        try:
+            try:
+                _raise_integrity_error()
+            except sa_exc.IntegrityError as exc:
+                raise RuntimeError("no se pudo guardar") from exc
+        except RuntimeError as exc:
+            structlog.get_logger().error("demo.save_failed", error=exc, exc_info=True)
+    error = out.lines[-1]["error"]
+    assert SECRET not in out.text
+    assert error["kind"] == "RuntimeError"
+    assert "sqlstate=23505" in error["message"]
+
+
+def test_a_database_error_in_another_field_keeps_only_its_type() -> None:
+    with capture_rendered() as out:
+        structlog.get_logger().info("demo.event", detail=_unique_violation())
+    assert SECRET not in out.text
+    assert out.lines[-1]["detail"] == "asyncpg.exceptions.UniqueViolationError"
 
 
 def test_capture_restores_the_previous_configuration() -> None:
