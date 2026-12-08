@@ -65,7 +65,7 @@ class LiteScope:
             try:
                 await fn()
             except Exception as exc:
-                log.warning("lite_scope.after_commit_failed", error=str(exc))
+                log.warning("lite_scope.after_commit_failed", error=exc)
 
 
 def lite_scope(*modules: str) -> Callable[..., AsyncIterator[LiteScope]]:

@@ -81,7 +81,7 @@ async def _publish_promote(redis: Redis, tenant_id: uuid.UUID) -> None:
         # Stale-cache risk only — log and move on. The promote already
         # committed; worst case the worker keeps the previous version until
         # its next miss.
-        log.warning("agent_config.promote_publish_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("agent_config.promote_publish_failed", tenant_id=str(tenant_id), error=exc)
 
 
 @router.get(
@@ -862,7 +862,7 @@ async def improve_agent_prompt(
         log.warning(
             "prompt_improver.malformed_response",
             tenant_id=str(tenant_id),
-            reason=exc.reason,
+            reason=exc.code,
             actor=actor[:8],
         )
         raise HTTPException(

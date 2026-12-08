@@ -143,7 +143,7 @@ async def put_agent_model(
         try:
             await redis.publish(PROMOTE_CHANNEL, message)
         except Exception as exc:
-            log.warning("agent_model.invalidate_failed", agent=message, error=str(exc))
+            log.warning("agent_model.invalidate_failed", agent=message, error=exc)
 
     after_commit(session, _invalidate)
     view: dict[str, Any] = await agent_model_view(

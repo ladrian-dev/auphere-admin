@@ -877,7 +877,7 @@ async def load_snapshot(session: AsyncSession, *, refresh_hop: bool = True) -> C
         try:
             deployment = deployment_from_row(row, prices=prices_by.get(row["id"], ()))
         except (ValueError, TypeError) as exc:
-            log.error("router_catalog.bad_row", model_id=row.get("model_id"), error=str(exc))
+            log.error("router_catalog.bad_row", model_id=row.get("model_id"), error=exc)
             continue
         deployments[deployment.key] = deployment
         key_by_id[row["id"]] = deployment.key
@@ -913,7 +913,7 @@ async def load_snapshot(session: AsyncSession, *, refresh_hop: bool = True) -> C
         try:
             profiles[p["profile"]] = ProfilePolicy.from_row(p["profile"], p["version"], p["policy"])
         except (ValueError, TypeError) as exc:
-            log.error("router_catalog.bad_profile", profile=p["profile"], error=str(exc))
+            log.error("router_catalog.bad_profile", profile=p["profile"], error=exc)
 
     if refresh_hop:
         from nexus_api.core import respond_catalog
@@ -1053,7 +1053,7 @@ async def default_model_policy(session: AsyncSession) -> dict[str, str] | None:
                 await session.execute(sa.text("SELECT eu_only, sovereign FROM business_profiles"))
             ).one_or_none()
     except Exception as exc:
-        log.warning("router_catalog.default_policy_unreadable", error=str(exc))
+        log.warning("router_catalog.default_policy_unreadable", error=exc)
         return None
     return default_model_policy_for(
         snapshot,
@@ -1128,7 +1128,7 @@ def catalog_changed() -> None:
         try:
             callback()
         except Exception as exc:  # pragma: no cover - defensivo
-            log.warning("router_catalog.listener_failed", error=str(exc))
+            log.warning("router_catalog.listener_failed", error=exc)
 
 
 async def activate_deployment(session: AsyncSession, key: str) -> Deployment:

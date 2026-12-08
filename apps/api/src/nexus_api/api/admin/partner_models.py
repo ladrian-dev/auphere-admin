@@ -101,7 +101,5 @@ async def put_partner_models(
         try:
             await redis.publish(PROMOTE_CHANNEL, f"{reset.tenant_id}:{reset.agent_id}")
         except Exception as exc:
-            log.warning(
-                "partner_models.invalidate_failed", agent_id=str(reset.agent_id), error=str(exc)
-            )
+            log.warning("partner_models.invalidate_failed", agent_id=str(reset.agent_id), error=exc)
     return _models_out(allowed)

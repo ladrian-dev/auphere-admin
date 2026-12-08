@@ -62,6 +62,9 @@ class ChannelResolutionError(Exception):
     def __init__(self, reason: str, message: str) -> None:
         super().__init__(message)
         self.reason = reason
+        # Spec 096: el código fijo, el que va al registro (``reason`` lo lee
+        # quien decide qué responder).
+        self.code = reason
 
 
 def config_role(config: dict[str, Any] | None) -> str | None:

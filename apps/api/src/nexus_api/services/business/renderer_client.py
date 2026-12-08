@@ -90,6 +90,9 @@ class _Failure(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+        # Spec 096: un código fijo (``bad_json``, ``status_502:…``), el que va
+        # al registro.
+        self.code = reason
 
 
 async def render(
@@ -118,7 +121,7 @@ async def render(
             raw = await _post(cfg.url, token, url, cfg.timeout_s)
         rendered = _parse(raw)
     except _Failure as exc:
-        log.info("renderer.failed", host=host, reason=exc.reason)
+        log.info("renderer.failed", host=host, reason=exc.code)
         return None
     except (httpx.HTTPError, TimeoutError, OSError) as exc:
         log.info("renderer.failed", host=host, reason=type(exc).__name__)

@@ -213,7 +213,7 @@ async def isolation_event_drainer(
             except Exception as exc:
                 log.error(
                     "isolation_events.persist_failed",
-                    error=str(exc),
+                    error=exc,
                     metric=event.get("metric"),
                     tenant_id=str(event.get("tenant_id")),
                 )

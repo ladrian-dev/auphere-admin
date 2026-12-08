@@ -378,7 +378,7 @@ async def consume_jti(redis: Redis, jti: str, *, ttl_seconds: int) -> bool:
         stored = await redis.set(_JTI_KEY_PREFIX + jti, "1", ex=ttl_seconds, nx=True)
         return bool(stored)
     except Exception as exc:  # pragma: no cover - exercised via monkeypatch
-        log.warning("console_auth.redis_unavailable_degraded", error=str(exc))
+        log.warning("console_auth.redis_unavailable_degraded", error=exc)
         return _remember_in_memory(jti, float(ttl_seconds))
 
 

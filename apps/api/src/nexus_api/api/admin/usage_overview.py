@@ -274,7 +274,7 @@ async def usage_overview(
                     p.id, [t.id for t in by_partner.get(p.id, [])], since
                 )
             except Exception as exc:  # pragma: no cover - surfaced as a partial state
-                log.warning("admin.usage.partner_unreadable", partner_id=str(p.id), error=str(exc))
+                log.warning("admin.usage.partner_unreadable", partner_id=str(p.id), error=exc)
                 burn = None
             try:
                 available: int | None = (await _wallet_out(p.id)).purchased_cents
@@ -328,7 +328,7 @@ async def usage_overview(
             try:
                 return t, await _client_reading(t.id, since)
             except Exception as exc:  # pragma: no cover - partial state
-                log.warning("admin.usage.client_unreadable", tenant_id=str(t.id), error=str(exc))
+                log.warning("admin.usage.client_unreadable", tenant_id=str(t.id), error=exc)
                 return t, None
 
     for t, reading in await asyncio.gather(*(read_client(t) for t in tenants)):

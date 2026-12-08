@@ -341,7 +341,7 @@ async def partner_id_for_tenant_standalone(tenant_id: uuid.UUID) -> uuid.UUID | 
         log.warning(
             "llm_proxy.partner_lookup_failed",
             tenant_id=str(tenant_id),
-            error=str(exc),
+            error=exc,
         )
         return None
 

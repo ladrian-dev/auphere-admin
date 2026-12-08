@@ -314,7 +314,7 @@ async def lite_home(
             daily=[DayCount(d, n) for d, n in zip(trend.days, trend.series, strict=True)],
         )
     except Exception as exc:
-        log.warning("lite_home.snapshot_failed", error=str(exc))
+        log.warning("lite_home.snapshot_failed", error=exc)
         out.errors.append("conversations")
 
     # ── lo que espera a una persona: el número de la Bandeja (spec 045) ──
@@ -326,7 +326,7 @@ async def lite_home(
                 first_conversation_id=await inbox_view.first_waiting(session) if waiting else None,
             )
         except Exception as exc:
-            log.warning("lite_home.waiting_failed", error=str(exc))
+            log.warning("lite_home.waiting_failed", error=exc)
             out.errors.append("conversations")
 
     # ── saldo y gasto (libro del partner, solo las filas del cliente) ──
@@ -344,7 +344,7 @@ async def lite_home(
                 raise RuntimeError("wallet unreadable")
             out.balance = balance_of(allocation, burn_7d, wallet.purchased_remaining)
     except Exception as exc:
-        log.warning("lite_home.balance_failed", error=str(exc))
+        log.warning("lite_home.balance_failed", error=exc)
         out.errors.append("balance")
     try:
         # Spec 047 (46.7): con bolsas el turno se cobra solo de la bolsa y el libro
@@ -378,7 +378,7 @@ async def lite_home(
             currency=charged.currency if charged is not None else block.currency,
         )
     except Exception as exc:
-        log.warning("lite_home.spend_failed", error=str(exc))
+        log.warning("lite_home.spend_failed", error=exc)
         out.errors.append("spend")
 
     # ── necesita tu atención ──────────────────────────────────────────

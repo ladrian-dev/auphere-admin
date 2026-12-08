@@ -485,7 +485,7 @@ async def _move_agent(proposal: Proposal, *, retiring_key: str) -> bool:
         tenant_id=str(agent.tenant_id),
         agent_id=str(agent.agent_id),
         deployment=retiring_key,
-        to=proposal.label,
+        to_model=proposal.label,
     )
     return True
 

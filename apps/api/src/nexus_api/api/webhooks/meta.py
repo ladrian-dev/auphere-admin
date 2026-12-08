@@ -240,7 +240,7 @@ async def meta_webhook(
     try:
         verify_meta_signature(settings.meta_app_secret, body, x_hub_signature_256)
     except MetaSignatureError as exc:
-        log.warning("webhook.meta.signature_failed", reason=str(exc))
+        log.warning("webhook.meta.signature_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid signature"
         ) from exc

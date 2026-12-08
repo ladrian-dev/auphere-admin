@@ -185,9 +185,7 @@ async def _agents(
                         )
                     ).all()
             except Exception as exc:
-                log.warning(
-                    "console_search.agents_failed", tenant_id=str(tenant_id), error=str(exc)
-                )
+                log.warning("console_search.agents_failed", tenant_id=str(tenant_id), error=exc)
                 return []
         return [
             SearchAgentHit(agent_id=aid, name=name, client_ref=ref, client_name=client_name)

@@ -109,7 +109,7 @@ async def handle_meta_social(
                 provider=provider,
                 tenant_id=str(tenant_id),
                 kind=event.kind,
-                detail=event.detail,
+                provider_message_id=event.detail,
             )
             continue
         if await _enqueue(event, tenant_id=tenant_id, session=session, redis=redis):

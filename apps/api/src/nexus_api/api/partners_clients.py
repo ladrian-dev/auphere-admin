@@ -447,9 +447,7 @@ async def set_client_admins(
 
         await redis.publish(PROMOTE_CHANNEL, str(tenant_id))
     except Exception as exc:  # pragma: no cover - stale-cache risk only
-        log.warning(
-            "partner.admins.promote_publish_failed", tenant_id=str(tenant_id), error=str(exc)
-        )
+        log.warning("partner.admins.promote_publish_failed", tenant_id=str(tenant_id), error=exc)
 
     return _admins_out(policies)
 

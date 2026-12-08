@@ -198,7 +198,7 @@ async def _purge(now: datetime) -> int:
                 await storage.delete_object(key)
                 gone.append(attachment_id)
             except MediaStorageError as exc:
-                log.warning("support.retention.delete_failed", ticket_ref=ref, error=str(exc)[:200])
+                log.warning("support.retention.delete_failed", ticket_ref=ref, error=exc)
         async with sm() as session, session.begin():
             await apply_admin_to_session(session)
             if gone:
@@ -243,7 +243,7 @@ async def _expire_uploads(now: datetime) -> int:
             await storage.delete_object(key)
             removed.append(upload_id)
         except MediaStorageError as exc:
-            log.warning("support.uploads.delete_failed", error=str(exc)[:200])
+            log.warning("support.uploads.delete_failed", error=exc)
     if removed:
         async with sm() as session, session.begin():
             await apply_admin_to_session(session)

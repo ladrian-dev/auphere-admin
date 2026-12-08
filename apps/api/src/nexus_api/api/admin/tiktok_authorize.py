@@ -117,12 +117,12 @@ async def tiktok_callback(
     try:
         payload = verify_oauth_state(state=state, secret=settings.tiktok_oauth_state_secret)
     except OAuthStateExpired as exc:
-        log.warning("tiktok.callback.state_expired", reason=str(exc))
+        log.warning("tiktok.callback.state_expired", error=exc)
         return _redirect_to_panel(tenant_id=None, status_key="state_expired")
     except OAuthStateInvalid as exc:
         # Not a user error — a mismatched HMAC means forgery or a rotated
         # secret. Log it and give the browser nothing to work with.
-        log.warning("tiktok.callback.state_invalid", reason=str(exc))
+        log.warning("tiktok.callback.state_invalid", error=exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid authorization state",

@@ -102,6 +102,6 @@ async def run_exclusive(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("leader.term_failed", name=name, error=str(exc))
+            log.warning("leader.term_failed", name=name, error=exc)
             await _wait_or_stop(stop, retry_seconds)
     log.info("leader.stopped", name=name)

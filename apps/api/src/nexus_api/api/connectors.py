@@ -74,7 +74,7 @@ async def composio_webhook(
             secret=settings.composio_webhook_secret,
         )
     except ValueError as exc:
-        log.warning("composio_webhook.signature_invalid", error=str(exc))
+        log.warning("composio_webhook.signature_invalid", error=exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="webhook signature invalid",
@@ -171,7 +171,7 @@ async def oauth_callback(
             )
             outcome = "success"
         except (ConsentTokenInvalid, ConsentTokenExpired) as exc:
-            log.info("oauth_callback.token_check_failed", error=str(exc))
+            log.info("oauth_callback.token_check_failed", error=exc)
             outcome = "expired"
     elif status.strip().lower() == "success":
         outcome = "success"

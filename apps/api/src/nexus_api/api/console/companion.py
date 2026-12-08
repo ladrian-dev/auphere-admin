@@ -1582,7 +1582,7 @@ def _make_on_complete(
                 "metering.unweighted_model",
                 model=handle.model,
                 partner_id=str(partner_id),
-                error=str(exc),
+                error=exc,
             )
             qty = 0
         try:
@@ -1684,7 +1684,7 @@ async def _turn_cost_usd(handle: streaming.CompanionRunHandle) -> float | None:
 
         row = (await get_catalog()).get(model)
     except Exception as exc:  # pragma: no cover - defensivo
-        log.warning("companion.turn_cost_unavailable", model=model, error=str(exc))
+        log.warning("companion.turn_cost_unavailable", model=model, error=exc)
         return None
     if row is None:
         return None
@@ -2504,7 +2504,7 @@ async def _revalidate_state_hash(
             log.warning(
                 "companion.action.revalidate_failed",
                 action_id=str(action.id),
-                error=str(exc),
+                error=exc,
             )
             # El fail-open se mantiene, pero deja de ser silencioso: sin esta
             # serie, una relectura que empieza a fallar apaga el compare-and-swap

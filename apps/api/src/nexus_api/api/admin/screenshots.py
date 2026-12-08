@@ -128,7 +128,7 @@ async def get_screenshot(
         except OSError as exc:
             log.warning(
                 "screenshots.local_read_failed",
-                error=str(exc),
+                error=exc,
                 tenant_id=str(tenant_id),
                 audit_id=str(audit_id),
             )

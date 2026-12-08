@@ -499,7 +499,7 @@ async def _run_eval_background(
             "evals.run.background_aborted",
             run_id=str(run_id),
             tenant_id=str(tenant_id),
-            error=str(exc),
+            error=exc,
         )
         try:
             # Nested with kept on purpose: the inner block has its own

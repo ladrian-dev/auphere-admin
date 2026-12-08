@@ -100,7 +100,7 @@ def _close_link(session_id: str) -> str | None:
     try:
         return stripe_membership.expire_checkout_session(session_id)
     except Exception as exc:
-        log.warning("membership.link_not_expired", error=str(exc)[:200])
+        log.warning("membership.link_not_expired", error=exc)
         raise _billing_unavailable() from exc
 
 
@@ -824,7 +824,7 @@ async def tick(now: datetime | None = None) -> dict[str, int]:
                 await refresh_from_stripe(tenant_id)
                 counts["reread"] += 1
         except Exception as exc:  # one client never stops the others
-            log.warning("membership.tick_failed", tenant_id=str(tenant_id), error=str(exc)[:300])
+            log.warning("membership.tick_failed", tenant_id=str(tenant_id), error=exc)
     return counts
 
 

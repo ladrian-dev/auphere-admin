@@ -123,7 +123,20 @@ class BuilderUnavailable(Exception):
 
     def __init__(self, why: str, *, detail: dict[str, Any] | None = None) -> None:
         super().__init__(why)
+        # Spec 096: ``why`` es un código fijo (``bad_json``, ``truncated``…), el
+        # que va al registro en vez del texto de la excepción.
+        self.why = why
         self.detail = detail
+
+    def log_fields(self) -> dict[str, Any]:
+        """Lo que se registra de este fallo (spec 096): el motivo, que es un
+        código; la causa, solo su tipo; y el detalle de 063 (3.2)."""
+        cause = self.__cause__
+        return {
+            "why": self.why,
+            "cause": type(cause).__name__ if cause is not None else None,
+            "detail": self.detail,
+        }
 
 
 class FactsUnavailable(Exception):

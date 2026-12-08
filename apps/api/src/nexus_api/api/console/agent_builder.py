@@ -314,7 +314,7 @@ async def start_draft(
                 raise _error(exc.code, status.HTTP_422_UNPROCESSABLE_CONTENT) from None
             except BuilderUnavailable as exc:
                 # Spec 063 (4.4): con nombre, nunca un 500. El motivo, al registro.
-                log.warning("console.builder.template_failed", why=str(exc))
+                log.warning("console.builder.template_failed", why=exc.why)
                 raise _error("draft_invalid", status.HTTP_422_UNPROCESSABLE_CONTENT) from None
             except agent_service.AgentError as exc:
                 raise _error(exc.code, exc.status) from None

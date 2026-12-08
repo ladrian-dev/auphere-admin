@@ -487,7 +487,7 @@ async def reconcile_catalogs(
                     if catalog_permission_missing(exc):
                         verdict = {"permission_missing": True}
                     else:
-                        log.warning("channel.catalog.check_failed", waba_id=waba, error=str(exc))
+                        log.warning("channel.catalog.check_failed", waba_id=waba, error=exc)
                         for ch in channels:
                             states[ch.id] = "unchecked"
                         continue
@@ -683,7 +683,7 @@ async def set_channel_catalog(
                 "at": _now(),
             }
             meta["error"] = cfg["catalog_error"]
-            log.warning("channel.catalog.link_failed", channel_id=str(ch.id), error=str(exc))
+            log.warning("channel.catalog.link_failed", channel_id=str(ch.id), error=exc)
         else:
             _write_catalog(cfg, chosen)
             cfg.pop("catalog_error", None)
@@ -963,10 +963,14 @@ async def disconnect_channel(
                             "message": str(exc)[:300],
                         }
                         cfg["unlink_error"] = motivo
+                        # Al log, la excepción y no su texto (spec 096).
                         log.warning(
                             "channel.unlink.step_failed",
                             channel_id=str(channel_id),
-                            **motivo,
+                            step=step,
+                            status_code=getattr(exc, "status_code", None),
+                            error_code=getattr(exc, "code", None),
+                            error=exc,
                         )
                         break
                     done.append(step)

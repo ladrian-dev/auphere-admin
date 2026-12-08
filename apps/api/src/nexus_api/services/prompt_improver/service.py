@@ -100,10 +100,12 @@ class MalformedResponseError(PromptImproverError):
     """The model returned something we cannot parse. The raw response is
     surfaced verbatim in the HTTPException so the operator can retry."""
 
-    def __init__(self, raw: str, reason: str) -> None:
+    def __init__(self, raw: str, reason: str, *, code: str) -> None:
         super().__init__(reason)
         self.raw = raw
         self.reason = reason
+        # Spec 096: lo que va al registro es el código, nunca el texto.
+        self.code = code
 
 
 # ── provider protocol + impls ───────────────────────────────────────────────
@@ -255,10 +257,13 @@ def _parse_response(raw: str) -> tuple[str, tuple[str, ...]]:
         raise MalformedResponseError(
             raw=raw,
             reason="missing <improved_prompt> block",
+            code="missing_block",
         )
     improved = prompt_match.group("body").strip()
     if not improved:
-        raise MalformedResponseError(raw=raw, reason="<improved_prompt> block was empty")
+        raise MalformedResponseError(
+            raw=raw, reason="<improved_prompt> block was empty", code="empty_block"
+        )
 
     summary_match = _SUMMARY_RE.search(raw)
     if summary_match is None:

@@ -80,7 +80,7 @@ async def readiness(response: Response) -> dict[str, Any]:
         except Exception as exc:
             healthy = False
             checks[name] = f"error: {type(exc).__name__}"
-            log.warning("health.ready.dependency_failed", dependency=name, error=str(exc))
+            log.warning("health.ready.dependency_failed", dependency=name, error=exc)
     if not healthy:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"status": "unavailable", "checks": checks}
@@ -99,7 +99,7 @@ async def workers(response: Response) -> dict[str, Any]:
     try:
         keys = [key async for key in redis.scan_iter(match=f"{HEARTBEAT_KEY_PREFIX}*", count=100)]
     except Exception as exc:
-        log.warning("health.workers.redis_failed", error=str(exc))
+        log.warning("health.workers.redis_failed", error=exc)
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {"status": "unavailable", "error": f"redis: {type(exc).__name__}"}
 

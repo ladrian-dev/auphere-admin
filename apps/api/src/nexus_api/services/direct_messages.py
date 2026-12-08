@@ -20,10 +20,11 @@ Observability
 -------------
 Every branch of this function emits one ``direct_message.*`` event with
 the same identifying keys (``tenant_id``, ``idempotency_key``,
-``template``, ``to_masked``), so a campaign run can be reconstructed
+``template``, ``recipient``), so a campaign run can be reconstructed
 from the log alone: which calls queued, which replayed, which were
-rejected and why. The recipient is masked — a campaign log is not a
-place to accumulate a customer phone list in clear text.
+rejected and why. ``recipient`` goes in raw: the log pipeline swaps it
+for a keyed pseudonym (spec 096), so a campaign log never accumulates a
+customer phone list in clear text and the same number still correlates.
 """
 
 from __future__ import annotations
@@ -182,13 +183,12 @@ async def send_template_message(
     the dispatcher, and duplicating them behind a synchronous call would
     mean two paths to keep correct.
     """
-    to_masked = mask_phone(payload.to)
     log.info(
         "direct_message.received",
         tenant_id=str(tenant_id),
         template=payload.template_name,
         language=payload.language,
-        to_masked=to_masked,
+        recipient=payload.to,
         variables=sorted(payload.variables),
         idempotency_key=payload.idempotency_key,
         has_idempotency_key=payload.idempotency_key is not None,
@@ -242,7 +242,7 @@ async def send_template_message(
                     prior_failure_code=replay.failure_code,
                     prior_attempts=replay.attempts,
                     prior_error=replay.last_error,
-                    to_masked=to_masked,
+                    recipient=payload.to,
                     action="requeue_same_row",
                 )
             else:
@@ -254,7 +254,7 @@ async def send_template_message(
                     prior_status=replay.status.value,
                     prior_created_at=replay.created_at.isoformat() if replay.created_at else None,
                     prior_provider_message_id=replay.provider_message_id,
-                    to_masked=to_masked,
+                    recipient=payload.to,
                     key_collision=collided,
                     outcome="duplicate",
                 )
@@ -271,8 +271,7 @@ async def send_template_message(
             "direct_message.rejected",
             tenant_id=str(tenant_id),
             reason="invalid_phone",
-            to_masked=to_masked,
-            normalised=mask_phone(e164),
+            recipient=payload.to,
             idempotency_key=payload.idempotency_key,
         )
         raise HTTPException(
@@ -398,7 +397,7 @@ async def send_template_message(
             tenant_id=str(tenant_id),
             reason="opted_out",
             channel_id=str(channel.id),
-            to_masked=to_masked,
+            recipient=payload.to,
             idempotency_key=payload.idempotency_key,
         )
         raise HTTPException(
@@ -453,7 +452,7 @@ async def send_template_message(
             channel_id=str(channel.id),
             customer_id=str(customer.id),
             template=payload.template_name,
-            to_masked=to_masked,
+            recipient=payload.to,
             idempotency_key=payload.idempotency_key,
             outcome="requeued",
         )
@@ -486,7 +485,7 @@ async def send_template_message(
         customer_id=str(customer.id),
         template=payload.template_name,
         language=payload.language,
-        to_masked=to_masked,
+        recipient=payload.to,
         idempotency_key=payload.idempotency_key,
         outcome="queued",
     )

@@ -27,7 +27,7 @@ from nexus_api.schemas.messages import (
     TemplateMessageAcceptedOut,
     TemplateMessageIn,
 )
-from nexus_api.services.direct_messages import mask_phone, send_template_message
+from nexus_api.services.direct_messages import send_template_message
 
 router = APIRouter(prefix="/messages", tags=["messages"])
 log = structlog.get_logger(__name__)
@@ -59,7 +59,7 @@ async def post_template_message(
         partner_id=str(ctx.partner.id),
         api_key_prefix=ctx.api_key.prefix_snippet,
         template=payload.template_name,
-        to_masked=mask_phone(payload.to),
+        recipient=payload.to,
         idempotency_key=payload.idempotency_key,
     )
     async with tenant_scoped_session(session, ctx.tenant_id):

@@ -79,13 +79,13 @@ async def _view(session: AsyncSession, tenant_id: uuid.UUID) -> UnlimitedConsump
             got = await absorbed_since(partner_id, [tenant_id], since)
             absorbed = credits_to_cents(got.get(tenant_id, 0), nearest=True)
         except Exception as exc:
-            log.warning("unlimited_consumption.absorbed_unreadable", error=str(exc))
+            log.warning("unlimited_consumption.absorbed_unreadable", error=exc)
             absorbed = None
     would_stop: bool | None
     try:
         would_stop = not await channel_turn_opens(tenant_id, honor_unlimited=False)
     except Exception as exc:
-        log.warning("unlimited_consumption.would_stop_unreadable", error=str(exc))
+        log.warning("unlimited_consumption.would_stop_unreadable", error=exc)
         would_stop = None
     return UnlimitedConsumptionOut(
         tenant_id=tenant_id,

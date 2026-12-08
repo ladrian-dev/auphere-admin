@@ -123,7 +123,7 @@ async def list_all_channels(session: AsyncSession = Depends(get_db_session)) -> 
                     .all()
                 )
         except Exception as exc:  # pragma: no cover - surfaced as a partial state
-            log.warning("admin.channels.unreadable", tenant_id=str(tenant.id), error=str(exc))
+            log.warning("admin.channels.unreadable", tenant_id=str(tenant.id), error=exc)
             unreadable.append(tenant.id)
             continue
         for c in rows:
@@ -171,9 +171,7 @@ async def list_connector_installs(
                     ).all()
                 }
         except Exception as exc:  # pragma: no cover - partial state
-            log.warning(
-                "admin.connectors.installs_unreadable", tenant_id=str(tenant.id), error=str(exc)
-            )
+            log.warning("admin.connectors.installs_unreadable", tenant_id=str(tenant.id), error=exc)
             continue
         for r in rows:
             slug = slugs.get(r.connector_id)
