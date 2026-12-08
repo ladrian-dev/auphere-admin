@@ -9,6 +9,7 @@ import { Button, Field, Label, StatusBadge, StatusDot, Textarea } from "@nexus/u
 
 import { decideProposalAction } from "@/app/(console)/clients/[ref]/agents/builder-actions";
 import { copilotAction, copilotFixAction } from "@/app/(console)/clients/[ref]/agents/life-actions";
+import { businessSourcesHref } from "@/components/shell/routes-v2";
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { Citation, CopilotAnswer, CopilotContext, CopilotFixOffer, CopilotFixResult } from "@/lib/backend/agent-life-types";
@@ -63,8 +64,10 @@ export function citationHref(refId: string, link: Citation["link"]): string | nu
     const block = link.pointer ? blockOfPointer(link.pointer) : null;
     return `#${block ? `bloque-${block}` : "agente-borrador"}`;
   }
-  if (link.target === "capabilities") return `${base}/capabilities`;
-  if (link.target === "knowledge") return `${base}/knowledge`;
+  // AU-8: lo que el agente puede hacer son sus Conectores, en esta misma pantalla;
+  // el conocimiento del negocio, en Negocio. Antes, pantallas de la consola de antes.
+  if (link.target === "capabilities") return "#agente-conectores";
+  if (link.target === "knowledge") return businessSourcesHref(refId);
   return null;
 }
 

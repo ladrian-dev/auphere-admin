@@ -12,6 +12,7 @@ const nav = vi.hoisted(() => ({ pathname: "/" }));
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/auth-actions", () => ({ signOutAction: vi.fn() }));
 // El buscador y la campana tienen sus propias pruebas; aquí solo importa que

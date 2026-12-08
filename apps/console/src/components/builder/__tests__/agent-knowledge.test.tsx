@@ -62,7 +62,7 @@ describe("la sección Conocimiento del agente", () => {
     expect(within(row).getByText("Archivo")).toBeVisible();
     expect(within(row).getByText("Indexado")).toBeVisible();
     expect(screen.getByText(/Además sabe 3 fuentes del negocio/)).toBeVisible();
-    expect(screen.getByRole("link", { name: "Verlas en Negocio" })).toHaveAttribute("href", `/clients/${REF}/knowledge`);
+    expect(screen.getByRole("link", { name: "Verlas en Negocio" })).toHaveAttribute("href", `/clients/${REF}/business#business-sources`);
     expect(await axeViolations(container)).toEqual([]);
   });
 

@@ -121,7 +121,8 @@ export function ConnectionPageView({
   const [error, setError] = React.useState<string | null>(null);
 
   const fields = React.useMemo(() => settingFields(page.settings_schema), [page.settings_schema]);
-  const back = fromAgent ? agentConnectorsHref(refId, fromAgent) : `/clients/${encodeURIComponent(refId)}/integrations`;
+  // AU-8: sin agente (el aviso de volver a autorizar), la pestaña Agentes, no la lista de la consola de antes.
+  const back = fromAgent ? agentConnectorsHref(refId, fromAgent) : `/clients/${encodeURIComponent(refId)}/agents`;
   const name = page.name;
 
   async function reload() {

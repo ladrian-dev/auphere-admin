@@ -8,7 +8,7 @@ import { LocaleProvider } from "@/i18n/client";
 import type { BuilderBlock, DraftJob, DraftJobResult, DraftOptions } from "@/lib/backend/builder-types";
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => nav }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => nav, useSearchParams: () => new URLSearchParams() }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/app/(console)/clients/[ref]/agents/builder-actions", () => ({

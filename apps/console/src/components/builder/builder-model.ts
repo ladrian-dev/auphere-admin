@@ -327,6 +327,24 @@ export function sectionForTab(tab: string | null | undefined): string | null {
 }
 
 /**
+ * AU-8 (2026-12-07): la pestaña elegida queda en la dirección (`?tab=`) para
+ * volver a ella desde otra pantalla o al recargar. Las claves son las de los
+ * avisos; Configuración lleva la suya, porque la pestaña de entrada cambia con
+ * el estado del agente y sin clave no se sabría cuál era.
+ */
+const TAB_QUERY: Record<AgentTab, string> = { perf: "performance", build: "build", channels: "channels", connectors: "connectors" };
+
+export function queryOfTab(tab: AgentTab): string {
+  return TAB_QUERY[tab];
+}
+
+/** La pestaña que pide `?tab=`: la de Configuración, o la de la sección del aviso. */
+export function tabOfQuery(query: string | null | undefined): AgentTab | null {
+  if (query === TAB_QUERY.build) return "build";
+  return tabOfSection(sectionForTab(query));
+}
+
+/**
  * Las cuatro pestañas de la pantalla del agente, como el prototipo aprobado
  * («Consola de partners v2»): Rendimiento · Configuración · Canales ·
  * Conectores. Todo lo demás (bloques, conocimiento, pruebas, revisión,

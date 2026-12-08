@@ -126,6 +126,8 @@ class AgentFacts:
     life: str
     pause_reason: str | None = None
     channels: tuple[ChannelFacts, ...] = ()
+    #: Para enlazar el arreglo a su agente (AU-8); la regla no lo lee.
+    agent_id: str | None = None
 
 
 def _check(value: str | None, allowed: tuple[str, ...], what: str) -> None:

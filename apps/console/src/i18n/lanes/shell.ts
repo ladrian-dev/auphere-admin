@@ -37,6 +37,8 @@ export const shellMessages = {
   "shell.crumbs.agent": { es: "Agente", en: "Agent" },
   "shell.crumbs.channel": { es: "Canal {name}", en: "Channel {name}" },
   "shell.crumbs.channelUnnamed": { es: "Canal", en: "Channel" },
+  "shell.crumbs.schedule": { es: "Rutina", en: "Routine" },
+  "shell.backPrevious": { es: "Volver a la pantalla anterior", en: "Back to the previous screen" },
   // ── El menú de perfil (R47.1) ────────────────────────────────────
   "shell.profile.open": { es: "Perfil de {name}", en: "{name}'s profile" },
   // ── La campana (R47.3) ───────────────────────────────────────────

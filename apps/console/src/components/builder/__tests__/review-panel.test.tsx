@@ -63,7 +63,7 @@ describe("la revisión (22.2, 22.3)", () => {
     await screen.findByRole("list", { name: "Hallazgos" });
     expect(within(finding("La habilidad Reservas necesita Google Calendar y no está conectada.")).getByRole("link", { name: "Ir a Conectores" })).toHaveAttribute(
       "href",
-      `/clients/${REF}/integrations`,
+      `/clients/${REF}/agents/${AGENT}?tab=integrations`,
     );
     expect(within(finding("El servicio Tinte no tiene precio.")).getByRole("link", { name: "Ir a Servicios" })).toHaveAttribute(
       "href",
