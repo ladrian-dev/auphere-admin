@@ -18,6 +18,12 @@ export const shellMessages = {
     en: "Your session expires in less than a day. Sign in again to keep going without interruptions.",
   },
   "shell.session.signInAgain": { es: "Volver a entrar", en: "Sign in again" },
+  // ── AU-5: una pestaña de una versión anterior de la consola ──
+  "shell.staleBuild": {
+    es: "Hay una versión nueva de la consola. Recarga la página para seguir.",
+    en: "There is a new version of the console. Reload the page to keep going.",
+  },
+  "shell.staleBuild.reload": { es: "Recargar", en: "Reload" },
   // ── El menú lateral (R47.1) ──────────────────────────────────────
   "shell.nav.label": { es: "Menú principal", en: "Main menu" },
   "shell.nav.collapse": { es: "Plegar menú", en: "Collapse menu" },

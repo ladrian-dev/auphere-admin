@@ -959,6 +959,20 @@ cada cosa.
 - **Sin permiso, el control no existe** —no se muestra deshabilitado.
 - **La pantalla no miente** (§V): un estado que la API no puede leer se pinta
   como error o ausencia, nunca como «todo bien» ni como «agotado».
+- **Una pestaña, una cuenta** (AU-5, 2026-12-07). La cookie de sesión es una por
+  navegador. `TabGuard` (`components/shell/tab-guard.tsx`, en el layout raíz)
+  guarda en `localStorage` un hash de para quién se pintó la página. Si otra
+  pestaña entra con otra cuenta, o sale, las demás se recargan, al momento o al
+  volver al frente. Sin esto, una pestaña vieja seguía con el lateral de una
+  cuenta y los datos de la otra.
+- **Una acción de servidor no lanza al navegador.** `run()` (`lib/actions.ts`)
+  responde `{ok: false}` también con un fallo que no es de la API: 500
+  `unexpected`, con su línea `console.request_error`. Solo pasan `redirect()` y
+  `notFound()`. Un diálogo que no se cierra mientras está ocupado libera ese
+  estado en un `finally`.
+- **«Reintentar» vuelve a pedir al servidor**: `router.refresh()` y luego
+  `reset()`. Una pestaña de una versión anterior (sus Server Actions ya no
+  existen tras las 12 h de Skew Protection) avisa una vez y ofrece recargar.
 - **Las acciones nuevas se auditan** con vocabulario sembrado
   (`console_audit_vocabulary`; migración de datos por spec) y sin secretos en
   `after_json` (`tests/unit/test_console_audit_vocab_016.py`).

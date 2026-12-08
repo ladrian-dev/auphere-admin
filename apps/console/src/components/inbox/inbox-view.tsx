@@ -27,6 +27,7 @@ import {
   suggestedTagsAction,
   takeOverAction,
 } from "@/app/(console)/inbox/actions";
+import { reportIfStaleBuild } from "@/components/shell/tab-guard";
 import { useLocale, useT } from "@/i18n/client";
 import type { ActionResult } from "@/lib/actions";
 import type {
@@ -352,10 +353,11 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   const live = useInboxStream(
     onEvent,
     () => {
-      // A network blip rejects; that is what «Reconectando…» already says.
+      // A network blip rejects; that is what «Reconectando…» already says. An
+      // older build does not get better by reconnecting: it says so (AU-5).
       void inboxCountsAction()
         .then(guard)
-        .catch(() => undefined);
+        .catch((err: unknown) => void reportIfStaleBuild(err));
     },
     true,
     // Spec 082 (R3.10): back after a drop, what arrived meanwhile is read again.

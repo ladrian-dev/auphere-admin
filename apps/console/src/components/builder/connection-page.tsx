@@ -188,8 +188,13 @@ export function ConnectionPageView({
     if (!connector?.credentials_form.length) return;
     setKeyError(null);
     setBusy("key");
-    const res = await actions.saveKey({ ref: refId, slug: page.integration, ...splitCredentials(connector.credentials_form, values) });
-    setBusy(null);
+    // The key's dialog does not close while busy: a request that throws must not keep it so (AU-5).
+    let res: Awaited<ReturnType<typeof actions.saveKey>>;
+    try {
+      res = await actions.saveKey({ ref: refId, slug: page.integration, ...splitCredentials(connector.credentials_form, values) });
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) return setKeyError(failText(res));
     if (res.data.last_sync?.status === "error" && res.data.last_sync.reason === "auth_rejected") return setKeyError(t("agentConn.connect.rejected", { name }));
     setKeyOpen(false);
