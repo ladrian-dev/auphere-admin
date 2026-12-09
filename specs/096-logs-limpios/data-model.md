@@ -126,3 +126,10 @@ nada que migrar.
   de dígitos.
 - Los correos de usuarios de la consola y del panel (`console_user`, `email`,
   `operator`): son personas, pero no clientes finales, y no entran en esta spec.
+- Un teléfono **con separadores** dentro de un texto libre (`+34 600 111 222`,
+  `600.111.222`, `%2B34600111222`): la red solo ve dígitos seguidos
+  (contrato §4.3). Aparecido en el `/cso` de T058 (2026-12-09), riesgo bajo:
+  el código propio guarda E.164, Meta manda el `wa_id` sin separadores, los
+  errores de Postgres se resumen y las herramientas y los modelos van en zona
+  sin texto. Lo que queda es el texto de error de un tercero fuera de una
+  zona. La segunda red es la de A2.

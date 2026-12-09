@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any, cast
 
 import structlog
+from nexus_api.core.log_pipeline import no_text_zone
 from nexus_api.core.redis_client import get_redis
 from nexus_api.core.streams import INBOUND_DLQ_STREAM, INBOUND_STREAMS, xadd_capped
 from redis.asyncio import Redis
@@ -368,7 +369,10 @@ async def _execute(redis: Redis, args: argparse.Namespace, *, now: float | None 
     try:
         return await _COMMANDS[args.command](redis, args, time.time() if now is None else now)
     except Exception as exc:
-        log.error("ops.dlq.failed", command=args.command, error=exc)
+        # Spec 096 (T058): las entradas son mensajes de clientes y el error
+        # puede citar sus campos. Sin texto: el tipo y la traza bastan aquí.
+        with no_text_zone():
+            log.error("ops.dlq.failed", command=args.command, error=exc)
         return EXIT_FAILED
 
 

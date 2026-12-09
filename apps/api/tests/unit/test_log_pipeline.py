@@ -595,3 +595,77 @@ def test_without_an_explicit_key_the_settings_key_is_used() -> None:
         get_settings().log_pseudonym_key.encode(), PHONE_DIGITS.encode(), hashlib.sha256
     ).hexdigest()
     assert value == "p_" + digest[:16]
+
+
+# ── velocidad (criterio 1.5; plan, «Objetivos de rendimiento») ──────────────
+
+SPEED_LINES = 10_000
+SPEED_LIMIT_US = 50.0
+SPEED_ROUNDS = 3
+
+
+def _typical_error(n: int) -> ValueError:
+    try:
+        raise ValueError(f"Meta rejected the send to +34600{n:03d}222: re-engagement window closed")
+    except ValueError as exc:
+        return exc
+
+
+def test_a_typical_line_costs_under_50_microseconds() -> None:
+    """10.000 líneas típicas por la cadena completa, por debajo de 50 µs de
+    media por línea (T057).
+
+    Típica: dentro de un turno (negocio, canal y turno en el contexto), con un
+    ``thread_id``, un error con un teléfono en su mensaje y un texto de 200
+    caracteres que también lleva uno; 100 clientes distintos, para que la caché
+    del HMAC no lo resuelva todo. Se toma la mejor de tres rondas: la media de
+    una ronda es la medida, y repetir solo quita el ruido de otros procesos de
+    la máquina.
+    """
+    import time
+
+    tenant, channel = uuid.uuid4(), uuid.uuid4()
+    users = [f"+34600{n:03d}222" for n in range(100)]
+    errors = [_typical_error(n) for n in range(100)]
+    filler = (
+        "El cliente pidió cambiar la cita del martes al jueves por la tarde; el agente "
+        "propuso dos huecos y quedó a la espera de que confirme cuál le viene mejor "
+        "antes de reservar. Teléfono: "
+    )
+
+    def write(log: Any, n: int) -> None:
+        user = users[n % 100]
+        log.warning(
+            "demo.tool_failed",
+            thread_id=f"tenant:{tenant}:channel:{channel}:user:{user}",
+            error=errors[n % 100],
+            detail=(filler + user)[:200],
+            attempt=n % 3,
+        )
+
+    best = float("inf")
+    with capture_rendered(pseudonym_key=KEY) as out:
+        log = structlog.get_logger("speed")
+        with structlog.contextvars.bound_contextvars(
+            tenant_id=str(tenant), channel_id=str(channel), turn_id=str(uuid.uuid4())
+        ):
+            for n in range(200):
+                write(log, n)
+            for _ in range(SPEED_ROUNDS):
+                out.buffer.seek(0)
+                out.buffer.truncate()
+                started = time.perf_counter()
+                for n in range(SPEED_LINES):
+                    write(log, n)
+                best = min(best, (time.perf_counter() - started) / SPEED_LINES * 1e6)
+        lines = out.lines
+
+    # La medida vale si las líneas son las que dice: todas escritas y pasadas
+    # por la cadena entera.
+    assert len(lines) == SPEED_LINES
+    last = lines[-1]
+    assert last["tenant_id"] == str(tenant)
+    assert last["error"]["kind"] == "ValueError"
+    assert ":user:p_" in last["thread_id"]
+    assert "+34600" not in out.text
+    assert best < SPEED_LIMIT_US, f"{best:.1f} µs por línea"

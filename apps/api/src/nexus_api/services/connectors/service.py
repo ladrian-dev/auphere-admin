@@ -251,7 +251,7 @@ def _drop_blank_tools(tools: list[ComposioTool], *, connector_slug: str) -> list
     ``name=''`` and violates the ``tool_catalog_name_key`` unique constraint
     (only one empty name can exist). That IntegrityError aborts the whole
     sync — and the reconcile cron that drives it, spamming
-    ``connector_reconcile.tick_failed`` every tick. Composio has been seen to
+    ``connector_reconcile_cron.tenant_failed`` every tick. Composio has been seen to
     return such a malformed tool for googlecalendar; drop them defensively.
     """
     kept = [t for t in tools if (t.slug or "").strip()]

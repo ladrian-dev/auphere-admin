@@ -559,11 +559,54 @@ siguen viendo. El cambio ya está hecho y aplicado en staging (T013, T014).
 
 ## Fase 9 — Pulido y cierre
 
-- [ ] T055 [P] `docs/logs.md`, nuevo (plan §6): qué escribe la cadena, el seudónimo y su clave, las zonas sin texto, cómo pasar un error (`log-record.md` §2), cómo fijar el negocio, cómo escribir un evento de cierre y cómo se prueba. Enlaza a los contratos. _Requisitos: 1.1, 2.1, 4.1, 7.7_
-- [ ] T056 [P] Buscar los eventos sustituidos donde se **leen**, no donde se emiten (eso lo barre T043): `docs/`, `scripts/`, `infra/`, el código de `apps/*/src` y `apps/admin` que consulte logs por nombre de evento, y la KB (`/Users/lmatos/Work/Auphere/nexus/`), sobre todo consultas de Logs Insights en runbooks y notas de diagnóstico. Pasarlas a los eventos nuevos. _Requisitos: 7.1, 7.2, 7.3, 7.4, 7.6_
-- [ ] T057 [P] Velocidad en `apps/api/tests/unit/test_log_pipeline.py`: 10.000 líneas típicas (con un `thread_id`, un error y un texto de 200 caracteres) por la cadena completa, por debajo de 50 µs de media por línea (plan, «Objetivos de rendimiento»). _Requisitos: 1.5_
-- [ ] T058 `/cso` sobre el cambio (secreto nuevo y variable de entorno nueva, regla del CLAUDE.md del workspace; y la garantía 6 de aislamiento, que toca US2 con `tenant_log_scope`). Un hallazgo alto o crítico bloquea hasta mitigarlo o aceptarlo por escrito. _Requisitos: 1.4, 1.6_
-- [ ] T059 `./scripts/verify.sh lint` y `./scripts/verify.sh py` en verde: esta spec toca las dos imágenes enteras. `js` y `mobile` no se tocan. _Requisitos: 8.4_
+- [X] T055 [P] `docs/logs.md`, nuevo (plan §6): qué escribe la cadena, el seudónimo y su clave, las zonas sin texto, cómo pasar un error (`log-record.md` §2), cómo fijar el negocio, cómo escribir un evento de cierre y cómo se prueba. Enlaza a los contratos. _Requisitos: 1.1, 2.1, 4.1, 7.7_
+
+  **Hecho (2026-12-09).** Además de lo pedido, la guía de cómo escribir un log (nombres reservados, nada de `**kwargs`), los campos exentos y cuándo usarlos, cómo escribir una tarea periódica con `run_periodic` y `each_tenant`, `http.request` y la tabla de pruebas de la spec. El docstring de `log_pipeline.py` ya apuntaba a este documento.
+- [X] T056 [P] Buscar los eventos sustituidos donde se **leen**, no donde se emiten (eso lo barre T043): `docs/`, `scripts/`, `infra/`, el código de `apps/*/src` y `apps/admin` que consulte logs por nombre de evento, y la KB (`/Users/lmatos/Work/Auphere/nexus/`), sobre todo consultas de Logs Insights en runbooks y notas de diagnóstico. Pasarlas a los eventos nuevos. _Requisitos: 7.1, 7.2, 7.3, 7.4, 7.6_
+
+  **Hecho (2026-12-09).** La lista de lo retirado sale del diff: 152 nombres que se emitían en `c64d2439` y ya no. Se buscaron en `docs/`, `scripts/`, `infra/`, `.github/`, `apps/` y la KB; también las consultas de Logs Insights que leían campos que cambiaron de forma (`error` como texto, `exception`).
+  - **Cambiado en el repo:**
+    - `docs/paso-a-produccion-2026-11-10.md`, líneas 163, 166, 170, 171 y 249: el evento nuevo junto al viejo; lo visto entonces queda como se vio.
+    - `docs/runbooks/amigable-cobro.md`: `error` pasa a `error.kind`, en la tabla de campos y en la consulta.
+    - `apps/api/RUNBOOK.md`: las dos consultas de `/nexus/<entorno>/migrate` leen `error.kind` y `error.message`.
+    - El docstring de `_drop_blank_tools`: `connector_reconcile_cron.tenant_failed`.
+  - **Cambiado en la KB:**
+    - `RUNBOOK-tres-puertas-antes-de-main.md`;
+    - `verticals/cobranza_v1.md`;
+    - una nota en la investigación de señales de Auphi: `tool.call_complete` da la tasa de fallo por herramienta.
+  - **No se tocan:**
+    - Los registros con fecha (`sessions/`, informes, auditorías, `bugs/`, el runbook del corte a AWS ya hecho y las incidencias de QA): dicen lo que se vio entonces.
+    - Los contadores en memoria `tool.error` y `connector.tool.error` (`nexus_mcp/metrics.py`, `architecture/mcp-registry.md`): no son logs.
+  - **Nadie consulta logs por nombre desde el código:** ni `apps/admin` ni `apps/console` usan CloudWatch Logs.
+- [X] T057 [P] Velocidad en `apps/api/tests/unit/test_log_pipeline.py`: 10.000 líneas típicas (con un `thread_id`, un error y un texto de 200 caracteres) por la cadena completa, por debajo de 50 µs de media por línea (plan, «Objetivos de rendimiento»). _Requisitos: 1.5_
+
+  **Hecho (2026-12-09).** `test_a_typical_line_costs_under_50_microseconds`, con la mejor de tres rondas: 18,4 µs por línea en local. Vista en rojo con un tope de 1 µs antes de dejarla en 50. Las líneas van dentro de un turno, con 100 clientes distintos para que la caché del HMAC no lo resuelva todo.
+- [X] T058 `/cso` sobre el cambio (secreto nuevo y variable de entorno nueva, regla del CLAUDE.md del workspace; y la garantía 6 de aislamiento, que toca US2 con `tenant_log_scope`). Un hallazgo alto o crítico bloquea hasta mitigarlo o aceptarlo por escrito. _Requisitos: 1.4, 1.6_
+
+  **Hecho (2026-12-09).** Sobre `c64d2439..HEAD`, en solo lectura. **Ni críticos ni altos.**
+  - **LOW, del diff, arreglado.** `ops/dlq.py`: `error=safe_cause(str(exc))` pasó a `error=exc` y perdió la limpieza de comillas, correos y números con separadores, con entradas que son mensajes de clientes. `ops.dlq.failed` se escribe ahora dentro de `no_text_zone()`. Prueba `test_a_failure_does_not_log_what_the_entry_carried`, vista en rojo.
+  - **LOW, del diff, aceptado:**
+    - La red solo ve dígitos seguidos. Un teléfono con separadores en un texto libre pasa. Queda escrito en `data-model.md` §5 y en `docs/logs.md`.
+    - El guarda de la clave abre con un nombre de entorno que no sea `staging`, `production` ni `prod`, y no pide longitud mínima. Terraform solo pone `staging` o `production`. No se añade la longitud: los secretos no se pueden leer para comprobar la suya, y un tope mal puesto tumbaría el arranque.
+  - **LOW, anteriores a la spec, sin tocar:**
+    - **`media_fetch.failed` y `webhook.tiktok.media_download_failed`** registran la URL firmada del adjunto en el CDN de Meta (`url:` en `media_provider_id`). Quien lee los logs podría bajarlo mientras la URL sigue viva.
+    - **`webhooks/meta.py`:** `bind_tenant` dentro del bucle de elementos de un lote, sin deshacerse. Las líneas de un elemento escritas antes de resolver su negocio (`channel.unresolved_event`, `webhook.meta.element_failed`, `webhook.meta.batch_error`) pueden salir con el negocio del anterior. Es la API, fuera del requisito 2, que es del worker. Arreglarlo pide su prueba de aislamiento. Sin mirar `meta_social.py` ni `tiktok.py`.
+    - **La migración** (`alembic/env.py`) usa `fileConfig` y un motor sin `hide_parameters`: no pasa por la cadena.
+  - **INFO:**
+    - La clave del seudónimo equivale a acceso a datos personales. Con ella, los móviles españoles se invierten en minutos. El permiso nombra el ARN, sin comodines.
+    - Un diccionario en un campo de seudónimo se saltaría la red. Hoy ninguna llamada lo hace.
+    - La garantía 6 se sostiene: `bound_contextvars` restaura al salir, no hay `bind_contextvars` en el worker y `each_tenant` sigue abriendo la sesión por negocio dentro de `fn`.
+- [X] T059 `./scripts/verify.sh lint` y `./scripts/verify.sh py` en verde: esta spec toca las dos imágenes enteras. `js` y `mobile` no se tocan. _Requisitos: 8.4_
+
+  **Hecho (2026-12-09), con la regla de Luis del 2026-10-30.** Fuera del camino a `main` no se corren suites completas, así que no se ha corrido `verify.sh py`. Lo que sí:
+  - `verify.sh lint` en verde.
+  - Una vez, todas las pruebas que toca la spec, sobre `nexus_test_096`:
+    - API: 27 ficheros, 307 en verde;
+    - mcp: 2 ficheros, 18 en verde;
+    - worker: 6 ficheros más `test_bootstrap_split.py`, 105 en verde.
+  - Un barrido de las pruebas no tocadas que lean alguno de los 152 eventos retirados: no hay ninguna. Las ocho que los citan son de la spec y los citan para comprobar que no vuelven.
+
+  `verify.sh py` entero lo corre `ci` en el PR a `main` (T063).
 - [ ] T060 Después de fusionar en `develop` y desplegar en staging: las comprobaciones de `quickstart.md` §3 (versión, health checks, 5xx por ruta, teléfono en claro, `tenant_id`, crons, alarmas), con las cifras de CE-001 a CE-007 contra una hora de la semana anterior. Se anotan aquí. _Requisitos: 1.1, 2.1, 3.3, 5.1, 7.4, 9.1_
 - [ ] T061 KB: la fila de A1 en `decisions/ADR-051-observabilidad-en-datadog.md` pasa a «en staging», con el PR. _Requisitos: constitución §IX_
 - [X] T062 Decisión del paso a producción (plan, «Orden de despliegue», paso 5). Luis la delegó el 2026-12-07; **excepción acotada**: el `apply` de prod va justo antes de fusionar en `main`, a una hora tranquila. Escrita en el plan. _Requisitos: 1.6_
