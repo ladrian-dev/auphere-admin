@@ -3,7 +3,7 @@ from datetime import date
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The dev/test default Fernet key (see ``fernet_key`` below). Hoisted to a
@@ -65,6 +65,20 @@ class Settings(BaseSettings):
     # OTEL_TRACES_SAMPLER=parentbased_traceidratio, OTEL_TRACES_SAMPLER_ARG).
     # Default OFF per execution rule 5 — flipped per environment.
     otel_enabled: bool = False
+
+    # ── Spec 099 (criterios 5.4 y 10.1): métricas de la app a Datadog ───────
+    # Con ``datadog_metrics`` el exportador OTLP apunta a la entrada de Datadog
+    # EU1 en vez de al sidecar. La clave llega por un secreto de ECS
+    # (``nexus/<ws>/datadog``, campo ``DD_API_KEY``) y es un ``SecretStr``: ni
+    # ``repr`` ni un log la escriben. Apagado por defecto: staging solo lo
+    # enciende durante la verificación de 7 días.
+    datadog_metrics: bool = False
+    datadog_api_key: SecretStr | None = None
+
+    # Spec 099 (historia 4): las métricas del autoescalado, directas a
+    # CloudWatch (``Nexus/Scaling``). Solo lo encienden las tareas de ``runner``
+    # y ``egress`` en AWS; en desarrollo y en las pruebas no sale nada.
+    scaling_metrics: bool = False
 
     database_url: str = "postgresql+asyncpg://nexus:nexus@localhost:5433/nexus"
 

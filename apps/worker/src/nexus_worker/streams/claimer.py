@@ -24,6 +24,7 @@ from typing import Any
 
 import structlog
 from nexus_api.core.otel_metrics import set_queue_lag
+from nexus_api.core.scaling_metrics import start_scaling_publisher, stop_scaling_publisher
 from redis.asyncio import Redis
 
 from nexus_worker.streams.consumer import handle_entry
@@ -105,6 +106,40 @@ async def run_stream_claimer(
         consumer=consumer_name,
         min_idle_ms=min_idle_ms,
     )
+    # Spec 099 (historia 4): la antigüedad de la cola que mide este bucle, a
+    # CloudWatch, para el autoescalado del runner (solo si la tarea lo pide).
+    publisher = start_scaling_publisher("queue")
+    try:
+        await _claim_loop(
+            redis,
+            pipeline,
+            stream_list=stream_list,
+            group=group,
+            consumer_name=consumer_name,
+            min_idle_ms=min_idle_ms,
+            interval_s=interval_s,
+            stop=stop,
+            on_processed=on_processed,
+            on_backlog=on_backlog,
+        )
+    finally:
+        await stop_scaling_publisher(publisher)
+    log.info("claimer.stopped", streams=list(stream_list))
+
+
+async def _claim_loop(
+    redis: Redis,
+    pipeline: Any,
+    *,
+    stream_list: tuple[str, ...],
+    group: str,
+    consumer_name: str,
+    min_idle_ms: int,
+    interval_s: float,
+    stop: asyncio.Event | None,
+    on_processed: Callable[..., Awaitable[None]] | None,
+    on_backlog: BacklogHook | None,
+) -> None:
     while stop is None or not stop.is_set():
         for stream_name in stream_list:
             try:
@@ -127,7 +162,6 @@ async def run_stream_claimer(
         else:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=interval_s)
-    log.info("claimer.stopped", streams=list(stream_list))
 
 
 async def claim_once(

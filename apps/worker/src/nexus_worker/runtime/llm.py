@@ -848,7 +848,7 @@ class InMemoryProvider:
         the graph asks for it). No partner dimension (WP-15).
         """
         usage = {k: int(v) for k, v in dict(self.stream_usage).items()}
-        record_llm_call(model=model, role=role, duration_ms=0.0, usage=usage)
+        record_llm_call(model=model, duration_ms=0.0, usage=usage)
         return usage
 
     async def acomplete(
@@ -2046,7 +2046,7 @@ class LiteLLMProvider:
             )
         # WP-05: llm_call_ms + llm_tokens_total (the cache-read ratio panel
         # derives from these counters). Never raises.
-        record_llm_call(model=model, role=role, duration_ms=elapsed_ms, usage=usage_counts)
+        record_llm_call(model=model, duration_ms=elapsed_ms, usage=usage_counts)
         # WP-17: los mismos tokens, pero para FACTURAR. Las métricas de
         # arriba son agregados de observabilidad; esto es el hecho contable
         # por tenant. Mismo sitio porque es el único por el que pasan todas

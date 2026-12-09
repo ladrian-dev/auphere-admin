@@ -6,13 +6,13 @@ live in exactly one place. Recording helpers are cheap no-ops until
 NEVER raises — instrumentation must not break a turn or a webhook ack.
 
 Instruments (labels):
-- ``turn_latency_ms``        histogram (tenant, intent, channel)
-- ``turn_errors_total``      counter   (tenant, stage)
+- ``turn_latency_ms``        histogram (channel)
+- ``turn_errors_total``      counter   (stage)
 - ``queue_lag_entries``      obs. gauge (stream)
 - ``queue_oldest_pending_seconds`` obs. gauge (stream)
 - ``outbound_pending_messages``    obs. gauge (sin labels)
 - ``outbound_oldest_pending_seconds`` obs. gauge (sin labels)
-- ``llm_call_ms``            histogram (model, role)
+- ``llm_call_ms``            histogram (provider)
 - ``llm_tokens_total``       counter   (type=input|output|cache_read|cache_write, model)
 - ``webhook_ack_ms``         histogram (provider)
 - ``outbound_delivery_ms``   histogram (provider)
@@ -23,18 +23,67 @@ the dashboard as ``cache_read / input`` over ``llm_tokens_total``. ``input`` is
 ``prompt_tokens``, which already includes the cached tokens, so the cache is
 not added to the denominator again (bug ``cache-ratio-cuenta-la-cache-dos-veces``).
 Deriving it at query time keeps the raw counters usable for cost math too.
+
+**Sin etiquetas por negocio, usuario ni tarea** (spec 099, criterios 5.1 a 5.3;
+garantía 6). Las métricas van a Datadog, que es un tercero, y cada combinación
+de etiquetas es una serie que se paga. El ``tenant_id`` va en los logs, como
+atributo; aquí, solo las claves de :data:`ALLOWED_LABELS`, y la prueba de
+aislamiento ``test_099_metrics_carry_no_tenant.py`` mira cada punto que sale.
+
+**Exportación.** Con ``NEXUS_DATADOG_METRICS`` (y su clave), directo a la
+entrada OTLP de Datadog EU1, en delta. Si no, como antes: al endpoint de
+``OTEL_EXPORTER_OTLP_ENDPOINT`` cuando ``NEXUS_OTEL_ENABLED``.
 """
 
 from __future__ import annotations
 
 import contextlib
+import logging
 import threading
+import time
+from collections.abc import Callable
 from typing import Any
 
 import structlog
 from opentelemetry import metrics as otel_metrics_api
 
 log = structlog.get_logger(__name__)
+
+#: Las únicas claves de etiqueta que una métrica puede llevar. Todas de pocos
+#: valores: canal, etapa, proveedor, tipo de token, modelo, código de error,
+#: superficie de la API pública y cola.
+ALLOWED_LABELS: frozenset[str] = frozenset(
+    {"channel", "stage", "provider", "type", "model", "code", "surface", "degraded", "stream"}
+)
+
+#: La entrada de métricas OTLP de Datadog EU1 (research R16).
+DATADOG_OTLP_METRICS_ENDPOINT = "https://otlp.datadoghq.eu/v1/metrics"
+
+# Los loggers por los que el SDK avisa de una exportación fallida.
+_EXPORT_LOGGERS = (
+    "opentelemetry.exporter.otlp.proto.http.metric_exporter",
+    "opentelemetry.sdk.metrics._internal.export",
+)
+
+
+class EveryFiveMinutes(logging.Filter):
+    """Deja pasar un aviso cada cinco minutos como mucho (criterio 5.5).
+
+    Con Datadog caído o la clave rechazada, el exportador avisaría en cada
+    intento: una línea por minuto y por tarea, que no dice nada nuevo."""
+
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
+        super().__init__()
+        self._clock = clock
+        self._last: float | None = None
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        now = self._clock()
+        if self._last is not None and now - self._last < 300:
+            return False
+        self._last = now
+        return True
+
 
 _lock = threading.Lock()
 _installed = False
@@ -49,6 +98,11 @@ _queue_lag: dict[str, tuple[int, float]] = {}
 def set_queue_lag(stream: str, *, entries: int, oldest_pending_s: float) -> None:
     """Called by the stream claimer on every tick (WP-04 hook)."""
     _queue_lag[stream] = (entries, oldest_pending_s)
+
+
+def queue_lag_snapshot() -> dict[str, tuple[int, float]]:
+    """``stream → (entradas, antigüedad)`` de la última medición (spec 099)."""
+    return dict(_queue_lag)
 
 
 def _lag_entries_callback(_options: Any) -> list[Any]:
@@ -85,6 +139,11 @@ def set_outbound_backlog(*, pending: int, oldest_pending_s: float) -> None:
     _outbound_backlog = (pending, oldest_pending_s)
 
 
+def outbound_backlog_snapshot() -> tuple[int, float] | None:
+    """``(pendientes, antigüedad)`` de la última medición, o ``None`` (spec 099)."""
+    return _outbound_backlog
+
+
 def _outbound_pending_callback(_options: Any) -> list[Any]:
     from opentelemetry.metrics import Observation
 
@@ -101,8 +160,46 @@ def _outbound_oldest_callback(_options: Any) -> list[Any]:
     return [Observation(_outbound_backlog[1])]
 
 
+def datadog_exporter() -> Any | None:
+    """El exportador a Datadog EU1, o ``None`` si no toca (apagado o sin clave).
+
+    Delta explícito para contadores e histogramas, sin fiarse de la variable de
+    entorno: Datadog descarta en silencio los acumulados (research R16). Los
+    medidores (gauges) van como estén; para ellos la temporalidad no importa.
+    """
+    from nexus_api.config import settings
+
+    if not settings.datadog_metrics or settings.datadog_api_key is None:
+        return None
+    from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
+    from opentelemetry.sdk.metrics import (
+        Counter,
+        Histogram,
+        ObservableCounter,
+        ObservableGauge,
+        ObservableUpDownCounter,
+        UpDownCounter,
+    )
+    from opentelemetry.sdk.metrics.export import AggregationTemporality
+
+    delta, cumulative = AggregationTemporality.DELTA, AggregationTemporality.CUMULATIVE
+    return OTLPMetricExporter(
+        endpoint=DATADOG_OTLP_METRICS_ENDPOINT,
+        headers={"dd-api-key": settings.datadog_api_key.get_secret_value()},
+        preferred_temporality={
+            Counter: delta,
+            Histogram: delta,
+            ObservableCounter: delta,
+            UpDownCounter: cumulative,
+            ObservableUpDownCounter: cumulative,
+            ObservableGauge: cumulative,
+        },
+    )
+
+
 def install_metrics(service_name: str, *, extra_reader: Any | None = None) -> None:
-    """Install the global MeterProvider. Exports over OTLP/HTTP when
+    """Install the global MeterProvider. Exports to Datadog with
+    ``NEXUS_DATADOG_METRICS`` (spec 099); otherwise over OTLP/HTTP when
     ``NEXUS_OTEL_ENABLED`` + ``OTEL_EXPORTER_OTLP_ENDPOINT`` are set (same
     contract as tracing); otherwise instruments exist but nothing leaves the
     process. ``extra_reader`` is for tests (InMemoryMetricReader)."""
@@ -120,6 +217,17 @@ def install_metrics(service_name: str, *, extra_reader: Any | None = None) -> No
         readers = []
         if extra_reader is not None:
             readers.append(extra_reader)
+        to_datadog = datadog_exporter()
+        if to_datadog is not None:
+            from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+
+            readers.append(PeriodicExportingMetricReader(to_datadog))
+            for name in _EXPORT_LOGGERS:
+                logger = logging.getLogger(name)
+                if not any(isinstance(f, EveryFiveMinutes) for f in logger.filters):
+                    logger.addFilter(EveryFiveMinutes())
+        # Además, no en lugar de: hasta T024 el autoescalado y la alarma de la
+        # cola leen lo que llega por ADOT. Sin la variable, no sale nada por aquí.
         if settings.otel_enabled and os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
             from opentelemetry.exporter.otlp.proto.http.metric_exporter import (
                 OTLPMetricExporter,
@@ -137,7 +245,12 @@ def install_metrics(service_name: str, *, extra_reader: Any | None = None) -> No
             otel_metrics_api.set_meter_provider(_provider)
         _installed = True
         _instruments.clear()
-        log.info("otel.metrics_installed", service=service_name, exporters=len(readers))
+        log.info(
+            "otel.metrics_installed",
+            service=service_name,
+            exporters=len(readers),
+            destination="datadog" if to_datadog is not None else "otlp_env",
+        )
 
 
 def _meter() -> Any:
@@ -205,23 +318,27 @@ def ensure_outbound_gauges() -> None:
     )
 
 
-def record_turn(*, duration_ms: float, tenant_id: str, intent: str | None, channel: str) -> None:
+def record_turn(*, duration_ms: float, channel: str) -> None:
+    """Spec 099 (5.1): por canal. El negocio y la intención van en los logs."""
     with contextlib.suppress(Exception):
         _instrument("turn_latency_ms", "histogram", unit="ms").record(
-            duration_ms,
-            {"tenant": tenant_id, "intent": intent or "unknown", "channel": channel},
+            duration_ms, {"channel": channel}
         )
 
 
-def record_turn_error(*, tenant_id: str, stage: str) -> None:
+def record_turn_error(*, stage: str) -> None:
     with contextlib.suppress(Exception):
-        _instrument("turn_errors_total", "counter").add(1, {"tenant": tenant_id, "stage": stage})
+        _instrument("turn_errors_total", "counter").add(1, {"stage": stage})
 
 
-def record_llm_call(*, model: str, role: str, duration_ms: float, usage: dict[str, int]) -> None:
+def record_llm_call(*, model: str, duration_ms: float, usage: dict[str, int]) -> None:
+    """La latencia, por proveedor (spec 099, 5.2: con modelo y papel no se cabe
+    en 300 series); los tokens, por tipo y modelo, que es lo que cuesta."""
+    from nexus_api.core.llm_call import provider_of
+
     with contextlib.suppress(Exception):
         _instrument("llm_call_ms", "histogram", unit="ms").record(
-            duration_ms, {"model": model, "role": role}
+            duration_ms, {"provider": provider_of(model) or "unknown"}
         )
         tokens = _instrument("llm_tokens_total", "counter")
         for usage_key, label in (

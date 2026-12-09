@@ -30,11 +30,10 @@ def test_sli_instruments_record_and_export() -> None:
     otel_metrics.install_metrics("nexus-test", extra_reader=reader)
     otel_metrics.ensure_queue_gauges()
 
-    otel_metrics.record_turn(duration_ms=1234.5, tenant_id="t1", intent="book", channel="meta")
-    otel_metrics.record_turn_error(tenant_id="t1", stage="dispatch")
+    otel_metrics.record_turn(duration_ms=1234.5, channel="meta")
+    otel_metrics.record_turn_error(stage="dispatch")
     otel_metrics.record_llm_call(
         model="anthropic/claude-sonnet-4-6",
-        role="respond",
         duration_ms=800.0,
         usage={
             "prompt_tokens": 1000,
@@ -51,8 +50,8 @@ def test_sli_instruments_record_and_export() -> None:
 
     assert "turn_latency_ms" in metrics
     turn_point = metrics["turn_latency_ms"][0]
-    assert turn_point.attributes["tenant"] == "t1"
-    assert turn_point.attributes["intent"] == "book"
+    # Spec 099 (5.1): por canal, sin negocio ni intención.
+    assert dict(turn_point.attributes) == {"channel": "meta"}
 
     assert metrics["turn_errors_total"][0].value == 1
 
@@ -105,6 +104,6 @@ def test_outbound_backlog_gauge_is_dimensionless_and_silent_until_measured() -> 
 def test_recording_never_raises_without_install() -> None:
     # Helpers must be safe before install_metrics (e.g. unit tests importing
     # the consumer) — the API default meter hands out noop instruments.
-    otel_metrics.record_turn(duration_ms=1.0, tenant_id="t", intent=None, channel="meta")
-    otel_metrics.record_turn_error(tenant_id="t", stage="dispatch")
+    otel_metrics.record_turn(duration_ms=1.0, channel="meta")
+    otel_metrics.record_turn_error(stage="dispatch")
     otel_metrics.record_meta_send_failure(code="0")

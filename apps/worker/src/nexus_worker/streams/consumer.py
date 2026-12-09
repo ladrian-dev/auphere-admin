@@ -251,7 +251,7 @@ async def _execute_due_turn(
                 tenant_id=tenant_id, conversation_id=conversation_id, pipeline=pipeline
             )
         except turns.TurnRetry as exc:
-            record_turn_error(tenant_id=str(tenant_id), stage="turn")
+            record_turn_error(stage="turn")
             await _bump_turn_errors(redis, tenant_id)
             span.set_status(otel_trace.Status(otel_trace.StatusCode.ERROR, exc.error))
             backoff_ms = min(2**exc.attempt, MAX_RETRY_BACKOFF_S) * 1000
@@ -267,7 +267,7 @@ async def _execute_due_turn(
             return None
         except Exception as exc:
             # Could not even claim (the base is down): try again shortly.
-            record_turn_error(tenant_id=str(tenant_id), stage="claim")
+            record_turn_error(stage="claim")
             span.set_status(otel_trace.Status(otel_trace.StatusCode.ERROR, str(exc)))
             await turns.reschedule(redis, queue=queue, member=member, at_ms=now + window_ms)
             log.error(
@@ -284,13 +284,9 @@ async def _execute_due_turn(
         return result
     await turns.settle(redis, queue=queue, member=member, token=token)
     if result.get("turn") != "none":
-        # WP-05: the turn SLI, labelled with the routed intent.
-        record_turn(
-            duration_ms=(time.perf_counter() - started) * 1000,
-            tenant_id=str(tenant_id),
-            intent=result.get("intent"),
-            channel="meta",
-        )
+        # WP-05: the turn SLI. Spec 099: by channel only; the business and the
+        # intent go in the logs, not in a metric label.
+        record_turn(duration_ms=(time.perf_counter() - started) * 1000, channel="meta")
     return result
 
 
@@ -698,7 +694,7 @@ async def _handle_event(
             else:
                 result = await process_inbound(event, pipeline=pipeline)
         except Exception as exc:
-            record_turn_error(tenant_id=str(event.tenant_id), stage="dispatch")
+            record_turn_error(stage="dispatch")
             # WP-06: windowed error counter consumed by the platform watcher
             # (alert when a tenant crosses the burst threshold). Best-effort.
             await _bump_turn_errors(redis, event.tenant_id)
@@ -741,14 +737,9 @@ async def _handle_event(
                     window_ms=max(_window_from_settings(), 1000),
                 )
         if not result.get("scheduled"):
-            # WP-05: the turn SLI, labelled with the routed intent so the panel
-            # can split p95 by conversation type.
-            record_turn(
-                duration_ms=(time.perf_counter() - started) * 1000,
-                tenant_id=str(event.tenant_id),
-                intent=result.get("intent"),
-                channel=event.provider,
-            )
+            # WP-05: the turn SLI. Spec 099: by channel only; the business and
+            # the intent go in the logs, not in a metric label.
+            record_turn(duration_ms=(time.perf_counter() - started) * 1000, channel=event.provider)
     await redis.xack(stream, group, entry_id_str)
     if on_processed is not None:
         with contextlib.suppress(Exception):

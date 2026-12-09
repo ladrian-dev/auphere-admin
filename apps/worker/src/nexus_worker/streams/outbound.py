@@ -61,6 +61,7 @@ from nexus_api.core.otel_metrics import (
     set_outbound_backlog,
 )
 from nexus_api.core.redis_client import get_redis
+from nexus_api.core.scaling_metrics import start_scaling_publisher, stop_scaling_publisher
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -380,6 +381,9 @@ async def run_outbound_dispatcher(
             await _drain_tenant(sm, tid, adapters, batch_size)
 
     last_sweep = float("-inf")  # first iteration always sweeps
+    # Spec 099 (historia 4): la cola de salida que mide el barrido, a
+    # CloudWatch, para el autoescalado de egress (solo si la tarea lo pide).
+    publisher = start_scaling_publisher("outbound")
     try:
         while not stop.is_set():
             try:
@@ -414,6 +418,7 @@ async def run_outbound_dispatcher(
             with contextlib.suppress(Exception):
                 await asyncio.gather(*pending, return_exceptions=True)
     finally:
+        await stop_scaling_publisher(publisher)
         if listener_task is not None:
             listener_task.cancel()
             with contextlib.suppress(Exception):
