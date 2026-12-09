@@ -41,7 +41,7 @@ de Meta».
    - El enlace llega a `/connect/whatsapp/{token}`, que guarda el token en una cookie httpOnly (`/connect`, una hora) y redirige con 303 a `/connect/whatsapp`.
    - La página que carga el SDK de Meta no lleva el token en su dirección ni en el historial, y la acción lo lee de la cookie.
    - `/connect/*` envía `Referrer-Policy: no-referrer`.
-   - Al conectar, la cookie se borra.
+   - ~~Al conectar, la cookie se borra.~~ **Enmienda del 2026-12-09** (bug `enlace-del-dueno-no-existe-tras-conectar`): al conectar, la cookie se queda y caduca sola en una hora. Borrarla desde la acción hace que Next vuelva a pintar la página sin token, y el dueño leía «Este enlace no existe» justo después de conectar. Con el token gastado, la API ya no acepta nada con él, y al recargar la página dice «Este enlace ya se usó». Es lo mismo que hace la página del calendario (097).
 7. **Dónde se ofrece.**
    - En el Admin: la primera tarjeta del paso «Conectar WhatsApp» y, en Canales, los enlaces enviados sin usar con «Anular».
    - En la consola: «Enviar enlace al cliente» junto a «Conectar WhatsApp», también en la app de escritorio.

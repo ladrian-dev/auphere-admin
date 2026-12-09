@@ -14,11 +14,11 @@ import { TOKEN_SHAPE, ownerLinkCookie } from "../whatsapp/link-cookie";
  * expiry, revocation, 10 calls a minute). It comes from the calendar's cookie,
  * never from the page. The console server forwards with its service credential.
  *
- * Unlike the owner's links (040, 085), the cookie is not deleted once the link
- * is used: deleting a cookie from an action re-renders the page, which would
- * then find no token and replace «done» with «this link does not exist». The
- * cookie lasts an hour; while it does, the page keeps saying «done» with the
- * account (`GET /{token}` still gives it for a used link).
+ * Like the owner's links (040, 085; see `OWNER_LINK_COOKIE`), the cookie is not
+ * deleted once the link is used: deleting a cookie from an action re-renders
+ * the page, which would then find no token and replace «done» with «this link
+ * does not exist». The cookie lasts an hour; while it does, the page keeps
+ * saying «done» with the account (`GET /{token}` still gives it for a used link).
  */
 async function token(): Promise<string | null> {
   const value = (await cookies()).get(ownerLinkCookie("calendar"))?.value ?? "";

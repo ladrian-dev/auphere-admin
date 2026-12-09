@@ -23,10 +23,9 @@ async function token(of: SocialLinkKind): Promise<string | null> {
   return TOKEN_SHAPE.test(value) ? value : null;
 }
 
-async function settle(of: SocialLinkKind, res: ActionResult<ChannelSignupSocialResult>): Promise<ActionResult<MetaSocialConnectResult>> {
+/** The link's answer as the console's connection reads it. The cookie stays once used: see `OWNER_LINK_COOKIE`. */
+function settle(res: ActionResult<ChannelSignupSocialResult>): ActionResult<MetaSocialConnectResult> {
   if (!res.ok) return res;
-  // Used: the cookie goes too.
-  if (res.data.status === "connected") (await cookies()).delete({ name: ownerLinkCookie(of), path: "/connect" });
   return {
     ok: true,
     data: {
@@ -45,12 +44,12 @@ export async function ownerSocialConnectAction(raw: unknown): Promise<ActionResu
   const body = z.object({ kind, code: z.string().min(1).max(2048) }).parse(raw);
   const value = await token(body.kind);
   if (!value) return dead;
-  return settle(body.kind, await run(() => consoleService.channelSignupMetaSocial(value, body.code)));
+  return settle(await run(() => consoleService.channelSignupMetaSocial(value, body.code)));
 }
 
 export async function ownerSocialCompleteAction(raw: unknown): Promise<ActionResult<MetaSocialConnectResult>> {
   const body = z.object({ kind, nonce: z.string().min(8).max(64), accountId: z.string().min(1).max(64) }).parse(raw);
   const value = await token(body.kind);
   if (!value) return dead;
-  return settle(body.kind, await run(() => consoleService.channelSignupMetaSocialComplete(value, body.nonce, body.accountId)));
+  return settle(await run(() => consoleService.channelSignupMetaSocialComplete(value, body.nonce, body.accountId)));
 }
