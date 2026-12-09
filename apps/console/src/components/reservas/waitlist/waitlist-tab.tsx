@@ -23,6 +23,7 @@ import {
 import { offerWaitlistAction, patchSettingsAction, removeWaitlistAction, stopOfferAction } from "@/app/(console)/reservas/actions";
 import type { MessageKey } from "@/i18n/messages";
 import type { SlotOffer, WaitlistEntry } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { WaitlistStatus } from "../capacity/waitlist-status";
 import { useReservas, useWords } from "../context";
@@ -78,7 +79,7 @@ function WaitlistOff() {
         confirmLabel={t("reservas.wl.activate")}
         cancelLabel={t("common.cancel")}
         onConfirm={async () => {
-          const res = await write(() => patchSettingsAction({ version: settings.version, patch: { waitlist: { enabled: true } } }), {
+          const res = await write(() => settleAction(patchSettingsAction({ version: settings.version, patch: { waitlist: { enabled: true } } })), {
             success: t("reservas.wl.activated"),
           });
           if (res.ok) setAsking(false);
@@ -194,7 +195,7 @@ function ServicesWaitlist() {
                       size="xs"
                       variant="ghost"
                       aria-label={t("reservas.wl.remove.aria", { name: w.contact.name ?? "" })}
-                      onClick={() => void write(() => removeWaitlistAction({ id: w.id }), { success: t("reservas.wl.removed") })}
+                      onClick={() => void write(() => settleAction(removeWaitlistAction({ id: w.id })), { success: t("reservas.wl.removed") })}
                     >
                       {t("reservas.wl.remove")}
                     </Button>
@@ -264,7 +265,7 @@ export function OfferCard({ offer }: { offer: SlotOffer }) {
       </ol>
       <div className="flex flex-wrap gap-2">
         {state.kind === "running" ? (
-          <Button size="sm" variant="outline" onClick={() => void write(() => stopOfferAction({ id: offer.id }), { success: t("reservas.wl.offer.stopped") })}>
+          <Button size="sm" variant="outline" onClick={() => void write(() => settleAction(stopOfferAction({ id: offer.id })), { success: t("reservas.wl.offer.stopped") })}>
             {t("reservas.wl.offer.stop")}
           </Button>
         ) : null}
@@ -313,7 +314,7 @@ function CapacityWaitlist() {
                     : t("reservas.wl.wants.any")}
                 </TableCell>
                 <TableCell>
-                  <WaitlistStatus entry={w} onOffer={() => void write(() => offerWaitlistAction({ id: w.id }), { success: t("reservas.wl.offer.done") })} />
+                  <WaitlistStatus entry={w} onOffer={() => void write(() => settleAction(offerWaitlistAction({ id: w.id })), { success: t("reservas.wl.offer.done") })} />
                 </TableCell>
                 <TableCell className="text-muted-foreground">{joinedLine(w, t, words.instant(w.joined.at))}</TableCell>
                 <TableCell className="text-right">
@@ -321,7 +322,7 @@ function CapacityWaitlist() {
                     size="xs"
                     variant="ghost"
                     aria-label={t("reservas.wl.remove.aria", { name: w.contact.name ?? "" })}
-                    onClick={() => void write(() => removeWaitlistAction({ id: w.id }), { success: t("reservas.wl.removed") })}
+                    onClick={() => void write(() => settleAction(removeWaitlistAction({ id: w.id })), { success: t("reservas.wl.removed") })}
                   >
                     {t("reservas.wl.remove")}
                   </Button>

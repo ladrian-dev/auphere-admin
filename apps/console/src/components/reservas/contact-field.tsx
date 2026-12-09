@@ -12,6 +12,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { ActionResult } from "@/lib/actions";
 import type { ContactSummary, ContactsPage } from "@/lib/backend/contacts";
+import { settleAction } from "@/lib/settle-action";
 
 import { useActionLoad } from "./model/use-load";
 import { SESSION_EXPIRED } from "./model/vocab";
@@ -286,7 +287,7 @@ function ContactCombobox({
   const result = useActionLoad<ContactsPage>(
     asking ? `${query}|${retries}` : null,
     async (): Promise<ActionResult<ContactsPage>> => {
-      const res = await searchContactsAction({ q: query });
+      const res = await settleAction(searchContactsAction({ q: query }));
       // A query the API does not take (422) matches nobody: it is not a failure to show.
       return !res.ok && res.status === 422 ? { ok: true, data: { items: [] } } : res;
     },

@@ -18,6 +18,7 @@ export const v13ReservasEn: Record<keyof typeof v13ReservasEs, string> = {
   "reservas.calendar.needs_calendar": "A calendar still has to be chosen",
   "reservas.calendar.needs_reauth": "Their calendar needs connecting again",
   "reservas.calendar.error": "We couldn't sync their calendar",
+  "reservas.calendar.withAccount": "{state} · {account}",
   "reservas.calendar.withBusy": "{state} · Some hours are still blocked by the business's Google calendar",
   "reservas.calendar.attention": "{name}'s calendar: {state}. Until it is fixed, what they have on Google may not block slots.",
   "reservas.calendar.attention.open": "See in Booking settings",

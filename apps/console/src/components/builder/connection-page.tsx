@@ -45,6 +45,7 @@ import type {
   Disconnected,
 } from "@/lib/backend/agent-connectors-types";
 import type { ConnectorOut } from "@/lib/backend/agent-tools-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { skillName, type Result } from "./builder-model";
 import { agentConnectorsHref, permissionLabel, settingFields, settingsSummary } from "./connector-model";
@@ -63,12 +64,12 @@ export type ConnectionPageActions = {
 };
 
 const SERVER_ACTIONS: Required<ConnectionPageActions> = {
-  reload: (body) => connectionPageAction(body),
-  activate: (body) => setActivationAction(body),
-  remove: (body) => removeActivationAction(body),
-  reconnect: (body) => reconnectConnectionAction(body),
-  disconnect: (body) => disconnectConnectionAction(body),
-  saveKey: (body) => connectApiKeyAction(body),
+  reload: (body) => settleAction(connectionPageAction(body)),
+  activate: (body) => settleAction(setActivationAction(body)),
+  remove: (body) => settleAction(removeActivationAction(body)),
+  reconnect: (body) => settleAction(reconnectConnectionAction(body)),
+  disconnect: (body) => settleAction(disconnectConnectionAction(body)),
+  saveKey: (body) => settleAction(connectApiKeyAction(body)),
   open: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
 };
 const NO_ACTIONS: ConnectionPageActions = {};
@@ -121,7 +122,8 @@ export function ConnectionPageView({
   const [error, setError] = React.useState<string | null>(null);
 
   const fields = React.useMemo(() => settingFields(page.settings_schema), [page.settings_schema]);
-  const back = fromAgent ? agentConnectorsHref(refId, fromAgent) : `/clients/${encodeURIComponent(refId)}/integrations`;
+  // AU-8: sin agente (el aviso de volver a autorizar), la pestaña Agentes, no la lista de la consola de antes.
+  const back = fromAgent ? agentConnectorsHref(refId, fromAgent) : `/clients/${encodeURIComponent(refId)}/agents`;
   const name = page.name;
 
   async function reload() {
@@ -188,8 +190,13 @@ export function ConnectionPageView({
     if (!connector?.credentials_form.length) return;
     setKeyError(null);
     setBusy("key");
-    const res = await actions.saveKey({ ref: refId, slug: page.integration, ...splitCredentials(connector.credentials_form, values) });
-    setBusy(null);
+    // The key's dialog does not close while busy: a request that throws must not keep it so (AU-5).
+    let res: Awaited<ReturnType<typeof actions.saveKey>>;
+    try {
+      res = await actions.saveKey({ ref: refId, slug: page.integration, ...splitCredentials(connector.credentials_form, values) });
+    } finally {
+      setBusy(null);
+    }
     if (!res.ok) return setKeyError(failText(res));
     if (res.data.last_sync?.status === "error" && res.data.last_sync.reason === "auth_rejected") return setKeyError(t("agentConn.connect.rejected", { name }));
     setKeyOpen(false);

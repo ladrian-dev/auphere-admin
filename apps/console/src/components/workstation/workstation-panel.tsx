@@ -33,6 +33,7 @@ import {
 } from "@/app/(console)/clients/[ref]/workstation/actions";
 import { useLocale, useT } from "@/i18n/client";
 import type { DeviceOut, ExecutableOut } from "@/lib/backend/workstation";
+import { settleAction } from "@/lib/settle-action";
 
 /** El mismo patrón que valida el backend y la base. Se repite aquí para que el
  *  error llegue antes de un viaje de ida y vuelta, no para sustituirlo. */
@@ -63,7 +64,7 @@ export function WorkstationPanel({
 
   function add() {
     startTransition(async () => {
-      const res = await addExecutableAction({ ref: clientRef, executable: name });
+      const res = await settleAction(addExecutableAction({ ref: clientRef, executable: name }));
       if (!res.ok) return void toast.error(res.message);
       toast.success(t("workstation.allowlist.added", { name }));
       setAddOpen(false);
@@ -74,7 +75,7 @@ export function WorkstationPanel({
 
   function archive(row: ExecutableOut) {
     startTransition(async () => {
-      const res = await archiveExecutableAction({ ref: clientRef, id: row.id });
+      const res = await settleAction(archiveExecutableAction({ ref: clientRef, id: row.id }));
       if (!res.ok) return void toast.error(res.message);
       toast.success(t("workstation.allowlist.archived", { name: row.executable }));
       setArchiving(null);

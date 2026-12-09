@@ -26,6 +26,7 @@ import {
 import { assignBalanceAction, bagContextAction, lowerBalanceAction } from "@/app/(console)/usage/money-actions";
 import { useT } from "@/i18n/client";
 import type { BagContext, BagOut, Money, Receipt } from "@/lib/backend/money-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { AmountOption } from "./amount-option";
 import {
@@ -56,9 +57,9 @@ export type AssignActions = {
   lower: (body: { ref: string; amount: Money; key: string }) => Promise<Result<BagOut>>;
 };
 const SERVER: AssignActions = {
-  context: (b) => bagContextAction(b),
-  assign: (b) => assignBalanceAction(b),
-  lower: (b) => lowerBalanceAction(b),
+  context: (b) => settleAction(bagContextAction(b)),
+  assign: (b) => settleAction(assignBalanceAction(b)),
+  lower: (b) => settleAction(lowerBalanceAction(b)),
 };
 
 /** Dónde se confirma el reparto en bolsas (55.3, T160). */

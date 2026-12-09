@@ -19,6 +19,7 @@ import {
 } from "./draft-store";
 import { NewTicketDialog } from "./new-ticket-dialog";
 import { ACCEPTED_TYPES, ImageTooLarge, normalizeImage } from "@nexus/ui/lib/normalize-image";
+import { settleAction } from "@/lib/settle-action";
 import { buildTicketContext } from "./ticket-context";
 import { uploadSupportImage } from "./upload-client";
 
@@ -136,7 +137,7 @@ export function SupportProvider({
   React.useEffect(() => {
     if (!open || clients !== null) return;
     let alive = true;
-    void supportClientsAction().then((res) => {
+    void settleAction(supportClientsAction()).then((res) => {
       if (alive) setClients(res.ok ? res.data : []);
     });
     return () => {
@@ -195,7 +196,7 @@ export function SupportProvider({
   const removeImage = React.useCallback((id: string) => {
     const img = getDraft().images.find((i) => i.localId === id);
     if (!img) return;
-    if (img.uploadId) void discardUploadAction({ id: img.uploadId });
+    if (img.uploadId) void settleAction(discardUploadAction({ id: img.uploadId }));
     try {
       if (img.previewUrl) URL.revokeObjectURL(img.previewUrl);
     } catch {
@@ -210,7 +211,7 @@ export function SupportProvider({
     async (id: string, edited: Blob) => {
       const old = getDraft().images.find((i) => i.localId === id);
       if (!old) return;
-      if (old.uploadId) void discardUploadAction({ id: old.uploadId });
+      if (old.uploadId) void settleAction(discardUploadAction({ id: old.uploadId }));
       try {
         if (old.previewUrl) URL.revokeObjectURL(old.previewUrl);
       } catch {
@@ -226,7 +227,7 @@ export function SupportProvider({
     const draft = getDraft();
     setSending(true);
     setSendError(null);
-    const res = await openTicketAction({
+    const res = await settleAction(openTicketAction({
       kind: draft.kind,
       title: draft.title,
       body: draft.body,
@@ -235,7 +236,7 @@ export function SupportProvider({
       upload_ids: draft.images.filter((i) => i.status === "ready" && i.uploadId).map((i) => i.uploadId!),
       related_ref: draft.relatedRef,
       context: buildTicketContext({ path: pathname, shell, build, locale }),
-    });
+    }));
     setSending(false);
     if (!res.ok) {
       if (res.requestId) recordFailedRequest(res.requestId);

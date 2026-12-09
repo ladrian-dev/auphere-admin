@@ -42,6 +42,9 @@ describe("lo que un desconocido tiene que poder abrir", () => {
     ["/connect/instagram/un-token", "spec 085: y su Instagram, con el mismo enlace por canal"],
     ["/connect/messenger/un-token", "spec 085: y su Messenger"],
     ["/connect/instagram", "spec 085: la página adonde el enlace redirige, ya sin el token"],
+    ["/connect/calendar/un-token", "spec 097: el profesional conecta su calendario sin cuenta"],
+    ["/connect/calendar", "spec 097: la página adonde el enlace redirige, ya sin el token"],
+    ["/connect/calendar?vuelta=1", "spec 097: Google devuelve aquí al profesional, sin sesión"],
     ["/pago-recibido", "spec 077: quien paga la membresía en Stripe vuelve aquí, sin cuenta"],
     ["/pago-recibido?estado=cancelado", "spec 077: y aquí si no completó el pago"],
     [

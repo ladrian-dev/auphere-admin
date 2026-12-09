@@ -22,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle, SegmentedControl } from "@nex
 import { setLocalExecCeilingAction } from "@/app/(console)/workstation/actions";
 import { useT } from "@/i18n/client";
 import type { ExecMode } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 const MODES: readonly ExecMode[] = ["always", "ask", "never"] as const;
 
@@ -37,7 +38,7 @@ export function LocalExecCeiling({ ceiling, manage }: { ceiling: ExecMode; manag
     setCurrent(mode);
     setFailed(false);
     startTransition(async () => {
-      const result = await setLocalExecCeilingAction({ ceiling: mode });
+      const result = await settleAction(setLocalExecCeilingAction({ ceiling: mode }));
       if (!result.ok) {
         // Se vuelve a lo que había: dejar el botón marcado sería decir que se
         // guardó algo que no se guardó.

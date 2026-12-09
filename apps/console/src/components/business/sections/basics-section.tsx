@@ -11,6 +11,7 @@ import { countryOptions, currencyOptions, displayName } from "@/components/clien
 import { useLocale, useT } from "@/i18n/client";
 import { TIME_FORMATS, type Basics, type BasicsBody, type SectionState, type Sector, type SectorOption, type TimeFormatChoice } from "@/lib/backend/business-sections";
 import type { Suggestion } from "@/lib/backend/client-records";
+import { settleAction } from "@/lib/settle-action";
 
 import { sectorLabelOf } from "./proposals-model";
 import { ConflictNotice, EditAction, ReadList, SectionFrame, problemOf, useReportState, useSectionEdit, type Result } from "./section-frame";
@@ -56,9 +57,9 @@ export function BasicsSection({
   canWrite,
   sectors,
   sectorProposal = null,
-  save = (b) => saveBasicsAction(b),
-  decide = (b) => decideSuggestionAction(b),
-  reload = (b) => reloadSectionAction(b),
+  save = (b) => settleAction(saveBasicsAction(b)),
+  decide = (b) => settleAction(decideSuggestionAction(b)),
+  reload = (b) => settleAction(reloadSectionAction(b)),
   onStateChange,
   confirmable = false,
   onPriceCurrencyChange,

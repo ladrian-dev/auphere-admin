@@ -55,6 +55,7 @@ import type { ConnectorOut } from "@/lib/backend/agent-tools-types";
 import type { AgentAgenda } from "@/lib/backend/agenda-types";
 import type { AgentSpec } from "@/lib/backend/builder-types";
 import type { CapabilityUpdated } from "@/lib/backend/capabilities";
+import { settleAction } from "@/lib/settle-action";
 
 import { AgendaRow, type AgendaActions } from "./agenda-row";
 import { skillName, type Result } from "./builder-model";
@@ -95,14 +96,14 @@ export type AgentConnectorsActions = {
 };
 
 const SERVER_ACTIONS: Required<AgentConnectorsActions> = {
-  load: (body) => agentConnectorsAction(body),
-  connect: (body) => connectConnectorAction(body),
-  activate: (body) => setActivationAction(body),
-  remove: (body) => removeActivationAction(body),
-  reconnect: (body) => reconnectConnectionAction(body),
-  saveKey: (body) => connectApiKeyAction(body),
-  tools: (body) => connectorToolsAction(body),
-  setTool: (body) => setConnectorToolAction(body),
+  load: (body) => settleAction(agentConnectorsAction(body)),
+  connect: (body) => settleAction(connectConnectorAction(body)),
+  activate: (body) => settleAction(setActivationAction(body)),
+  remove: (body) => settleAction(removeActivationAction(body)),
+  reconnect: (body) => settleAction(reconnectConnectionAction(body)),
+  saveKey: (body) => settleAction(connectApiKeyAction(body)),
+  tools: (body) => settleAction(connectorToolsAction(body)),
+  setTool: (body) => settleAction(setConnectorToolAction(body)),
   open: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
   agenda: {},
 };

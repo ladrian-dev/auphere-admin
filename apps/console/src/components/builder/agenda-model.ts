@@ -25,8 +25,9 @@ export function reasonKey(code: string): MessageKey {
 /**
  * Dónde se completa cada motivo, si el partner puede ir (4.1). El horario y los
  * servicios son de la ficha (Negocio, compartida con Reservas); encender Reservas
- * es de Acceso. El equipo y las plazas de aforo los da de alta el cliente en su
- * Reservas, que el partner no abre: entonces no hay enlace y se dice dónde.
+ * es de Acceso. Spec 097 (12.1): el equipo y las plazas de aforo los deja listos
+ * el partner en Negocio › Equipo y › Reservas. Un motivo que la consola no
+ * conoce no lleva enlace.
  */
 export function reasonLink(refId: string, code: string): { href: string; label: MessageKey } | null {
   switch (code) {
@@ -37,14 +38,18 @@ export function reasonLink(refId: string, code: string): { href: string; label: 
     case "no_services":
     case "no_bookable_service":
       return { href: `${clientHref(refId, "business")}#business-services`, label: "builder.review.fix.services" };
+    case "no_staff":
+      return { href: `${clientHref(refId, "business")}#business-team`, label: "agenda.notReady.toTeam" };
+    case "no_capacity":
+      return { href: `${clientHref(refId, "business")}#business-reservas`, label: "agenda.notReady.toReservas" };
     default:
       return null;
   }
 }
 
-/** Lo completa el cliente en su Reservas: el equipo, las plazas o lo que la consola no conoce. */
+/** Lo completa el cliente en su Reservas: solo lo que la consola no conoce (spec 097, 12.1). */
 export function completedByClient(code: string): boolean {
-  return code !== "reservas_off" && code !== "hours_missing" && code !== "no_services" && code !== "no_bookable_service";
+  return reasonLink("_", code) === null;
 }
 
 /**

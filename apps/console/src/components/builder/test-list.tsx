@@ -17,6 +17,7 @@ import {
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { AgentTest, QualityJob, TestBody, TestRunAccepted, TestRunScope, TestSuite } from "@/lib/backend/agent-quality-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { sleep, type Result } from "./builder-model";
 import { STATUS_TONE, failedConversation, groupTests, isFailing, isGenerated, naReason, runFailedKey, runRefusedKey, waitForJob } from "./quality-model";
@@ -35,12 +36,12 @@ export type TestListActions = {
 };
 
 const SERVER_ACTIONS: TestListActions = {
-  load: (body) => testsAction(body),
-  run: (body) => runTestsAction(body),
-  estimate: (body) => estimateTestsAction(body),
-  poll: (body) => qualityJobAction(body),
-  notApplicable: (body) => setNotApplicableAction(body),
-  add: (body) => addTestAction(body),
+  load: (body) => settleAction(testsAction(body)),
+  run: (body) => settleAction(runTestsAction(body)),
+  estimate: (body) => settleAction(estimateTestsAction(body)),
+  poll: (body) => settleAction(qualityJobAction(body)),
+  notApplicable: (body) => settleAction(setNotApplicableAction(body)),
+  add: (body) => settleAction(addTestAction(body)),
 };
 
 /**

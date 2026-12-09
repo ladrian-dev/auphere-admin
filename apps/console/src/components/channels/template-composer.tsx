@@ -29,6 +29,7 @@ import { ESCALATION_TEMPLATE } from "@/components/builder/escalation-template";
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import { TEMPLATE_BLOCKERS, type TemplateEdited, type TemplateRow } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 import { useTemplateEditorLabels } from "./template-editor-labels";
 
@@ -83,7 +84,7 @@ export function TemplateComposer({
     setServerError(null);
     setBusy(true);
     try {
-      const res = await createTemplateAction({ ref: refId, ...draft });
+      const res = await settleAction(createTemplateAction({ ref: refId, ...draft }));
       if (!res.ok) {
         // 095 (3.3, 3.6): the server's rule, said in words; what was written stays.
         if (res.code === "system_variables") {
@@ -233,7 +234,7 @@ export function TemplateEditDialog({
     setBusy(true);
     try {
       // The name and the language are the template's, in the path: never in the body.
-      const res = await editTemplateAction({
+      const res = await settleAction(editTemplateAction({
         ref: refId,
         name: row.name,
         language: row.language,
@@ -245,7 +246,7 @@ export function TemplateEditDialog({
         footer_text: draft.footer_text,
         buttons: draft.buttons,
         examples: draft.examples,
-      });
+      }));
       if (res.ok) {
         onSaved(res.data);
         return { kind: "done" };

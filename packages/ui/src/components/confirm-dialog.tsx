@@ -46,8 +46,10 @@ type ConfirmDialogProps = {
 };
 
 /**
- * The one confirmation dialog. Escape/overlay cancel; Enter confirms
- * (when enabled); focus lands on the least destructive control.
+ * The one confirmation dialog. Escape, the overlay and the × cancel; Enter
+ * confirms (when enabled); focus lands on the least destructive control.
+ * The × does what Escape does, also while the confirm is in flight: a slow
+ * action must never leave a dialog with no way out (AU-6 and AU-5, 2026-12-07).
  */
 function ConfirmDialog({
   open,
@@ -95,7 +97,6 @@ function ConfirmDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
       <DialogContent
-        showCloseButton={false}
         aria-busy={pending || undefined}
         finalFocus={() => returnFocus?.() ?? true}
       >

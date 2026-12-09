@@ -7,6 +7,7 @@ import { useT } from "@/i18n/client";
 import type { ScheduleRun, ScheduleRunPage } from "@/lib/backend/schedules-types";
 
 import { listRunsAction, runScheduleAction } from "@/app/(console)/schedules/actions";
+import { settleAction } from "@/lib/settle-action";
 import { atTheBusiness } from "./when-model";
 
 /**
@@ -46,7 +47,7 @@ export function RunThread({
   async function more() {
     if (!cursor) return;
     setBusy(true);
-    const res = await listRunsAction({ ref: refId, id: scheduleId, cursor });
+    const res = await settleAction(listRunsAction({ ref: refId, id: scheduleId, cursor }));
     setBusy(false);
     if (!res.ok) return;
     setRuns((rows) => [...rows, ...res.data.runs]);
@@ -55,7 +56,7 @@ export function RunThread({
 
   async function runNow() {
     setBusy(true);
-    const res = await runScheduleAction({ ref: refId, id: scheduleId });
+    const res = await settleAction(runScheduleAction({ ref: refId, id: scheduleId }));
     if (!res.ok) {
       setBusy(false);
       return;
@@ -66,7 +67,7 @@ export function RunThread({
     // Pero la ejecución ya existe, así que la tarjeta aparece **ahora**, en
     // «Ejecutándose». Un hilo que sigue vacío después de pulsar deja a quien
     // mira sin saber si pasó algo, y se pulsa otra vez.
-    const page = await listRunsAction({ ref: refId, id: scheduleId });
+    const page = await settleAction(listRunsAction({ ref: refId, id: scheduleId }));
     if (page.ok) {
       setRuns(page.data.runs);
       setCursor(page.data.next_cursor);

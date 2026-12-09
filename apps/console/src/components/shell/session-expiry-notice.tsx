@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { useT } from "@/i18n/client";
 import { signOutAction } from "@/lib/auth-actions";
+import { settleAction } from "@/lib/settle-action";
 
 /** How long before the end the console warns (spec 056, 15.1). */
 export const SESSION_WARNING_MS = 24 * 60 * 60 * 1000;
@@ -42,6 +43,7 @@ export function SessionExpiryNotice({ expiresAt }: { expiresAt: string | null })
   const router = useRouter();
   const text = t("shell.session.expiring");
   const action = t("shell.session.signInAgain");
+  const failed = t("common.error.backend");
 
   React.useEffect(() => {
     if (!expiresAt) return;
@@ -57,7 +59,12 @@ export function SessionExpiryNotice({ expiresAt }: { expiresAt: string | null })
         action: {
           label: action,
           onClick: async () => {
-            await signOutAction();
+            // Sin respuesta, la cookie sigue ahí: no se finge que la sesión terminó (AU-5).
+            const res = await settleAction(signOutAction());
+            if (!res.ok) {
+              toast.error(failed);
+              return;
+            }
             router.replace("/login");
             router.refresh();
           },
@@ -71,7 +78,7 @@ export function SessionExpiryNotice({ expiresAt }: { expiresAt: string | null })
     }
     const timer = setTimeout(warn, wait);
     return () => clearTimeout(timer);
-  }, [expiresAt, router, text, action]);
+  }, [expiresAt, router, text, action, failed]);
 
   return null;
 }

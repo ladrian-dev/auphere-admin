@@ -39,6 +39,7 @@ import type {
   SavedReply,
 } from "@/lib/backend/inbox";
 import { inboxAttachmentUrl } from "@/lib/inbox-urls";
+import { settleAction } from "@/lib/settle-action";
 
 import { Composer } from "./composer";
 import { ContactPanel } from "./contact-panel";
@@ -225,7 +226,7 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   const loadCommentPost = React.useCallback(
     async (messageId: string) => {
       if (!openId) return { ok: true as const, data: null };
-      return commentPostAction({ id: openId, messageId });
+      return settleAction(commentPostAction({ id: openId, messageId }));
     },
     [openId],
   );
@@ -271,7 +272,7 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
     const { filter: f, query: q, agent: a, channel: c } = latest.current;
     if (reset) setPage(null);
     setListLoading(true);
-    const r = guard(await listConversationsAction({ filter: f, q: q.trim() || undefined, agent: a ?? undefined, channel: c ?? undefined }));
+    const r = guard(await settleAction(listConversationsAction({ filter: f, q: q.trim() || undefined, agent: a ?? undefined, channel: c ?? undefined })));
     setListLoading(false);
     if (r.ok) {
       setPage(r.data);
@@ -284,7 +285,7 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   }, []);
 
   const refreshOpen = React.useCallback(async (id: string, markRead: boolean) => {
-    const r = guard(await openConversationAction({ id, markRead }));
+    const r = guard(await settleAction(openConversationAction({ id, markRead })));
     if (latest.current.selectedId !== id) return;
     if (r.ok) {
       setDetail(r.data.detail);
@@ -315,7 +316,7 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
 
   // First paint with ?c= already loaded by the server: still mark it read.
   React.useEffect(() => {
-    if (initial.selectedId && initial.open) void openConversationAction({ id: initial.selectedId, markRead: true });
+    if (initial.selectedId && initial.open) void settleAction(openConversationAction({ id: initial.selectedId, markRead: true }));
   }, [initial.selectedId, initial.open]);
 
   // Filter now, search after a short pause.
@@ -352,10 +353,10 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   const live = useInboxStream(
     onEvent,
     () => {
-      // A network blip rejects; that is what «Reconectando…» already says.
-      void inboxCountsAction()
-        .then(guard)
-        .catch(() => undefined);
+      // A network blip settles as `unreachable`: that is what «Reconectando…»
+      // already says. An older build does not get better by reconnecting:
+      // `settleAction` has the tab offer to reload (AU-5).
+      void settleAction(inboxCountsAction()).then(guard);
     },
     true,
     // Spec 082 (R3.10): back after a drop, what arrived meanwhile is read again.
@@ -384,19 +385,19 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   async function takeOver() {
     if (!detail) return;
     setBusy(true);
-    await control(guard(await takeOverAction({ id: detail.id, version: detail.control_version })));
+    await control(guard(await settleAction(takeOverAction({ id: detail.id, version: detail.control_version }))));
     setBusy(false);
   }
   async function giveBack() {
     if (!detail) return;
     setBusy(true);
-    await control(guard(await giveBackAction({ id: detail.id, version: detail.control_version })));
+    await control(guard(await settleAction(giveBackAction({ id: detail.id, version: detail.control_version }))));
     setBusy(false);
   }
   async function resolve() {
     if (!detail) return;
     setBusy(true);
-    const r = guard(await resolveAction({ id: detail.id }));
+    const r = guard(await settleAction(resolveAction({ id: detail.id })));
     if (r.ok) setNotice(t("inbox.toast.resolved"));
     await control(r);
     setBusy(false);
@@ -404,13 +405,13 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   async function reopen() {
     if (!detail) return;
     setBusy(true);
-    await control(guard(await reopenAction({ id: detail.id })));
+    await control(guard(await settleAction(reopenAction({ id: detail.id }))));
     setBusy(false);
   }
   async function markUnread() {
     if (!detail) return;
     const id = detail.id;
-    const r = guard(await markUnreadAction({ id }));
+    const r = guard(await settleAction(markUnreadAction({ id })));
     if (!r.ok) {
       setNotice(t("inbox.error.action"));
       return;
@@ -422,7 +423,7 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   async function clearChat() {
     if (!detail) return;
     setConfirmError(null);
-    const r = guard(await clearChatAction({ id: detail.id }));
+    const r = guard(await settleAction(clearChatAction({ id: detail.id })));
     if (!r.ok) {
       setConfirmError(t("inbox.error.action"));
       return;
@@ -434,7 +435,7 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   async function deleteChat() {
     if (!detail) return;
     setConfirmError(null);
-    const r = guard(await archiveChatAction({ id: detail.id }));
+    const r = guard(await settleAction(archiveChatAction({ id: detail.id })));
     if (!r.ok) {
       setConfirmError(t("inbox.error.action"));
       return;
@@ -473,7 +474,7 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
           kind: null,
           detail: null,
         });
-        const r = guard(await sendMessageAction({ id, text, idempotencyKey }));
+        const r = guard(await settleAction(sendMessageAction({ id, text, idempotencyKey })));
         if (r.ok) {
           lastAttempt.current = null;
           setSendError(null);
@@ -511,10 +512,10 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
 
   async function setTags(tags: string[]): Promise<boolean> {
     if (!detail) return false;
-    const r = guard(await setTagsAction({ id: detail.id, tags }));
+    const r = guard(await settleAction(setTagsAction({ id: detail.id, tags })));
     if (!r.ok) return false;
     setDetail((d) => (d ? { ...d, tags: r.data.tags } : d));
-    const fresh = await suggestedTagsAction();
+    const fresh = await settleAction(suggestedTagsAction());
     if (fresh.ok) setSuggested(fresh.data.tags);
     void refreshList();
     return true;
@@ -522,42 +523,42 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
 
   async function setNote(body: string): Promise<boolean> {
     if (!detail) return false;
-    const r = guard(await setNoteAction({ id: detail.id, body }));
+    const r = guard(await settleAction(setNoteAction({ id: detail.id, body })));
     return r.ok;
   }
 
   const repliesApi: RepliesApi = {
     async create(reply) {
-      const r = await createReplyAction(reply);
+      const r = await settleAction(createReplyAction(reply));
       if (r.ok) await reloadReplies();
       return r.ok;
     },
     async edit(id, reply) {
-      const r = await editReplyAction({ id, ...reply });
+      const r = await settleAction(editReplyAction({ id, ...reply }));
       if (r.ok) await reloadReplies();
       return r.ok;
     },
     async archive(id) {
-      const r = await archiveReplyAction({ id });
+      const r = await settleAction(archiveReplyAction({ id }));
       if (r.ok) await reloadReplies();
       return r.ok;
     },
   };
   async function reloadReplies() {
-    const r = await repliesAction();
+    const r = await settleAction(repliesAction());
     if (r.ok) setReplies(r.data);
   }
 
   async function more() {
     if (!page?.next_cursor) return;
     setLoadingMore(true);
-    const r = await listConversationsAction({
+    const r = await settleAction(listConversationsAction({
       filter,
       q: query.trim() || undefined,
       agent: agent ?? undefined,
       channel: channel ?? undefined,
       cursor: page.next_cursor,
-    });
+    }));
     setLoadingMore(false);
     if (r.ok) setPage({ ...r.data, items: [...page.items, ...r.data.items] });
   }
@@ -565,7 +566,7 @@ export function InboxView({ initial }: { initial: InboxInitial }) {
   async function older() {
     if (!detail || !nextBefore) return;
     setLoadingOlder(true);
-    const r = await loadOlderAction({ id: detail.id, before: nextBefore });
+    const r = await settleAction(loadOlderAction({ id: detail.id, before: nextBefore }));
     setLoadingOlder(false);
     if (r.ok) {
       setItems((cur) => [...r.data.items, ...cur]);

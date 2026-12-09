@@ -22,6 +22,7 @@ import {
 
 import { useT } from "@/i18n/client";
 import { signInAction } from "@/lib/auth-actions";
+import { settleAction } from "@/lib/settle-action";
 
 import { rememberEmailForForgot } from "../forgot/handoff";
 
@@ -46,7 +47,7 @@ export function LoginForm({ redirectTo }: { redirectTo: string }) {
 
   async function onSubmit(values: Values) {
     setSubmitting(true);
-    const result = await signInAction({ email: values.email, password: values.password });
+    const result = await settleAction(signInAction({ email: values.email, password: values.password }), () => ({ ok: false as const, reason: "error" as const }));
     setSubmitting(false);
     if (!result.ok) {
       // Never clear the form on error. "invalid" covers wrong password,

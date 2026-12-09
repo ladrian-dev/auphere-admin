@@ -115,7 +115,9 @@ export function price(amountMinor: number, currency: string, locale: Locale): st
  */
 export function calendarText(p: Pro, t: T): string {
   const state: CalendarState = p.calendarState ?? (p.calendar === "google" ? "connected" : "none");
-  const text = t(CALENDAR_KEY[state]);
+  const said = t(CALENDAR_KEY[state]);
+  // Spec 097 (10.3): which account came in, as both consoles say it.
+  const text = state === "connected" && p.account ? t("reservas.calendar.withAccount", { state: said, account: p.account }) : said;
   return p.calendarBusy ? t("reservas.calendar.withBusy", { state: text }) : text;
 }
 

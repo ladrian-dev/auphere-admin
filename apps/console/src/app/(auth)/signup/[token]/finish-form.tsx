@@ -24,6 +24,7 @@ import { useT } from "@/i18n/client";
 import { PasswordRule } from "@/components/auth/password-rule";
 import { PasswordToggle } from "@/components/auth/password-toggle";
 import { completeSignupAction } from "@/lib/auth-actions";
+import { settleAction } from "@/lib/settle-action";
 
 type Values = { company: string; name: string; password: string };
 
@@ -55,12 +56,12 @@ export function FinishForm({ token, email }: { token: string; email: string }) {
 
   function submit(values: Values) {
     startTransition(async () => {
-      const result = await completeSignupAction({
+      const result = await settleAction(completeSignupAction({
         token,
         company_name: values.company,
         password: values.password,
         display_name: values.name || undefined,
-      });
+      }), () => ({ ok: false as const, reason: "error" as const }));
       if (!result.ok) {
         const msg =
           result.reason === "already_member"

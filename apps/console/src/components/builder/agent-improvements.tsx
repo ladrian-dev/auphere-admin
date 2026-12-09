@@ -37,6 +37,7 @@ import type {
   ImprovementDiscarded,
   Improvements,
 } from "@/lib/backend/agent-improve-types";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { improvementReach, originKey } from "./improve-model";
@@ -52,11 +53,11 @@ export type ImprovementsActions = {
 };
 
 const SERVER_ACTIONS: ImprovementsActions = {
-  reload: (b) => improvementsAction(b),
-  accept: (b) => acceptImprovementAction(b),
-  discard: (b) => discardImprovementAction(b),
-  acceptBatch: (b) => acceptCorrectionBatchAction(b),
-  discardBatch: (b) => discardCorrectionBatchAction(b),
+  reload: (b) => settleAction(improvementsAction(b)),
+  accept: (b) => settleAction(acceptImprovementAction(b)),
+  discard: (b) => settleAction(discardImprovementAction(b)),
+  acceptBatch: (b) => settleAction(acceptCorrectionBatchAction(b)),
+  discardBatch: (b) => settleAction(discardCorrectionBatchAction(b)),
 };
 
 /** What «Aceptar» left in the draft: one agent's revision, or a batch on several agents. */

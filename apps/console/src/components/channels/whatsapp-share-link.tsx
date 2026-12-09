@@ -23,6 +23,7 @@ import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import { actionErrorText } from "@/lib/action-error";
 import type { MetaSocialKind, MetaSocialOffer } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 type WhatsAppMode = "coexistence" | "cloud_api";
 
@@ -70,7 +71,7 @@ export function ShareLink({
 
   function create() {
     start(async () => {
-      const res = await signupLinkAction(whatsapp ? { ref: refId, channel, mode } : { ref: refId, channel });
+      const res = await settleAction(signupLinkAction(whatsapp ? { ref: refId, channel, mode } : { ref: refId, channel }));
       if (!res.ok) return void toast.error(actionErrorText(res, t));
       setLink({ url: res.data.url, expires_at: res.data.expires_at });
       // The list of links under the button now shows this one.

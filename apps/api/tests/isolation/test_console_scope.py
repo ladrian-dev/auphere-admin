@@ -500,6 +500,22 @@ def _minimal_body(route: APIRoute) -> dict[str, Any] | None:
             "enabled": True,
             "reservas": {"mode": "services"},
         },
+        # Spec 097 (T010): el equipo del cliente desde la consola del partner.
+        ("POST", "/console/clients/{ref}/reservas/staff"): {"name": "x"},
+        ("PATCH", "/console/clients/{ref}/reservas/staff/{staff_id}"): {"name": "x"},
+        ("POST", "/console/clients/{ref}/reservas/staff/{staff_id}/archive"): {},
+        # Spec 097 (T020): los ajustes y los bloqueos.
+        ("PATCH", "/console/clients/{ref}/reservas/settings"): {},
+        ("POST", "/console/clients/{ref}/reservas/blocks"): {
+            "date": "2030-01-01",
+            "from": "12:00",
+            "until": "13:00",
+            "label": "x",
+        },
+        ("POST", "/console/clients/{ref}/reservas/blocks/{block_id}/remove"): {},
+        # Spec 097 (T031): el calendario de un profesional, sin elegirlo.
+        ("POST", "/console/clients/{ref}/reservas/staff/{staff_id}/calendar/link"): {},
+        ("POST", "/console/clients/{ref}/reservas/staff/{staff_id}/calendar/refresh"): {},
     }
     return bodies.get((sorted(route.methods)[0], route.path))
 

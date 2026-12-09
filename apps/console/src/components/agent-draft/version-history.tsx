@@ -15,6 +15,7 @@ import { foldsIntoMenu } from "@/components/row-actions-rule";
 import { useLocale, useT } from "@/i18n/client";
 import { actionErrorText } from "@/lib/action-error";
 import type { AgentVersionEntry } from "@/lib/backend/agent-draft-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { usePendingFields, useRequiredDraftEdits } from "./draft-edits";
 
@@ -102,7 +103,7 @@ export function AgentVersionHistory({ entries, prompts }: Props) {
   const menu = foldsIntoMenu(entries.reduce((sum, v) => sum + actionsFor(v).length, 0));
 
   async function publish(v: AgentVersionEntry) {
-    const res = await publishAgentAction({ ref: refId, version: v.version, agent: agentId });
+    const res = await settleAction(publishAgentAction({ ref: refId, version: v.version, agent: agentId }));
     if (!res.ok) return setError(actionErrorText(res, t));
     toast.success(t("agent.published", { v: v.number }));
     setPublishing(null);
@@ -110,7 +111,7 @@ export function AgentVersionHistory({ entries, prompts }: Props) {
   }
 
   async function rollback(v: AgentVersionEntry) {
-    const res = await rollbackAgentAction({ ref: refId, version: v.version, agent: agentId });
+    const res = await settleAction(rollbackAgentAction({ ref: refId, version: v.version, agent: agentId }));
     if (!res.ok) return setError(actionErrorText(res, t));
     toast.success(t("agent.rolledBack", { v: v.number }));
     setRollingBack(null);
@@ -118,7 +119,7 @@ export function AgentVersionHistory({ entries, prompts }: Props) {
   }
 
   async function discard() {
-    const res = await discardDraftAction({ ref: refId, agent: agentId, revision: draft.revision });
+    const res = await settleAction(discardDraftAction({ ref: refId, agent: agentId, revision: draft.revision }));
     if (!res.ok) {
       // Someone wrote in between: what they wrote is what the page shows next.
       if (res.code === "revision_conflict") router.refresh();

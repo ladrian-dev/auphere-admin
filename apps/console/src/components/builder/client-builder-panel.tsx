@@ -14,6 +14,7 @@ import type { MessageKey } from "@/i18n/messages";
 import type { ClientBuilderResult } from "@/lib/backend/agent-life-types";
 import type { QualityJob } from "@/lib/backend/agent-quality-types";
 import type { BusinessRecord, Suggestion } from "@/lib/backend/client-records";
+import { settleAction } from "@/lib/settle-action";
 
 import { sleep, type Result } from "./builder-model";
 import { builderSuggestions, proposedAgentHref } from "./life-model";
@@ -27,10 +28,10 @@ export type ClientBuilderActions = {
 };
 
 const SERVER_ACTIONS: ClientBuilderActions = {
-  start: (body) => startClientBuilderAction(body),
-  poll: (body) => clientBuilderJobAction(body),
-  load: (body) => getBusinessAction(body),
-  decide: (body) => decideSuggestionAction(body),
+  start: (body) => settleAction(startClientBuilderAction(body)),
+  poll: (body) => settleAction(clientBuilderJobAction(body)),
+  load: (body) => settleAction(getBusinessAction(body)),
+  decide: (body) => settleAction(decideSuggestionAction(body)),
 };
 
 const POLICIES = new Set(["cancellation", "payments", "deposit", "no_show"]);

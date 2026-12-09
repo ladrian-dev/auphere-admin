@@ -6,9 +6,11 @@ import { run } from "@/lib/actions";
 import { callFor } from "@/lib/backend";
 import { businessSectionsApi } from "@/lib/backend/business-sections";
 import { clientRecordsApi } from "@/lib/backend/client-records";
+import { reservasPartnerApi } from "@/lib/backend/reservas-partner";
 import { can, requirePartnerPrincipal } from "@/lib/principal";
 
 import { getConsoleVersionCached } from "../data";
+import { readPartnerReservas } from "./reservas-read";
 
 export async function generateMetadata() {
   const { t } = await getT();
@@ -31,6 +33,11 @@ export async function generateMetadata() {
  * lectura o al cambiar el sector: sus propuestas llegan como sugerencias de
  * `GET /business` y se deciden en su sección. Sigue sin haber «Completar con el
  * constructor» ni nada que lo nombre (Andrés, 2026-10-28).
+ *
+ * Spec 097 (T016, T025): con Reservas encendido, «Reservas» con sus ajustes y,
+ * en modo servicios, «Equipo». Cómo está Reservas lo dicen sus ajustes
+ * (`GET …/settings`: 409 `not_configured` es apagado), porque el partner no lee
+ * Acceso (`reservas-read.ts`).
  */
 export default async function BusinessPage({ params, searchParams }: { params: Promise<{ ref: string }>; searchParams?: Promise<{ q?: string }> }) {
   const { ref } = await params;
@@ -42,9 +49,10 @@ export default async function BusinessPage({ params, searchParams }: { params: P
 
   const api = businessSectionsApi(callFor(principal));
   const records = clientRecordsApi(callFor(principal));
+  const reservasApi = reservasPartnerApi(callFor(principal));
   // «Documentos y webs» y «Redes sociales» (como el prototipo): las fuentes y la
   // ficha, que trae las redes guardadas y el estado de cada sección.
-  const [basics, locations, hours, specialDates, services, policies, faqs, sectors, sources, record] = await Promise.all([
+  const [basics, locations, hours, specialDates, services, policies, faqs, sectors, sources, record, reservas] = await Promise.all([
     run(() => api.getBasics(ref)),
     run(() => api.getLocations(ref)),
     run(() => api.getHours(ref)),
@@ -55,8 +63,11 @@ export default async function BusinessPage({ params, searchParams }: { params: P
     run(() => api.listSectors()),
     run(() => records.listSources(ref)),
     run(() => records.getBusiness(ref)),
+    // Spec 097: Reservas — its settings, and the team or the blocks of its mode.
+    readPartnerReservas(reservasApi, ref),
   ]);
   const canWrite = can(principal.role, "clients:write");
+  const canManageAccess = can(principal.role, "client_access:manage");
 
   return (
     <div className="grid min-w-0 gap-6">
@@ -64,7 +75,8 @@ export default async function BusinessPage({ params, searchParams }: { params: P
         initialQuery={q}
         refId={ref}
         canWrite={canWrite}
-        data={{ basics, locations, hours, specialDates, services, policies, faqs, sectors, sources, record }}
+        canManageAccess={canManageAccess}
+        data={{ basics, locations, hours, specialDates, services, policies, faqs, sectors, sources, record, reservas }}
       />
     </div>
   );

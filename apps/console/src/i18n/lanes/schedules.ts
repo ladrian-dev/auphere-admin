@@ -159,7 +159,6 @@ export const schedulesMessages = {
   },
 
   "schedules.detail.of": { es: "La ejecuta {agent}", en: "Run by {agent}" },
-  "schedules.detail.back": { es: "Volver a Rutinas", en: "Back to Routines" },
   "schedules.detail.thread": { es: "Ejecuciones", en: "Runs" },
   "schedules.detail.more": { es: "Ver más", en: "Show more" },
   "schedules.detail.runNow": { es: "Ejecutar ahora", en: "Run now" },

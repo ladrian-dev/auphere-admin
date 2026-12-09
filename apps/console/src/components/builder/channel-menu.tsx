@@ -28,6 +28,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { ChannelDetail } from "@/lib/backend/channels";
 import type { AgentRef, ChannelPage } from "@/lib/backend/channel-config-types";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { channelHref, channelMenuItems } from "./channel-model";
@@ -41,10 +42,10 @@ export type ChannelMenuActions = {
 };
 
 export const CHANNEL_MENU_ACTIONS: ChannelMenuActions = {
-  move: (body) => moveChannelAction(body),
-  pause: (body) => pauseChannelAction(body),
-  resume: (body) => resumeChannelAction(body),
-  disconnect: (body) => disconnectChannelAction(body),
+  move: (body) => settleAction(moveChannelAction(body)),
+  pause: (body) => settleAction(pauseChannelAction(body)),
+  resume: (body) => settleAction(resumeChannelAction(body)),
+  disconnect: (body) => settleAction(disconnectChannelAction(body)),
 };
 
 /** Lo que el ⋯ necesita de un canal: su número, lo permitido y a quién puede pasar. */

@@ -15,6 +15,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.services.reservations import templates
 
@@ -47,7 +48,12 @@ class ReservasTemplatesOut(BaseModel):
 
 @router.get("/templates", response_model=ReservasTemplatesOut)
 async def read_templates(scope: LiteScope = Depends(SCOPE)) -> ReservasTemplatesOut:
-    view = await templates.templates_view(scope.session)
+    return await templates_out(scope.session)
+
+
+async def templates_out(session: AsyncSession) -> ReservasTemplatesOut:
+    """The view of both consoles: the client's and its partner's (spec 097, 6.1)."""
+    view = await templates.templates_view(session)
     return ReservasTemplatesOut(
         whatsapp=view.whatsapp,
         approved=view.approved,
@@ -64,4 +70,4 @@ async def read_templates(scope: LiteScope = Depends(SCOPE)) -> ReservasTemplates
     )
 
 
-__all__ = ["ReservasTemplateOut", "ReservasTemplatesOut", "router"]
+__all__ = ["ReservasTemplateOut", "ReservasTemplatesOut", "router", "templates_out"]

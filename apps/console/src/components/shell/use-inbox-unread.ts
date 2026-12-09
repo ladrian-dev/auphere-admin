@@ -5,6 +5,7 @@ import { inboxCountsAction } from "@/app/(console)/inbox/actions";
 import { INBOX_COUNTS_EVENT } from "@/components/inbox/use-inbox-stream";
 import { useLiveStream } from "@/components/live/live-stream";
 import { keys, unwrap } from "@/lib/query";
+import { settleAction } from "@/lib/settle-action";
 
 /** Spec 082 (R3.8): with the live line down, the counter reads every 60 s, as before. */
 export const UNREAD_POLL_MS = 60_000;
@@ -21,7 +22,7 @@ export function useInboxUnread(enabled: boolean): number {
   const { status } = useLiveStream();
   const query = useQuery({
     queryKey: keys.inboxCounts,
-    queryFn: async () => unwrap(await inboxCountsAction()),
+    queryFn: async () => unwrap(await settleAction(inboxCountsAction())),
     enabled,
     refetchInterval: status === "live" ? false : UNREAD_POLL_MS,
   });

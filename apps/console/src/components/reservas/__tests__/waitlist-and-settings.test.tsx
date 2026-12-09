@@ -271,13 +271,20 @@ describe("Lista de espera", () => {
 
 /** Spec 043 (T025): Ajustes — saved with If-Match, a stale version said and reloaded. */
 describe("Ajustes · Servicios", () => {
-  it("switches save at once with the version they read; a stale one reloads", async () => {
+  // Spec 097 (4.3): a stale one offers to reload, and reloads only when asked.
+  it("switches save at once with the version they read; a stale one offers to reload", async () => {
     a.patchSettingsAction.mockResolvedValueOnce({ ok: false, status: 412, message: "", code: "stale" });
     renderView(servicesData(), { url: { tab: "settings" } });
+    a.reservasScreenAction.mockClear();
     await userEvent.click(screen.getByRole("switch", { name: "Recordatorio por WhatsApp" }));
     await waitFor(() => expect(a.patchSettingsAction).toHaveBeenCalledWith({ version: 4, patch: { reminder_enabled: false } }));
-    expect(toasts.error).toHaveBeenCalledWith("Alguien cambió esto mientras tanto. Te enseñamos lo último.");
-    expect(a.reservasScreenAction).toHaveBeenCalled();
+    await waitFor(() => expect(toasts.error).toHaveBeenCalled());
+    const [text, opts] = toasts.error.mock.calls.at(-1) as [string, { action: { label: string; onClick: () => void } }];
+    expect(text).toBe("No se guardó: alguien cambió estos ajustes mientras tanto. Recarga para ver lo último. Lo que no esté guardado se perderá al recargar.");
+    expect(a.reservasScreenAction).not.toHaveBeenCalled();
+    expect(opts.action.label).toBe("Recargar");
+    opts.action.onClick();
+    await waitFor(() => expect(a.reservasScreenAction).toHaveBeenCalled());
     a.patchSettingsAction.mockResolvedValueOnce({ ok: true, data: servicesSettings({ version: 5 }) });
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Antelación mínima para avisar" }), "240");
     await waitFor(() => expect(a.patchSettingsAction).toHaveBeenLastCalledWith({ version: 4, patch: { waitlist: { lead_minutes: 240 } } }));
@@ -514,19 +521,24 @@ describe("Ajustes · Aforo", () => {
     renderView(capacityData(), { url: { tab: "settings" } });
     const section = screen.getByRole("region", { name: "Horario de reservas" });
     const firsts = within(section).getAllByRole("combobox", { name: "Primera llegada" });
-    await userEvent.selectOptions(firsts[1]!, "14:00");
+    const user = userEvent.setup();
+    await user.clear(firsts[1]!);
+    await user.type(firsts[1]!, "14:00");
+    await user.tab();
     expect(within(section).getByText(/Revisa las horas/)).toBeInTheDocument();
     expect(within(section).getByRole("button", { name: "Guardar" })).toBeDisabled();
   });
 
-  it("booking hours in 12 h (spec 091, 1.4): the options read «2:00 p. m.», the value stays `14:00`", async () => {
+  it("booking hours in 12 h (spec 091, 1.4; AU-4): the list reads «2:00 p. m.», the value stays `14:00`", async () => {
     renderView({ ...capacityData(), settings: capacitySettings({ clock: "12h" }) }, { url: { tab: "settings" } });
     const section = screen.getByRole("region", { name: "Horario de reservas" });
-    const first = within(section).getAllByRole("combobox", { name: "Primera llegada" })[1]! as HTMLSelectElement;
-    const option = Array.from(first.options).find((o) => o.value === "14:00");
-    expect(option?.textContent).toBe("2:00 p. m.");
-    await userEvent.selectOptions(first, "14:00");
-    expect(first).toHaveValue("14:00");
+    const first = within(section).getAllByRole("combobox", { name: "Primera llegada" })[1]! as HTMLInputElement;
+    const user = userEvent.setup();
+    await user.click(first);
+    await user.click(await screen.findByRole("option", { name: "2:00 p. m." }));
+    expect(first).toHaveValue("2:00 p. m.");
+    // 14:00 lands inside the first shift: the overlap says the value is `14:00`.
+    expect(within(section).getByText(/Revisa las horas/)).toBeInTheDocument();
   });
 
   it("confirmation by WhatsApp with its moment, «liberar», and upcoming blocks", async () => {

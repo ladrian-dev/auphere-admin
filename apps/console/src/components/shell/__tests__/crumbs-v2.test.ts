@@ -1,6 +1,9 @@
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { crumbsFor } from "../crumbs-v2";
+import { crumbsFor, scheduleCrumb } from "../crumbs-v2";
 
 /**
  * Spec 047 (R47.1, R47.12; `01` §1.4): las migas de cada pantalla. El último
@@ -80,5 +83,30 @@ describe("crumbsFor", () => {
 
   it("una ruta desconocida no inventa migas", () => {
     expect(crumbsFor("/algo/raro", {})).toEqual([]);
+  });
+
+  it("Rutinas: Rutinas › {cliente} › {rutina}, con el cliente de `?client=` (AU-8)", () => {
+    const search = new URLSearchParams("client=flor");
+    expect(crumbsFor("/schedules", {})).toEqual([{ href: null, label: { key: "nav.schedules" } }]);
+    expect(crumbsFor("/schedules", NAMES, search)).toEqual([
+      { href: "/schedules", label: { key: "nav.schedules" } },
+      { href: null, label: { text: "Flor y Encanto" } },
+    ]);
+    expect(crumbsFor("/schedules/s-1", { ...NAMES, [scheduleCrumb("s-1")]: "Altas de ayer" }, search)).toEqual([
+      { href: "/schedules", label: { key: "nav.schedules" } },
+      { href: "/schedules?client=flor", label: { text: "Flor y Encanto" } },
+      { href: null, label: { text: "Altas de ayer" } },
+    ]);
+  });
+
+  it("toda sección de la consola tiene migas: una nueva no se queda sin ellas (AU-8)", () => {
+    // Las de la persona del cliente (spec 030) y la cuenta personal no llevan migas.
+    const WITHOUT = new Set(["inbox", "reservas", "account"]);
+    const root = join(__dirname, "../../../app/(console)");
+    const sections = readdirSync(root).filter(
+      (name) => statSync(join(root, name)).isDirectory() && !name.startsWith("_") && !name.startsWith("(") && name !== "__tests__",
+    );
+    const missing = sections.filter((name) => !WITHOUT.has(name) && crumbsFor(`/${name}`, {}).length === 0);
+    expect(missing).toEqual([]);
   });
 });

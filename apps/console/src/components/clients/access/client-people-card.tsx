@@ -29,6 +29,7 @@ import {
 import { useLocale, useT } from "@/i18n/client";
 import type { Locale } from "@/i18n/messages";
 import type { ClientAccess, ClientAccessMember, ClientInvitation } from "@/lib/backend/client-access";
+import { settleAction } from "@/lib/settle-action";
 
 import { accessErrorKey, personRowLayout, personStatus, revokeCopy } from "./access-model";
 
@@ -102,7 +103,7 @@ export function ClientPeopleCard({ refId, access, onMembers, onRetry, retrying =
 
   async function resend(m: ClientAccessMember) {
     setBusy(m.id);
-    const res = await resendClientMemberAction({ ref: refId, member: m.id });
+    const res = await settleAction(resendClientMemberAction({ ref: refId, member: m.id }));
     setBusy(null);
     if (!res.ok) {
       toast.error(t(accessErrorKey(res.code)));
@@ -116,7 +117,7 @@ export function ClientPeopleCard({ refId, access, onMembers, onRetry, retrying =
     const m = revoking;
     if (!m) return;
     setRevokeError(null);
-    const res = await revokeClientMemberAction({ ref: refId, member: m.id });
+    const res = await settleAction(revokeClientMemberAction({ ref: refId, member: m.id }));
     if (!res.ok) {
       // El diálogo se queda abierto con su error: nada ha cambiado.
       setRevokeError(t(accessErrorKey(res.code)));
@@ -283,7 +284,7 @@ function InviteForm({
     }
     setError(null);
     startTransition(async () => {
-      const res = await inviteClientMemberAction({ ref: refId, email: address, name: name.trim() || null });
+      const res = await settleAction(inviteClientMemberAction({ ref: refId, email: address, name: name.trim() || null }));
       if (!res.ok) {
         setError(t(accessErrorKey(res.code)));
         return;

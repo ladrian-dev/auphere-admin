@@ -43,6 +43,7 @@ import { useLocale, useT } from "@/i18n/client";
 import { messages, type MessageKey } from "@/i18n/messages";
 import { actionErrorText } from "@/lib/action-error";
 import type { ConnectorOut, ConsentOut, LastSync } from "@/lib/backend/agent-tools-types";
+import { settleAction } from "@/lib/settle-action";
 
 /**
  * Un conector (spec 017 R4; rehecho con el owner el 2026-09-28).
@@ -100,7 +101,7 @@ export function ConnectorCard({
   function connect() {
     if (apiKey) return void setApiKeyOpen(true);
     startTransition(async () => {
-      const res = await startConsentAction({ ref: refId, slug });
+      const res = await settleAction(startConsentAction({ ref: refId, slug }));
       if (!res.ok) return void toast.error(actionErrorText(res, t));
       const win = window.open(res.data.signed_consent_url, "_blank", "noopener,noreferrer");
       if (win) toast.success(t("connectors.consent.opened", { name }));
@@ -110,7 +111,7 @@ export function ConnectorCard({
   }
   function sync() {
     startTransition(async () => {
-      const res = await syncConnectorAction({ ref: refId, slug });
+      const res = await settleAction(syncConnectorAction({ ref: refId, slug }));
       if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(
         t("connectors.synced", {
@@ -125,7 +126,7 @@ export function ConnectorCard({
   }
   function changeStatus(op: "pause" | "resume" | "disconnect") {
     startTransition(async () => {
-      const res = await connectorStatusAction({ ref: refId, slug, op });
+      const res = await settleAction(connectorStatusAction({ ref: refId, slug, op }));
       if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(
         t(
@@ -470,7 +471,7 @@ function ApiKeyDialog({
     if (Object.keys(missing).length) return;
     const body = splitCredentials(fields, values);
     startTransition(async () => {
-      const res = await connectApiKeyAction({ ref: refId, slug: connector.slug, ...body });
+      const res = await settleAction(connectApiKeyAction({ ref: refId, slug: connector.slug, ...body }));
       if (!res.ok) return void toast.error(actionErrorText(res, t));
       // Spec 016 (R7.1/R7.3): guardar ES conectar; la API sincroniza en la
       // misma llamada y dice cómo fue. No hay un segundo clic.

@@ -10,6 +10,7 @@ import { saveDraftAction } from "@/app/(console)/clients/[ref]/agent/actions";
 import { useT } from "@/i18n/client";
 import { actionErrorText } from "@/lib/action-error";
 import type { AgentDraft, DraftChange, DraftPatch } from "@/lib/backend/agent-draft-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { DraftConflictNotice } from "./conflict-notice";
 import { SECTION_ORDER, usePendingFields, useRequiredDraftEdits } from "./draft-edits";
@@ -65,7 +66,7 @@ export function DraftSaveBar() {
   async function send(revision: number, patch: DraftPatch, fields: string[]) {
     setSaving(true);
     setFailed(false);
-    const res = await saveDraftAction({ ref: ctx.refId, agent: ctx.agentId, revision, patch });
+    const res = await settleAction(saveDraftAction({ ref: ctx.refId, agent: ctx.agentId, revision, patch }));
     setSaving(false);
     if (res.ok) {
       setConflict(null);

@@ -12,6 +12,7 @@ import { Button, Form, FormControl, FormField, FormItem, FormLabel, FormMessage,
 
 import { useLocale, useT } from "@/i18n/client";
 import { signUpAction } from "@/lib/auth-actions";
+import { settleAction } from "@/lib/settle-action";
 
 type Values = { email: string };
 
@@ -52,7 +53,7 @@ export function SignupForm({ google = null }: { google?: React.ReactNode }) {
   function request(email: string, again: boolean) {
     setResending(again);
     startTransition(async () => {
-      const result = await signUpAction({ email, locale });
+      const result = await settleAction(signUpAction({ email, locale }), () => ({ ok: false as const, reason: "error" as const }));
       if (!result.ok) {
         // `disabled` no se enseña como error de formulario: la página no
         // debería existir si la bandera está apagada, así que llegar aquí es

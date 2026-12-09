@@ -10,6 +10,7 @@ import { qualityJobAction } from "@/app/(console)/clients/[ref]/agents/quality-a
 import { useLocale, useT } from "@/i18n/client";
 import type { QualityJob } from "@/lib/backend/agent-quality-types";
 import type { ModelPolicy, ModelQuality, PinnableModel, ProfileOption, QualityCheck, QualityCheckAccepted } from "@/lib/backend/model-quality-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { sleep, type Result } from "./builder-model";
 import {
@@ -39,9 +40,9 @@ export type ModelQualityActions = {
 };
 
 const SERVER_ACTIONS: Required<ModelQualityActions> = {
-  load: (body) => modelQualityAction(body),
-  check: (body) => checkModelQualityAction(body),
-  poll: (body) => qualityJobAction(body),
+  load: (body) => settleAction(modelQualityAction(body)),
+  check: (body) => settleAction(checkModelQualityAction(body)),
+  poll: (body) => settleAction(qualityJobAction(body)),
 };
 const NO_ACTIONS: ModelQualityActions = {};
 

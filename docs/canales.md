@@ -188,7 +188,11 @@ El mismo enlace, no un flujo aparte. La tabla `channel_signup_links` lleva
     Sale también en la app de escritorio.
   - En el agente, con `POST …/agents/{id}/channels/owner-links` y `channel`.
     `AgentChannelsOut` trae `pending_links` (uno por canal) y conserva
-    `pending_link` (el de WhatsApp).
+    `pending_link` (el de WhatsApp). Se llega igual que en WhatsApp (AU-1,
+    2026-12-07): «Conectar» en la tarjeta de Instagram o Messenger abre el
+    diálogo del canal (`ConnectSocial`, sobre el `ConnectMethodDialog` que
+    también usa WhatsApp), y «Compartir un enlace» lleva al enlace del dueño.
+    Con un enlace pendiente de ese canal, la tarjeta avisa y no abre nada.
   - Pide `channels:write` y que el partner tenga el canal (`enabled_kinds`).
     Sin el canal, la ruta da 404 y la consola no ofrece el botón.
   - El panel de operador sigue solo con WhatsApp: su lista filtra
@@ -225,6 +229,15 @@ El mismo enlace, no un flujo aparte. La tabla `channel_signup_links` lleva
   coincide. Así, una elección iniciada en la consola no se completa desde un
   enlace, ni la de un enlace desde otro. Un valor sin `origin` cuenta como
   `console`.
+
+### Un destino más: el calendario de un profesional (spec 097)
+
+El mismo enlace sirve para que un profesional del cliente conecte su Google Calendar:
+`channel = 'calendar'`, `mode = 'google_calendar'` y `staff_id` (FK compuesta, nunca de otro
+cliente). No es un canal: no sale en la lista de enlaces de WhatsApp del partner, su `DELETE
+signup-links/{id}` da 404, y crear uno de canal no toca los de calendario ni al revés. Su página es
+`/connect/calendar` y sus rutas, `…/{token}/calendar/*`. Lo cuenta
+[reservas.md](reservas.md#el-enlace-para-mandar-al-profesional-spec-097).
 
 ## 5. Instagram y Messenger: quién los ve y por dónde llegan
 

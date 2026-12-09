@@ -1,9 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { toast } from "sonner";
 
 import { reloadClientAccessAction } from "@/app/(console)/clients/[ref]/access/actions";
+import { useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { ClientAccess } from "@/lib/backend/client-access";
+import { settleAction } from "@/lib/settle-action";
 
 import { ClientConsoleCard } from "./client-console-card";
 import { ClientPeopleCard } from "./client-people-card";
@@ -15,13 +19,16 @@ import { ClientPeopleCard } from "./client-people-card";
  * entra en la lista sin recargar).
  */
 export function ClientAccessView({ refId, initial }: { refId: string; initial: ClientAccess | null }) {
+  const t = useT();
   const [access, setAccess] = React.useState<ClientAccess | null>(initial);
   const [retrying, startRetry] = React.useTransition();
 
   function retry() {
     startRetry(async () => {
-      const res = await reloadClientAccessAction({ ref: refId });
+      const res = await settleAction(reloadClientAccessAction({ ref: refId }));
+      // Antes, sin respuesta, caía al error boundary; ahora la tarjeta sigue y se dice (AU-5).
       if (res.ok) setAccess(res.data);
+      else toast.error(actionErrorText(res, t));
     });
   }
 

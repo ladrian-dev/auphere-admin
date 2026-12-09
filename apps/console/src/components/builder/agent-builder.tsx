@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 import { toast } from "sonner";
 
@@ -30,6 +30,7 @@ import type { AgentModel } from "@/lib/backend/models";
 import type { Currency, Money } from "@/lib/backend/money-types";
 import { agentHref } from "@/components/shell/routes-v2";
 import { ShellBackButton } from "@/components/shell/shell-back-button";
+import { settleAction } from "@/lib/settle-action";
 
 import { headerNotices } from "./agenda-model";
 import { AgendaNotReady } from "./agenda-row";
@@ -47,7 +48,7 @@ import { AgentRows, type BusinessSummary, type OpenRow } from "./agent-rows";
 import { BlockEditor } from "./block-editor";
 import { PendingQuestions, answerQuestion, type AnswerQuestion, type PendingQuestionsView } from "./builder-questions";
 import { blockTitleKey } from "./block-view";
-import { AGENT_BLOCKS, blockOfPointer, isEditable, tabOfSection, withBlock, type AgentBlockKey, type AgentTab, type Result } from "./builder-model";
+import { AGENT_BLOCKS, blockOfPointer, isEditable, queryOfTab, tabOfQuery, tabOfSection, withBlock, type AgentBlockKey, type AgentTab, type Result } from "./builder-model";
 import { rowState } from "./connector-model";
 import { ChannelConfigPage, type ChannelBalance, type ChannelPageActions } from "./channel-page";
 import { CopilotPanel, type CopilotActions, type CopilotHandle } from "./copilot-panel";
@@ -148,12 +149,12 @@ export type AgentBuilderActions = {
 };
 
 const SERVER_ACTIONS: AgentBuilderActions = {
-  save: (body) => saveAgentSpecAction(body),
-  reload: (body) => builderDraftAction(body),
-  decide: (body) => decideProposalAction(body),
-  header: (body) => agentHeaderAction(body),
+  save: (body) => settleAction(saveAgentSpecAction(body)),
+  reload: (body) => settleAction(builderDraftAction(body)),
+  decide: (body) => settleAction(decideProposalAction(body)),
+  header: (body) => settleAction(agentHeaderAction(body)),
   answer: answerQuestion,
-  agenda: (body) => agentAgendaAction(body),
+  agenda: (body) => settleAction(agentAgendaAction(body)),
 };
 
 /** Lo que la API registra al escribir el AgentSpec: compila el prompt del borrador. */
@@ -334,6 +335,15 @@ export function AgentBuilder({
   // no cambie: un enlace nuevo manda.
   const hash = React.useSyncExternalStore(subscribeHash, readHash, () => "");
   const [chosen, setChosen] = React.useState<{ tab: AgentTab; hash: string } | null>(null);
+  // AU-8: la pestaña de la dirección (`?tab=`), la que se eligió antes de irse.
+  const search = useSearchParams();
+  const urlTab = tabOfQuery(search.get("tab"));
+  // Un `?tab=` nuevo (un aviso sobre este mismo agente) manda sobre la pestaña pulsada antes.
+  const [seenUrlTab, setSeenUrlTab] = React.useState(urlTab);
+  if (seenUrlTab !== urlTab) {
+    setSeenUrlTab(urlTab);
+    setChosen(null);
+  }
   // Spec 047 (63.1; H5): un canal abierto (`?canal=`) se configura dentro de
   // la pestaña Canales. Llega uno nuevo: se abre y la pestaña va a Canales.
   // Cambiar de pestaña o «Decidir luego» lo cierra y quita `?canal=`.
@@ -354,20 +364,33 @@ export function AgentBuilder({
     (chosen && chosen.hash === hash ? chosen.tab : null) ??
     (showingChannel || canalMissing ? "channels" : null) ??
     tabOfSection(hash) ??
+    urlTab ??
     tabOfSection(initialSection) ??
     (header?.visible_state.code === "ready_no_channel" && channels ? "channels" : hasPerf ? "perf" : "build");
+  /** La dirección del agente con su pestaña: sin `?canal=` ni ancla, con lo demás que traiga. */
+  function hrefWithTab(next: AgentTab): string {
+    const params = new URLSearchParams(search.toString());
+    params.delete("canal");
+    params.set("tab", queryOfTab(next));
+    return `${agentHref(refId, draft.agent_id)}?${params.toString()}`;
+  }
   function setTab(next: AgentTab) {
-    if (showingChannel) closeChannel();
-    if (canalMissing) {
+    const href = hrefWithTab(next);
+    if (showingChannel || canalMissing) {
+      // Quitar `?canal=` cambia lo que lee la página: va por el router.
+      setOpenCanal(null);
       setCanalMissing(false);
-      router.replace(agentHref(refId, draft.agent_id), { scroll: false });
+      router.replace(href, { scroll: false });
+    } else {
+      // AU-8: reemplaza la entrada, no añade otra: «volver» no recorre pestañas.
+      window.history.replaceState(null, "", href);
     }
-    setChosen({ tab: next, hash });
+    setChosen({ tab: next, hash: "" });
   }
   /** Cierra la configuración del canal: vuelve la lista y la dirección pierde `?canal=`. */
   function closeChannel() {
     setOpenCanal(null);
-    router.replace(agentHref(refId, draft.agent_id), { scroll: false });
+    router.replace(hrefWithTab("channels"), { scroll: false });
   }
   // La sección a la que hay que ir cuando su pestaña ya esté a la vista.
   const scrollTo = React.useRef<string | null>(initialSection);

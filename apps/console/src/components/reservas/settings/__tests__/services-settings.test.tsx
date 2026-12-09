@@ -198,13 +198,20 @@ describe("Ajustes · Servicios · Cuándo avisar", () => {
     expect(toasts.error).not.toHaveBeenCalled();
   });
 
-  it("error 412: someone changed it meanwhile — said, what is stored comes back, and the screen reads again", async () => {
+  // Spec 097 (4.3): a 412 offers to reload instead of reading again by itself.
+  it("error 412: someone changed it meanwhile — said, what is stored comes back, and reloading is offered, not done", async () => {
     a.patchSettingsAction.mockResolvedValueOnce({ ok: false, status: 412, message: "", code: "stale" });
     open();
     const until = select(quiet(), "Hasta");
+    a.reservasScreenAction.mockClear();
     await userEvent.selectOptions(until, "10");
-    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("Alguien cambió esto mientras tanto. Te enseñamos lo último."));
-    expect(a.reservasScreenAction).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith(
+        "No se guardó: alguien cambió estos ajustes mientras tanto. Recarga para ver lo último. Lo que no esté guardado se perderá al recargar.",
+        expect.objectContaining({ action: expect.objectContaining({ label: "Recargar" }) }),
+      ),
+    );
+    expect(a.reservasScreenAction).not.toHaveBeenCalled();
     expect(shown(select(quiet(), "Hasta"))).toBe("08:00");
     expect(within(when()).queryByRole("alert")).toBeNull();
   });

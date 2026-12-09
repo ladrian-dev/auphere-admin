@@ -130,6 +130,19 @@ describe("prompt=login en la ventana de Meta (spec 049, requisito 8)", () => {
     await expect(loginForCode({ appId: "1", version: "v26.0", configId: "9" })).resolves.toBe("C");
     expect(login.mock.lastCall?.[1]).not.toHaveProperty("prompt");
   });
+
+  // Captura de AU-6 (2026-12-04): cerrar la ventana de Instagram salía como
+  // «Meta no devolvió el código de autorización». Es la misma regla que el alta
+  // de WhatsApp (`noCodeReason`, 049 7.2): sin código y sin `connected`, la
+  // persona cerró la ventana; `connected` sin código es la configuración.
+  it("cerrar la ventana sin código se dice «cancelled», como en WhatsApp", async () => {
+    for (const status of ["unknown", "not_authorized", undefined]) {
+      login.mockImplementationOnce((cb) => cb({ status }));
+      await expect(loginForCode({ appId: "1", version: "v26.0", configId: "9" })).rejects.toMatchObject({ code: "cancelled" });
+    }
+    login.mockImplementationOnce((cb) => cb({ status: "connected" }));
+    await expect(loginForCode({ appId: "1", version: "v26.0", configId: "9" })).rejects.toMatchObject({ code: "no_code" });
+  });
 });
 
 /**

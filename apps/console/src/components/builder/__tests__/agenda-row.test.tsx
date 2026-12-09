@@ -103,7 +103,9 @@ describe("la fila de la agenda · sus estados", () => {
     expect(within(notice).getByText("Falta el horario del negocio.")).toBeVisible();
     expect(within(notice).getByRole("link", { name: "Ir a Horario" })).toHaveAttribute("href", `/clients/${REF}/business#business-hours`);
     expect(within(notice).getByText("Nadie del equipo está dado de alta en Reservas.")).toBeVisible();
-    expect(within(notice).getByText("Lo completa el cliente en Reservas, en Ajustes.")).toBeVisible();
+    // Spec 097 (12.1): the partner sets the team up in Negocio › Equipo.
+    expect(within(notice).getByRole("link", { name: "Ir a Equipo" })).toHaveAttribute("href", `/clients/${REF}/business#business-team`);
+    expect(within(notice).queryByText("Lo completa el cliente en Reservas, en Ajustes.")).toBeNull();
     expect(within(notice).getByRole("link", { name: "Ir a Servicios" })).toHaveAttribute("href", `/clients/${REF}/business#business-services`);
     expect(await axeViolations(container)).toEqual([]);
   });

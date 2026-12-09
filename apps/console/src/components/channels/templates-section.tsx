@@ -32,6 +32,7 @@ import { deleteTemplateAction } from "@/app/(console)/clients/[ref]/channels/act
 import { ESCALATION_TEMPLATE } from "@/components/builder/escalation-template";
 import { useT } from "@/i18n/client";
 import type { TemplateEdited, TemplateList, TemplateRow } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 import { TemplateComposer, TemplateEditDialog, TemplatePreview, blockerText } from "./template-composer";
 export { templateVariables } from "@nexus/ui";
@@ -178,7 +179,7 @@ export function TemplatesSection({
 
   function remove(name: string) {
     startTransition(async () => {
-      const res = await deleteTemplateAction({ ref: refId, name });
+      const res = await settleAction(deleteTemplateAction({ ref: refId, name }));
       if (!res.ok) return void toast.error(res.message);
       toast.success(t("tpl.deleted"));
       setDeleting(null);

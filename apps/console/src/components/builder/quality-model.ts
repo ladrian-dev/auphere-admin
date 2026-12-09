@@ -237,15 +237,18 @@ export function reviewFixLink(
   agentId?: string,
 ): { href: string; label: MessageKey } | null {
   const base = `/clients/${encodeURIComponent(refId)}`;
+  // AU-8: lo que se conecta, en los Conectores del agente; sin agente, la lista del
+  // cliente, que la consola nueva todavía no tiene.
+  const connectors = agentId ? `${base}/agents/${encodeURIComponent(agentId)}?tab=integrations` : null;
   switch (fix.target) {
     case "integrations":
-      return { href: `${base}/integrations`, label: "builder.review.fix.integrations" };
+      return { href: connectors ?? `${base}/integrations`, label: "builder.review.fix.integrations" };
     case "business/services":
       return { href: `${base}/business#business-services`, label: "builder.review.fix.services" };
     case "business/hours":
       return { href: `${base}/business#business-hours`, label: "builder.review.fix.hours" };
     case "capabilities":
-      return { href: `${base}/capabilities`, label: "builder.review.fix.capabilities" };
+      return { href: connectors ?? `${base}/capabilities`, label: "builder.review.fix.capabilities" };
     case "channel":
       return { href: channelsHref(refId, agentId), label: "builder.review.fix.channel" };
     default:
@@ -255,11 +258,12 @@ export function reviewFixLink(
 
 /**
  * Los canales: los de un agente son su pestaña Canales (spec 063, 2.7), donde el
- * número que se conecte nace con él; sin agente, los del cliente.
+ * número que se conecte nace con él; sin agente, la pestaña Agentes del cliente
+ * (AU-8: antes, la lista de canales de la consola de antes).
  */
 export function channelsHref(refId: string, agentId?: string): string {
   const base = `/clients/${encodeURIComponent(refId)}`;
-  return agentId ? `${base}/agents/${encodeURIComponent(agentId)}?tab=channels` : `${base}/channels`;
+  return agentId ? `${base}/agents/${encodeURIComponent(agentId)}?tab=channels` : `${base}/agents`;
 }
 
 /** ¿Sigue abierta la ventana de «Deshacer»? */

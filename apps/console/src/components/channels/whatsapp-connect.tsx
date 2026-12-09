@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import type { MessageKey } from "@/i18n/messages";
 import type { CatalogList, WhatsAppSignupResult } from "@/lib/backend/channels";
 import { actionErrorText } from "@/lib/action-error";
 import { SignupError, loginWithMeta, type SignupErrorCode, type SignupMode, type SignupVersion } from "@/lib/meta-fb-sdk";
+import { settleAction } from "@/lib/settle-action";
 
 import { CatalogPicker, offerCatalogAfterSignup } from "./catalog-picker";
 
@@ -79,9 +80,15 @@ export function MetaWindowVeil({ open, note, onCancel }: { open: boolean; note?:
         {note ? <p className="max-w-md text-sm text-pretty text-pistachio/80">{t(note)}</p> : null}
       </div>
       {onCancel ? (
-        <Button ref={cancelRef} type="button" variant="on-dark" className="mt-4" onClick={cancel}>
-          {t("common.cancel")}
-        </Button>
+        <>
+          <Button ref={cancelRef} type="button" variant="on-dark" className="mt-4" onClick={cancel}>
+            {t("common.cancel")}
+          </Button>
+          {/* AU-6 (2026-12-04): the × every modal has, the same path as «Cancelar». */}
+          <Button type="button" variant="on-dark" size="icon-sm" className="absolute top-4 right-4" aria-label={t("common.close")} onClick={cancel}>
+            <X aria-hidden="true" />
+          </Button>
+        </>
       ) : null}
     </div>
   );
@@ -150,7 +157,7 @@ export async function runWhatsAppSignup({
     const envelope = await loginWithMeta({ appId: meta.appId, version: meta.graphVersion, configId, mode, signupVersion: meta.signupVersion, signal });
     if (signal?.aborted) return { ok: false, code: "cancelled", text: closedText(t) };
     onMetaDone?.();
-    const res = await whatsappSignupAction({ ref: refId, mode, ...envelope });
+    const res = await settleAction(whatsappSignupAction({ ref: refId, mode, ...envelope }));
     if (res.ok) return { ok: true, data: res.data };
     // R1.4 / R4.2: the number is someone else's, or its previous owner
     // still holds it at Meta — say so, not «error».
@@ -235,7 +242,7 @@ export function WhatsAppConnect({
       );
       setOpen(false);
       router.refresh();
-      const list = await listCatalogsAction({ ref: refId, channelId: res.data.channel_id });
+      const list = await settleAction(listCatalogsAction({ ref: refId, channelId: res.data.channel_id }));
       if (offerCatalogAfterSignup(list) && list.ok) setOffer({ channelId: res.data.channel_id, list: list.data });
       else router.push(configOf(res.data.channel_id));
     } catch {

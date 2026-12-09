@@ -5,18 +5,26 @@ import { toast } from "sonner";
 
 import { Button, Callout, Field, NativeSelect, Section, Switch, cn } from "@nexus/ui";
 
-import { patchSettingsAction } from "@/app/(console)/reservas/actions";
 import type { MessageKey } from "@/i18n/messages";
 import type { ReservasSettingsPatch } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas } from "../context";
 import { failureMessage } from "../model/vocab";
+import { useReservasSettingsActions } from "./actions-context";
 import { BusinessHoursDialog, HoursTable, LocationHoursNote } from "./hours-editor";
 
 /**
  * Settings saves (spec 043, T025): every PATCH carries the version it read
- * (`If-Match`). A 412 means someone changed the settings meanwhile: the
- * screen says so and shows what is there now instead of overwriting it.
+ * (`If-Match`). A 412 means someone changed the settings meanwhile.
+ *
+ * Spec 097 (4.3): the screen says so and offers to reload, but does not read
+ * again by itself — that would remount the drafts and lose what was written.
+ * Reloading is the person's choice, and it says what it drops.
+ *
+ * The save is the injected `patchSettings` (spec 097, 1.4): the client's
+ * console injects the lite's, the partner's Negocio its own. Without it,
+ * `canPatch` is false and the pieces show their values with no control.
  *
  * Spec 091 (5.1): a 422 `{field}` whose field the caller says it shows
  * (`inline`) is not a toast: `refused` names that field, and the caller writes
@@ -24,6 +32,7 @@ import { BusinessHoursDialog, HoursTable, LocationHoursNote } from "./hours-edit
  */
 export function useSettingsPatch({ inline }: { inline?: (field: string) => boolean } = {}) {
   const { t, settings, refresh } = useReservas();
+  const { patchSettings } = useReservasSettingsActions();
   const version = React.useRef(settings.version);
   React.useEffect(() => {
     version.current = settings.version;
@@ -32,10 +41,11 @@ export function useSettingsPatch({ inline }: { inline?: (field: string) => boole
   const [refused, setRefused] = React.useState<string | null>(null);
   const patch = React.useCallback(
     async (body: ReservasSettingsPatch): Promise<boolean> => {
+      if (!patchSettings) return false;
       setBusy(true);
       setRefused(null);
       try {
-        const res = await patchSettingsAction({ version: version.current, patch: body });
+        const res = await settleAction(patchSettings({ version: version.current, patch: body }));
         if (res.ok) {
           version.current = res.data.version;
           toast.success(t("reservas.settings.saved"));
@@ -47,9 +57,19 @@ export function useSettingsPatch({ inline }: { inline?: (field: string) => boole
           setRefused(field);
           return false;
         }
+        if (res.status === 412) {
+          // Stays until it is closed or used (the offer is the way out of a stale version), and
+          // one at a time: until a reload, every save of the old version answers 412 again.
+          toast.error(t("reservas.settings.stale"), {
+            id: "reservas-settings-stale",
+            duration: Infinity,
+            closeButton: true,
+            action: { label: t("reservas.settings.stale.reload"), onClick: () => refresh() },
+          });
+          return false;
+        }
         const f = failureMessage(res);
         toast.error(t(f.key as MessageKey, f.vars));
-        if (res.status === 412) refresh();
         return false;
       } catch {
         toast.error(t("common.error.backend"));
@@ -58,9 +78,9 @@ export function useSettingsPatch({ inline }: { inline?: (field: string) => boole
         setBusy(false);
       }
     },
-    [t, refresh, inline],
+    [t, refresh, inline, patchSettings],
   );
-  return { patch, busy, refused };
+  return { patch, busy, refused, canPatch: !!patchSettings };
 }
 
 /**
@@ -80,6 +100,7 @@ export function SwitchRow({
   onChange,
   control,
   error,
+  readValue,
 }: {
   id: string;
   label: string;
@@ -89,7 +110,10 @@ export function SwitchRow({
   onChange: (on: boolean) => void;
   control?: React.ReactNode;
   error?: string | null;
+  /** Spec 097 (1.3): who cannot change it reads this instead of the switch. */
+  readValue?: string;
 }) {
+  if (readValue !== undefined) return <ReadRow label={label} hint={hint} value={readValue} />;
   return (
     <div className={cn("flex min-w-0 items-start justify-between", control ? "flex-wrap gap-x-4 gap-y-2" : "gap-4")}>
       <div className={cn("flex min-w-0 flex-col gap-1", control && "flex-1 basis-48")}>
@@ -122,13 +146,45 @@ export function SwitchRow({
   );
 }
 
+/**
+ * Spec 097 (T025): how the pieces draw their `Section` where they are mounted.
+ * In Reservas › Ajustes, cards with an `h2`; inside a section of the partner's
+ * Negocio, flat with an `h3` under the section's own title.
+ */
+const PieceLayout = React.createContext<{ headingLevel?: 2 | 3; flat?: boolean }>({});
+export const PieceLayoutProvider = PieceLayout.Provider;
+export function usePieceLayout() {
+  return React.useContext(PieceLayout);
+}
+
+/**
+ * Spec 097 (1.3): a setting as it is, for whoever cannot change it — the label,
+ * its value in words and its hint, with no control (the analyst of the partner).
+ */
+export function ReadRow({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
+  return (
+    <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <span className="min-w-0 text-sm font-medium text-pretty">{label}</span>
+      <span className="min-w-0 text-sm text-pretty">{value}</span>
+      {hint ? <p className="basis-full text-xs text-pretty text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+/** «Sí» or «No» for a switch read without it. */
+export function useYesNo() {
+  const { t } = useReservas();
+  return React.useCallback((on: boolean) => t(on ? "reservas.settings.yes" : "reservas.settings.no"), [t]);
+}
+
 const LEADS = [60, 120, 240, 1440] as const;
 
 export function WaitlistSettings() {
   const { t, settings, mode } = useReservas();
-  const { patch, busy } = useSettingsPatch();
+  const { patch, busy, canPatch } = useSettingsPatch();
+  const yesNo = useYesNo();
   return (
-    <Section title={t("reservas.settings.waitlist.title")}>
+    <Section title={t("reservas.settings.waitlist.title")} {...usePieceLayout()}>
       <SwitchRow
         id="reservas-waitlist"
         label={t("reservas.settings.waitlist.switch")}
@@ -136,7 +192,15 @@ export function WaitlistSettings() {
         checked={settings.waitlist.enabled}
         disabled={busy}
         onChange={(on) => void patch({ waitlist: { enabled: on } })}
+        readValue={canPatch ? undefined : yesNo(settings.waitlist.enabled)}
       />
+      {!canPatch ? (
+        <ReadRow
+          label={t("reservas.settings.lead")}
+          hint={t("reservas.settings.lead.hint")}
+          value={t("reservas.settings.lead.option", { hours: settings.waitlist.lead_minutes / 60 })}
+        />
+      ) : (
       <Field label={t("reservas.settings.lead")} hint={t("reservas.settings.lead.hint")}>
         {(a11y) => (
           <NativeSelect
@@ -154,6 +218,7 @@ export function WaitlistSettings() {
           </NativeSelect>
         )}
       </Field>
+      )}
     </Section>
   );
 }
@@ -170,7 +235,7 @@ const NOTICES = [0, 15, 30, 60, 120, 240, 1440] as const;
  */
 export function AgentNoticeSettings() {
   const { t, settings, mode } = useReservas();
-  const { patch, busy } = useSettingsPatch();
+  const { patch, busy, canPatch } = useSettingsPatch();
   const current = settings.agent.min_notice_minutes;
   // What was just chosen shows at once, until the new read arrives (`over` is the
   // value it was chosen over). A refusal puts back what is stored.
@@ -184,7 +249,14 @@ export function AgentNoticeSettings() {
         ? t("reservas.settings.notice.hours", { hours: m / 60 })
         : t("reservas.settings.notice.minutes", { minutes: m });
   return (
-    <Section title={t(mode === "services" ? "reservas.settings.agent.title.services" : "reservas.settings.agent.title.capacity")}>
+    <Section title={t(mode === "services" ? "reservas.settings.agent.title.services" : "reservas.settings.agent.title.capacity")} {...usePieceLayout()}>
+      {!canPatch ? (
+        <ReadRow
+          label={t("reservas.settings.notice")}
+          hint={t(mode === "services" ? "reservas.settings.notice.hint.services" : "reservas.settings.notice.hint.capacity")}
+          value={label(current)}
+        />
+      ) : (
       <Field
         label={t("reservas.settings.notice")}
         hint={t(mode === "services" ? "reservas.settings.notice.hint.services" : "reservas.settings.notice.hint.capacity")}
@@ -213,26 +285,31 @@ export function AgentNoticeSettings() {
           </NativeSelect>
         )}
       </Field>
+      )}
     </Section>
   );
 }
 
 export function BusinessHoursSection() {
   const { t, settings } = useReservas();
+  // Spec 097: «Editar» only with the action of the week (the partner edits it in Negocio › Horario).
+  const { patchBusinessHours } = useReservasSettingsActions();
   const [editing, setEditing] = React.useState(false);
   return (
     <Section
       title={t("reservas.settings.hours.title")}
       description={t("reservas.settings.hours.body")}
       actions={
-        <Button size="sm" variant="outline" aria-label={t("reservas.settings.hours.edit.aria")} onClick={() => setEditing(true)}>
-          {t("reservas.settings.hours.edit")}
-        </Button>
+        patchBusinessHours ? (
+          <Button size="sm" variant="outline" aria-label={t("reservas.settings.hours.edit.aria")} onClick={() => setEditing(true)}>
+            {t("reservas.settings.hours.edit")}
+          </Button>
+        ) : undefined
       }
     >
       {settings.hours_missing ? <Callout tone="warning">{t("reservas.settings.hours.missing")}</Callout> : <HoursTable />}
       <LocationHoursNote locations={settings.location_hours} />
-      {editing ? <BusinessHoursDialog onClose={() => setEditing(false)} /> : null}
+      {editing && patchBusinessHours ? <BusinessHoursDialog onClose={() => setEditing(false)} /> : null}
     </Section>
   );
 }

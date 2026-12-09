@@ -500,6 +500,14 @@ dice «Tu sesión caducó. Vuelve a iniciar sesión.», con el enlace para hacer
 (en el aviso del diálogo, o como acción del toast en lo que avisa con toast), y el
 diálogo sigue abierto con lo escrito; un `403` sigue diciendo que no se puede.
 
+## Desde la consola del partner (spec 097)
+
+`/console/clients/{ref}/reservas/*` ([contrato](../specs/097-reservas-del-partner/contracts/partner-reservas.md)):
+equipo, ajustes (`If-Match` obligatorio: 428 sin él), bloqueos, plantillas y el calendario de cada
+profesional, sin elegirlo. Lectura con `clients:read`, escritura con `clients:write`; actor
+`console:<correo>`. La lógica es la de la lite, en `services/reservations/configure.py`: dos puertas,
+un solo camino. La agenda (reservas, lista de espera, ofertas) no está aquí.
+
 ## API (`/console/lite/reservas/*`)
 
 Contrato: [`contracts/lite-api.md`](../specs/043-reservas/contracts/lite-api.md).
@@ -665,6 +673,52 @@ reautorizar. El negocio ve el estado de las seis en Ajustes, en Servicios y en A
 lo que se manda es exactamente lo que dice cada texto.
 
 ## Google Calendar (P3)
+
+### El enlace para mandar al profesional (spec 097)
+
+Spec [097](../specs/097-reservas-del-partner/spec.md), requisitos 7 a 10. El partner (Negocio ›
+Equipo) y el cliente (Ajustes) piden para un profesional un enlace de **7 días y un uso**
+(`POST …/staff/{id}/calendar/link`, `{url, expires_at}`; la dirección se enseña una vez) y se lo
+mandan. Es el enlace del dueño de la spec 085 (`channel_signup_links`, `channel = 'calendar'`,
+`mode = 'google_calendar'`, `staff_id` con FK compuesta al profesional del mismo cliente), con su
+propia página: `{console}/connect/calendar/{token}`.
+
+- **Uno vivo por profesional.** Pedir otro anula el anterior; «Anular» (`DELETE …/calendar/link`)
+  también. Con una conexión que funciona no se crea (409 `calendar_already_connected`): primero se
+  desconecta. Con el permiso perdido o un error, sí, y al reconectar conserva el calendario (12.7).
+  Sin la autorización de Google configurada en el proveedor, 409 `calendar_unavailable`.
+- **La página** (`/connect/calendar`, pública, sin sesión) llama con la credencial de servicio a
+  `POST /console/channel-signup/{token}/calendar/start` (crea **entonces** la autorización de una
+  hora y vuelve a `/connect/calendar?vuelta=1`), `…/calendar/refresh` (la pasada de ese
+  profesional; con `needs_calendar`, los calendarios de esa cuenta) y `PUT …/calendar` (elegir).
+  Todo corre bajo la RLS del cliente del enlace, con el enlace bloqueado y 10 llamadas por minuto y
+  token. Un enlace usado, anulado o caducado da 410 y nunca llama al proveedor.
+- **Queda usado** cuando la fila pasa a conectada con calendario: en la página, o en la pasada del
+  worker si el profesional autorizó y no volvió (`calendar_sync._link_done`, con `SKIP LOCKED` para
+  no cruzarse con la página). Si la hora de la autorización se acaba, el enlace sigue valiendo.
+- **La fila** de cada profesional dice el enlace vivo (`calendar.link: {expires_at, created_by}`) y,
+  conectada, la cuenta: en las dos consolas y en la app.
+- **El partner no elige calendario** ni ve la lista de la cuenta (no hay `GET …/calendars` ni
+  `PUT …/calendar` para él). Sí puede desconectar (`DELETE …/staff/{id}/calendar`), con el mismo
+  efecto que el `PUT null` de la lite.
+- **Un enlace solo habla de la conexión que él empezó** (`reservation_staff_calendars.
+  connection_started_by = link:{id}`; T045). Una cuenta que autorizó el cliente con «Ir a Google»
+  no es del enlace: sin calendario, su página la enseña como sin conectar y ofrece «Conectar con
+  Google», nunca sus calendarios (`PUT` da 409 `calendar_not_started_here`); conectada, sin la
+  cuenta. Así el partner no ve ni elige los calendarios de una cuenta ajena con un enlace suyo.
+- **Anular corta lo empezado.** Si se anula el enlace (o se mueve el cliente de partner) con una
+  autorización suya a medias, la pasada siguiente la suelta aunque se termine en Google
+  (`calendar_sync._settle_pending`). Si el profesional queda conectado por otra vía mientras el
+  enlace vive, el enlace se anula y la auditoría dice quién conectó
+  (`reservations.calendar_link_closed`), no «con el enlace que recibió».
+- **Auditoría** (actor `console:<correo>`, `client:<correo>` o `link:{id}`):
+  `reservations.calendar_link_created`, `…_link_revoked`, `…_connect_started`, `…_changed`,
+  `…_link_used` (con la cuenta que entró), `…_link_closed` (conectado por otra vía) y
+  `…_disconnected` (con la cuenta que se fue).
+- **Riesgo aceptado** (decisión 4): quien tenga el enlace, incluido el partner, puede conectar su
+  propia cuenta. Lo frenan la cuenta visible en la fila, la auditoría y el uso único.
+- `connect` de la lite con `share: true` responde 422 `use_calendar_link`: el enlace para mandar es
+  el de arriba. «Ir a Google» desde la consola del cliente sigue igual.
 
 Solo Google (decisión del owner), solo en Servicios. **Cada profesional conecta su cuenta**
 en **Ajustes → Calendarios de Google**, con una identidad propia en el proveedor

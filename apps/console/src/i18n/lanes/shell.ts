@@ -18,6 +18,12 @@ export const shellMessages = {
     en: "Your session expires in less than a day. Sign in again to keep going without interruptions.",
   },
   "shell.session.signInAgain": { es: "Volver a entrar", en: "Sign in again" },
+  // ── AU-5: una pestaña de una versión anterior de la consola ──
+  "shell.staleBuild": {
+    es: "Hay una versión nueva de la consola. Recarga la página para seguir.",
+    en: "There is a new version of the console. Reload the page to keep going.",
+  },
+  "shell.staleBuild.reload": { es: "Recargar", en: "Reload" },
   // ── El menú lateral (R47.1) ──────────────────────────────────────
   "shell.nav.label": { es: "Menú principal", en: "Main menu" },
   "shell.nav.collapse": { es: "Plegar menú", en: "Collapse menu" },
@@ -31,6 +37,8 @@ export const shellMessages = {
   "shell.crumbs.agent": { es: "Agente", en: "Agent" },
   "shell.crumbs.channel": { es: "Canal {name}", en: "Channel {name}" },
   "shell.crumbs.channelUnnamed": { es: "Canal", en: "Channel" },
+  "shell.crumbs.schedule": { es: "Rutina", en: "Routine" },
+  "shell.backPrevious": { es: "Volver a la pantalla anterior", en: "Back to the previous screen" },
   // ── El menú de perfil (R47.1) ────────────────────────────────────
   "shell.profile.open": { es: "Perfil de {name}", en: "{name}'s profile" },
   // ── La campana (R47.3) ───────────────────────────────────────────

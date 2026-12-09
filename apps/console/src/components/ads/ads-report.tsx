@@ -18,6 +18,7 @@ import {
 import { useLocale, useT } from "@/i18n/client";
 import { formatAmount } from "@/lib/amount";
 import { ADS_PERIODS, type AdsPeriod, type AdsReport, type AdsReportRow } from "@/lib/backend/ads";
+import { settleAction } from "@/lib/settle-action";
 
 type Load = (args: { ref: string; days: AdsPeriod }) => Promise<{ ok: true; data: AdsReport } | { ok: false; status?: number }>;
 
@@ -41,7 +42,7 @@ export function AdsReportView({ refId, initial, load }: { refId: string; initial
   async function fetchPeriod(next: AdsPeriod) {
     setDays(next);
     setLoading(true);
-    const res = await load({ ref: refId, days: next });
+    const res = await settleAction(load({ ref: refId, days: next }));
     setLoading(false);
     setReport(res.ok ? res.data : null);
   }

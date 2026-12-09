@@ -7,6 +7,7 @@ import { Button } from "@nexus/ui";
 
 import { requestBuildExtensionAction } from "@/app/(console)/usage/money-actions";
 import { useT } from "@/i18n/client";
+import { settleAction } from "@/lib/settle-action";
 
 /** Pide la ampliación del tope de construcción, con su aviso — spec 071 y 072 (3.4). */
 export function useBuildExtension() {
@@ -14,7 +15,7 @@ export function useBuildExtension() {
   const [asking, setAsking] = React.useState(false);
   const ask = React.useCallback(async () => {
     setAsking(true);
-    const res = await requestBuildExtensionAction();
+    const res = await settleAction(requestBuildExtensionAction());
     setAsking(false);
     if (res.ok) toast.success(t("att.build.requested"));
     else toast.error(res.status === 429 ? t("att.build.already") : t("common.error.backend"));

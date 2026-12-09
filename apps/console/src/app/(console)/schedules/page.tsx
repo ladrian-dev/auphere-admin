@@ -7,6 +7,8 @@ import { NewScheduleSheet } from "@/components/schedules/new-schedule-sheet";
 import { WEEKDAY_KEYS } from "@/components/schedules/when-model";
 import { NoAgentState } from "@/components/schedules/no-agent-state";
 import { ScheduleList } from "@/components/schedules/schedule-list";
+import { CrumbName } from "@/components/shell/crumb-names";
+import { ShellBackButton } from "@/components/shell/shell-back-button";
 import { pageTitle } from "@/i18n/metadata";
 import { getT } from "@/i18n/server";
 import { backendFor } from "@/lib/backend";
@@ -67,7 +69,8 @@ export default async function SchedulesPage({
   if (detail && detail.setup?.agent === false) {
     return (
       <>
-        <PageHeader size="display" title={t("schedules.title")} description={t("schedules.description")} />
+        <CrumbName id={client} label={name} />
+        <PageHeader size="display" back={<ShellBackButton />} title={t("schedules.title")} description={t("schedules.description")} />
         <NoAgentState
           title={t("schedules.noagents.title", { client: name })}
           body={t("schedules.noagents.body")}
@@ -101,8 +104,10 @@ export default async function SchedulesPage({
   ) : undefined;
   return (
     <>
+      <CrumbName id={client} label={name} />
       <PageHeader
         size="display"
+        back={<ShellBackButton />}
         title={t("schedules.title")}
         description={t("schedules.timezone", { zone: page.timezone })}
         // Sin ninguna rutina, el botón vive en el estado vacío: dos «Nueva

@@ -23,6 +23,7 @@ import type {
   TemplateOption,
 } from "@/lib/backend/builder-types";
 import type { CapacityKind, ReservasMode } from "@/lib/backend/client-access";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   LIMITS,
@@ -48,9 +49,9 @@ export type BuilderActions = {
 };
 
 const SERVER_ACTIONS: BuilderActions = {
-  start: (body) => startDraftJobAction(body),
-  poll: (body) => draftJobAction(body),
-  answer: (body) => answerDraftJobAction(body),
+  start: (body) => settleAction(startDraftJobAction(body)),
+  poll: (body) => settleAction(draftJobAction(body)),
+  answer: (body) => settleAction(answerDraftJobAction(body)),
 };
 
 type Phase = "idle" | "starting" | "building" | "done" | "failed";

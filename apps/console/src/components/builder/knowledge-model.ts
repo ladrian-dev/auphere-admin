@@ -1,3 +1,4 @@
+import { businessSourcesHref } from "@/components/shell/routes-v2";
 import type { MessageKey } from "@/i18n/messages";
 import { TEACH_MAX_CHARS, type KnowledgeSource, type TeachScope } from "@/lib/backend/agent-knowledge-types";
 
@@ -52,7 +53,7 @@ export function retestKey(scope: TeachScope | null): MessageKey {
 
 /** Negocio › Documentos y webs: la capa del negocio, que se gestiona allí. */
 export function businessKnowledgeHref(refId: string): string {
-  return `/clients/${encodeURIComponent(refId)}/knowledge`;
+  return businessSourcesHref(refId);
 }
 
 /** «14:32»: hasta cuándo se puede deshacer. */

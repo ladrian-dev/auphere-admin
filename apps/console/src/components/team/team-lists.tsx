@@ -24,6 +24,7 @@ import { changeRoleAction, changeStatusAction, removeMemberAction, revokeInvitat
 import { useLocale, useT } from "@/i18n/client";
 import { roleKey } from "@/i18n/messages";
 import type { Member, Team } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 const ROLES = ["owner", "admin", "builder", "analyst", "billing"] as const;
 const rank = (role: string) => {
@@ -104,15 +105,15 @@ export function TeamLists({ team, manage }: { team: Team; manage: boolean }) {
                     <DropdownMenuGroup>
                       <DropdownMenuLabel>{t("team.changeRole")}</DropdownMenuLabel>
                       {ROLES.filter((r) => r !== m.role).map((r) => (
-                        <DropdownMenuItem key={r} onClick={() => act(() => changeRoleAction({ id: m.id, role: r }))}>
+                        <DropdownMenuItem key={r} onClick={() => act(() => settleAction(changeRoleAction({ id: m.id, role: r })))}>
                           {t(roleKey(r))}
                         </DropdownMenuItem>
                       ))}
                       <DropdownMenuSeparator />
                       {m.status === "active" ? (
-                        <DropdownMenuItem onClick={() => act(() => changeStatusAction({ id: m.id, status: "suspended" }))}>{t("team.suspend")}</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => act(() => settleAction(changeStatusAction({ id: m.id, status: "suspended" })))}>{t("team.suspend")}</DropdownMenuItem>
                       ) : (
-                        <DropdownMenuItem onClick={() => act(() => changeStatusAction({ id: m.id, status: "active" }))}>{t("team.reactivate")}</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => act(() => settleAction(changeStatusAction({ id: m.id, status: "active" })))}>{t("team.reactivate")}</DropdownMenuItem>
                       )}
                       <DropdownMenuItem variant="destructive" onClick={() => setRemoving(m)}>
                         {t("team.remove")}
@@ -147,7 +148,7 @@ export function TeamLists({ team, manage }: { team: Team; manage: boolean }) {
                   </span>
                 </span>
                 {manage ? (
-                  <Button variant="outline" size="sm" onClick={() => act(() => revokeInvitationAction({ id: i.id }))}>
+                  <Button variant="outline" size="sm" onClick={() => act(() => settleAction(revokeInvitationAction({ id: i.id })))}>
                     {t("team.revoke")}
                   </Button>
                 ) : null}
@@ -167,7 +168,7 @@ export function TeamLists({ team, manage }: { team: Team; manage: boolean }) {
         destructive
         onConfirm={async () => {
           if (!removing) return;
-          const res = await removeMemberAction({ id: removing.id });
+          const res = await settleAction(removeMemberAction({ id: removing.id }));
           if (!res.ok) return void toast.error(res.message);
           setRemoving(null);
           router.refresh();

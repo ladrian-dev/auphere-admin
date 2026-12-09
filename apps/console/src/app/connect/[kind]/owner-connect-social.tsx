@@ -10,6 +10,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { ActionResult } from "@/lib/actions";
 import type { MetaSocialConnectResult, MetaSocialKind, MetaSocialOffer } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 import { ownerSocialCompleteAction, ownerSocialConnectAction } from "./actions";
 
@@ -40,8 +41,8 @@ export function OwnerConnectSocial({ kind, name, offer }: { kind: MetaSocialKind
       return res;
     }
     return {
-      connect: async (k, code) => watch(await ownerSocialConnectAction({ kind: k, code })),
-      complete: async (k, nonce, accountId) => watch(await ownerSocialCompleteAction({ kind: k, nonce, accountId })),
+      connect: async (k, code) => watch(await settleAction(ownerSocialConnectAction({ kind: k, code }))),
+      complete: async (k, nonce, accountId) => watch(await settleAction(ownerSocialCompleteAction({ kind: k, nonce, accountId }))),
     };
   }, []);
 
