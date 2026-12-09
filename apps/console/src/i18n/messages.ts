@@ -68,6 +68,7 @@ const core = {
   "ui.retry": { es: "Reintentar", en: "Retry" },
   "ui.nothingHere": { es: "Todavía no hay nada aquí", en: "Nothing here yet" },
   "ui.toggleSidebar": { es: "Mostrar u ocultar el menú", en: "Toggle sidebar" },
+  "ui.notifications": { es: "Avisos", en: "Notifications" },
   "ui.typeToConfirm": { es: "Escribe {word} para confirmar", en: "Type {word} to confirm" },
   "nav.home": { es: "Panel", en: "Dashboard" },
   "nav.clients": { es: "Clientes", en: "Clients" },

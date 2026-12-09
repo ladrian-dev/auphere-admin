@@ -73,6 +73,10 @@ function ConfirmDialog({
   const [typed, setTyped] = React.useState("");
   const [pending, setPending] = React.useState(false);
   const inputId = React.useId();
+  // Focus starts on Cancel through base-ui, never with `autoFocus`: React would
+  // focus it while the dialog mounts, before base-ui saves what had the focus,
+  // so base-ui saved Cancel and, on close, had nothing left to go back to.
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
 
   React.useEffect(() => {
     if (!open) {
@@ -98,6 +102,7 @@ function ConfirmDialog({
     <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
       <DialogContent
         aria-busy={pending || undefined}
+        initialFocus={cancelRef}
         finalFocus={() => returnFocus?.() ?? true}
       >
         <DialogHeader>
@@ -138,7 +143,7 @@ function ConfirmDialog({
           </p>
         ) : null}
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={pending} autoFocus>
+          <Button ref={cancelRef} variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
             {cancelLabel}
           </Button>
           <Button

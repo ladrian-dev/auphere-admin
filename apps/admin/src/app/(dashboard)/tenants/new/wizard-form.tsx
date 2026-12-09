@@ -739,14 +739,15 @@ export function NewTenantWizard({
             render={({ field }) => (
               <FormItem className="col-span-12 md:col-span-5">
                 <FormLabel>Alerta de costo</FormLabel>
-                <FormControl>
-                  <div className="relative">
-                    <span
-                      className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-xs font-mono uppercase tracking-wide text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      USD
-                    </span>
+                {/* The control is the input, not its frame: the label and the description point at it. */}
+                <div className="relative">
+                  <span
+                    className="pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-xs font-mono uppercase tracking-wide text-muted-foreground"
+                    aria-hidden="true"
+                  >
+                    USD
+                  </span>
+                  <FormControl>
                     <Input
                       {...field}
                       type="number"
@@ -755,14 +756,14 @@ export function NewTenantWizard({
                       step={1}
                       className="font-mono pl-12 pr-12"
                     />
-                    <span
-                      className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-xs text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      /día
-                    </span>
-                  </div>
-                </FormControl>
+                  </FormControl>
+                  <span
+                    className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-xs text-muted-foreground"
+                    aria-hidden="true"
+                  >
+                    /día
+                  </span>
+                </div>
                 <FormDescription>Por defecto $40 (Pro tier).</FormDescription>
                 <FormMessage />
               </FormItem>

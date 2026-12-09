@@ -1,14 +1,11 @@
 import "server-only";
 
 import type { ReservasData } from "@/components/reservas/context";
-import { addDays, localClock, periodRange } from "@/components/reservas/model/dates";
+import { addDays, BLOCKS_AHEAD_DAYS, localClock, periodRange } from "@/components/reservas/model/dates";
 import { parseBookingParam, parseNewParam, parseReservasUrl, urlHasDate, type SearchParams } from "@/components/reservas/model/url-state";
 import type { ReservasInitial } from "@/components/reservas/reservas-view";
 import { backendFor } from "@/lib/backend";
 import type { ClientPrincipal } from "@/lib/principal";
-
-/** How far ahead Ajustes lists the blocks of Aforo. */
-const BLOCKS_AHEAD_DAYS = 90;
 
 /**
  * What Reservas shows for a URL (spec 043, T022), read on the server. Spec 082

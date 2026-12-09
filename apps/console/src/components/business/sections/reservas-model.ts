@@ -1,4 +1,4 @@
-import { addDays, localClock } from "@/components/reservas/model/dates";
+import { addDays, BLOCKS_AHEAD_DAYS, localClock } from "@/components/reservas/model/dates";
 import type { ReservasBlock, ReservasSettings, StaffMember } from "@/lib/backend/reservas";
 
 /** What an action answers (`lib/actions.ts`), as the page and the browser see it. */
@@ -38,13 +38,10 @@ export function reservasReadOf(r: {
 }
 
 /**
- * The blocks Negocio reads: from the business's today, 62 days (both ends
- * included) — the most the partner's API serves at once (`(to − from) < 62`).
- * The client's console reads 90; past the 62nd day the partner sees them in
- * the client's console, or when that day comes nearer.
+ * The blocks Negocio reads: the same window as the client's Ajustes
+ * (`BLOCKS_AHEAD_DAYS`, the most the API serves at once); a block further
+ * ahead shows when that day comes nearer.
  */
-export const BLOCKS_AHEAD_DAYS = 61;
-
 export function blocksRange(settings: Pick<ReservasSettings, "timezone">, now: Date): { from: string; to: string } {
   const today = localClock(now, settings.timezone).date;
   return { from: today, to: addDays(today, BLOCKS_AHEAD_DAYS) };
