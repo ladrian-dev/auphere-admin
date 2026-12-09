@@ -25,14 +25,16 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import itertools
 import json
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from unittest import mock
 
+import structlog
 from langgraph.checkpoint.memory import MemorySaver
 from nexus_channels.base import SendResult, SendStatus
 from nexus_worker.runtime import llm as llm_mod
@@ -353,18 +355,33 @@ def adapters() -> dict[str, RecordingAdapter]:
 # ── los turnos ──────────────────────────────────────────────────────────────
 
 
+#: Quién escribe cada línea, en el contexto de logs: ``loop`` el bucle del
+#: consumidor (el lector, el sondeo de turnos, los ``_slot_worker``) y, dentro,
+#: cada unidad su ``Segment.unit``.
+TASK_KEY = "t096_task"
+
+
 @dataclass(frozen=True)
 class Segment:
     """Un tramo de la salida: lo que se escribió mientras duró una unidad de
     trabajo de un negocio. ``kind`` es ``entry`` (``handle_entry``: guardar y
     programar; sin ventana, también el turno), ``turn`` (``execute_due_turn``)
-    o ``deliver`` (``_drain_tenant``). Las unidades corren de una en una, así
-    que cada línea cae en un solo tramo."""
+    o ``deliver`` (``_drain_tenant``).
+
+    Los tramos pueden solaparse. Mientras corre una entrada, el lector del
+    consumidor y el sondeo de turnos siguen en marcha y también escriben:
+    redis, por ejemplo, al abrir una conexión (``ci``, 2026-12-09). Y el sondeo
+    corre un turno que venza durante el consumo. Por eso cada unidad lleva en
+    el contexto de logs su ``unit`` (``TASK_KEY``), y ``lines_in`` solo cuenta
+    las líneas del tramo con esa marca o sin ninguna. Una línea de la unidad
+    que perdiera el contexto (un hilo, ``clear_contextvars``) no lleva marca, así
+    que sí cuenta."""
 
     kind: str
     tenant_id: uuid.UUID
     start: int
     end: int
+    unit: str
 
 
 @dataclass
@@ -388,27 +405,44 @@ class Turns:
         return self.rendered.text
 
     def lines_in(self, segment: Segment) -> list[dict[str, Any]]:
+        """Las líneas del tramo que escribió su unidad: las de su marca y las
+        que no llevan ninguna. Las del bucle y las de otra unidad, no."""
         chunk = self.text[segment.start : segment.end]
-        return [json.loads(raw) for raw in chunk.splitlines() if raw.strip()]
+        lines = [json.loads(raw) for raw in chunk.splitlines() if raw.strip()]
+        return [line for line in lines if line.get(TASK_KEY) in (segment.unit, None)]
 
     def sent(self) -> list[dict[str, Any]]:
         return [call for a in self.adapters.values() for call in a.sent]
 
 
 class _Recorder:
-    """Envuelve las unidades de trabajo para apuntar su tramo de salida."""
+    """Envuelve las unidades de trabajo para apuntar su tramo de salida y
+    marcar sus líneas."""
 
     def __init__(self, out: Rendered) -> None:
         self.out = out
         self.segments: list[Segment] = []
+        self._units = itertools.count(1)
 
     @contextlib.contextmanager
     def segment(self, kind: str, tenant_id: uuid.UUID) -> Iterator[None]:
+        unit = f"{kind}-{next(self._units)}"
         start = len(self.out.text)
         try:
-            yield
+            with structlog.contextvars.bound_contextvars(**{TASK_KEY: unit}):
+                yield
         finally:
-            self.segments.append(Segment(kind, tenant_id, start, len(self.out.text)))
+            self.segments.append(Segment(kind, tenant_id, start, len(self.out.text), unit))
+
+    def turns(self, real: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+        """``execute_due_turn`` con su tramo ``turn``."""
+
+        async def recorded(*args: Any, **kwargs: Any) -> Any:
+            tenant_id, _ = turns_mod.parse_member(kwargs["member"])
+            with self.segment("turn", tenant_id):
+                return await real(*args, **kwargs)
+
+        return recorded
 
 
 async def _consume(
@@ -448,7 +482,16 @@ async def _consume(
             if len(handled) >= len(entries):
                 stop.set()
 
-    with mock.patch.object(consumer_mod, "handle_entry", counted):
+    # El bucle y todo lo que arranca (lector, sondeo, ``_slot_worker``) heredan
+    # la marca; cada unidad la cambia por la suya. Un turno que venza durante
+    # el consumo lo corre el sondeo: también es una unidad, con su tramo.
+    with (
+        mock.patch.object(consumer_mod, "handle_entry", counted),
+        mock.patch.object(
+            consumer_mod, "execute_due_turn", recorder.turns(consumer_mod.execute_due_turn)
+        ),
+        structlog.contextvars.bound_contextvars(**{TASK_KEY: "loop"}),
+    ):
         await asyncio.wait_for(
             consumer_mod.run_inbound_consumer(
                 redis,
@@ -473,15 +516,13 @@ async def _run_due_turns(
     """Los turnos programados, por ``execute_due_turn`` de verdad y de uno en
     uno (``limit=1``), con el reloj una hora por delante para que venzan ya. Un
     turno que falla se reprograma más allá de ese reloj: la vuelta termina."""
-    real = consumer_mod.execute_due_turn
+    recorded = recorder.turns(consumer_mod.execute_due_turn)
     ran = 0
 
     async def counted(*args: Any, **kwargs: Any) -> Any:
         nonlocal ran
         ran += 1
-        tenant_id, _ = turns_mod.parse_member(kwargs["member"])
-        with recorder.segment("turn", tenant_id):
-            return await real(*args, **kwargs)
+        return await recorded(*args, **kwargs)
 
     now_ms = int(time.time() * 1000) + 3_600_000
     queue = turns_mod.due_queue(STREAM)
@@ -558,6 +599,7 @@ async def run_turns(
 __all__ = [
     "CHANNELS",
     "PROVIDER",
+    "TASK_KEY",
     "Entry",
     "Person",
     "RecordingAdapter",

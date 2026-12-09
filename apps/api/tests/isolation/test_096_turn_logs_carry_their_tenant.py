@@ -63,6 +63,7 @@ from nexus_api.core.log_pipeline import Rendered, capture_rendered
 from nexus_api.db.base import get_sessionmaker
 
 from ._turn_world import (
+    TASK_KEY,
     Entry,
     RecordingAdapter,
     Shop,
@@ -179,6 +180,27 @@ def probing_sends(batch: list[Entry]) -> Iterator[None]:
         yield
 
 
+READER = "t096.reader"
+
+
+@contextlib.contextmanager
+def reader_writes(redis: Any) -> Iterator[None]:
+    """El lector del consumidor escribe en cada lectura, sin negocio, mientras
+    un ``_slot_worker`` procesa una entrada. Es lo que pasó en ``ci`` el
+    2026-12-09: redis escribió al abrir una conexión desde el lector, y la
+    línea cayó en el tramo de la entrada que corría. No es una línea de la
+    entrada, y el arnés no se la atribuye."""
+    real = redis.xreadgroup
+
+    async def reading(*args: Any, **kwargs: Any) -> Any:
+        got = await real(*args, **kwargs)
+        logging.getLogger(READER).debug(READER)
+        return got
+
+    with mock.patch.object(redis, "xreadgroup", reading):
+        yield
+
+
 def _assert_probe_matches(line: dict[str, Any], batch: list[Entry]) -> None:
     e = batch[int(line["n"])]
     assert line.get("tenant_id") == str(e.shop.tenant_id), line
@@ -193,12 +215,22 @@ async def test_every_line_of_a_turn_carries_its_tenant_and_never_the_others(
     shops = {a.tenant_id: a, b.tenant_id: b}
     batch = _interleaved(a, b)
 
-    with probing_sessions(), probing_sends(batch):
+    with probing_sessions(), probing_sends(batch), reader_writes(fake_redis):
         turns = await run_turns(
             fake_redis, batch, wire=_probing_wire(batch), window_ms=window_ms, slots=1
         )
 
     assert [acked for _, acked in turns.handled] == [True] * len(batch)
+    # El lector escribió, y con la marca del bucle: el arnés no se lo cuenta a
+    # ninguna entrada (``lines_in``), sin tener que conocer la línea. Y el bucle
+    # no hace trabajo de ningún negocio: ninguna de sus líneas lleva uno.
+    readers = [line for line in turns.lines if line.get("event") == READER]
+    assert readers, "el lector escribió"
+    assert {line.get(TASK_KEY) for line in readers} == {"loop"}
+    loop_with_tenant = [
+        line for line in turns.lines if line.get(TASK_KEY) == "loop" and "tenant_id" in line
+    ]
+    assert not loop_with_tenant, loop_with_tenant
 
     # Las sondas: el negocio y el canal exactos de la entrada.
     for where in ("llm", "send"):
