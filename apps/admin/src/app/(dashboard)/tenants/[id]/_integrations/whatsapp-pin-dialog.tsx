@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { rotateWhatsAppPinAction } from "./setup-actions";
 
@@ -54,7 +55,7 @@ export function WhatsAppPinDialog({ tenantId, channelId }: { tenantId: string; c
               disabled={pending}
               onClick={() =>
                 start(async () => {
-                  const res = await rotateWhatsAppPinAction(tenantId, channelId);
+                  const res = await settleAction(rotateWhatsAppPinAction(tenantId, channelId));
                   if (!res.ok) {
                     toast.error(PIN_ERROR[res.error] ?? `No se pudo rotar el PIN: ${res.error}`);
                     return;

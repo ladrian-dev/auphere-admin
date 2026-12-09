@@ -15,6 +15,8 @@ import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon
 */
 import "sonner/dist/styles.css"
 
+import { useUiCopy } from "./ui-copy"
+
 /** Spec 047 (R47.6): un aviso dura 6 segundos. */
 export const TOAST_DURATION_MS = 6_000
 
@@ -60,10 +62,13 @@ function usePauseOnFocus(section: HTMLElement | null) {
  * que allí no significa nada.
  *
  * Los avisos se anuncian (sonner los pone en una región `aria-live`), llevan
- * su acción con `toast(texto, { action })` y son capa flotante: vidrio.
+ * su acción con `toast(texto, { action })` y son capa flotante: vidrio. La
+ * región y la «×» de cada aviso se nombran con la copia de la aplicación
+ * (`UiCopyProvider`): sonner las trae en inglés.
  */
 const Toaster = ({ theme: themeFromProps, duration = TOAST_DURATION_MS, toastOptions, ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme()
+  const copy = useUiCopy()
   const [section, setSection] = React.useState<HTMLElement | null>(null)
   usePauseOnFocus(section)
 
@@ -73,6 +78,7 @@ const Toaster = ({ theme: themeFromProps, duration = TOAST_DURATION_MS, toastOpt
       theme={(themeFromProps ?? theme) as ToasterProps["theme"]}
       className="toaster group"
       duration={duration}
+      containerAriaLabel={copy.notifications}
       icons={{
         success: (
           <CircleCheckIcon className="size-4 text-status-positive-text" />
@@ -101,6 +107,7 @@ const Toaster = ({ theme: themeFromProps, duration = TOAST_DURATION_MS, toastOpt
       }
       {...props}
       toastOptions={{
+        closeButtonAriaLabel: copy.close,
         ...toastOptions,
         classNames: {
           ...toastOptions?.classNames,

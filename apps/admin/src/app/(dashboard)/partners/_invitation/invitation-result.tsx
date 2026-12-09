@@ -7,6 +7,7 @@ import { Button, Callout } from "@nexus/ui";
 
 import type { OwnerInvitationResult } from "@/lib/backend";
 import { longDate } from "@/lib/format";
+import { settleAction } from "@/lib/settle-action";
 
 import { resendOwnerInvitationAction } from "./actions";
 import { DEAD_INVITATION_CODES, RETRY_UNKNOWN, SENDING_HINT } from "./messages";
@@ -56,7 +57,7 @@ export function InvitationResult({
   function retry() {
     setRetryError(null);
     start(async () => {
-      const r = await resendOwnerInvitationAction(partnerId, result.id);
+      const r = await settleAction(resendOwnerInvitationAction(partnerId, result.id));
       if (r.ok) {
         onReplaced(r.data);
         return;

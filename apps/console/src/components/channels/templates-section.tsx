@@ -31,9 +31,11 @@ import {
 import { deleteTemplateAction } from "@/app/(console)/clients/[ref]/channels/actions";
 import { ESCALATION_TEMPLATE } from "@/components/builder/escalation-template";
 import { useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { TemplateEdited, TemplateList, TemplateRow } from "@/lib/backend/channels";
 import { settleAction } from "@/lib/settle-action";
 
+import { metaRefusal } from "./meta-refusal";
 import { TemplateComposer, TemplateEditDialog, TemplatePreview, blockerText } from "./template-composer";
 export { templateVariables } from "@nexus/ui";
 
@@ -156,7 +158,7 @@ export function TemplatesSection({
   // edited. Adjusted while rendering, when the list changes (no effect needed).
   const [seenList, setSeenList] = React.useState(list);
   // The template was gone when the list came back: said once, after rendering.
-  const [gone, setGone] = React.useState<{ message: string } | null>(null);
+  const [gone, setGone] = React.useState<{ text: string } | null>(null);
   if (list !== seenList) {
     setSeenList(list);
     if (editing?.open && editing.reloading && !list) {
@@ -169,18 +171,18 @@ export function TemplatesSection({
       } else {
         setEditing({ ...editing, open: false, reloading: false });
         if (fresh) setViewing(fresh);
-        else setGone({ message: t("tpl.edit.gone") });
+        else setGone({ text: t("tpl.edit.gone") });
       }
     }
   }
   React.useEffect(() => {
-    if (gone) toast.error(gone.message);
+    if (gone) toast.error(gone.text);
   }, [gone]);
 
   function remove(name: string) {
     startTransition(async () => {
       const res = await settleAction(deleteTemplateAction({ ref: refId, name }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(metaRefusal(res) ?? actionErrorText(res, t));
       toast.success(t("tpl.deleted"));
       setDeleting(null);
       router.refresh();

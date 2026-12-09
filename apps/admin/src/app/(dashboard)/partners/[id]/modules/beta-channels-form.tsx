@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Switch } from "@nexus/ui";
 
 import type { BetaChannel, PartnerBetaChannelsOut } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { setPartnerBetaChannelsAction } from "./actions";
 
@@ -44,7 +45,7 @@ export function BetaChannelsForm({
     const previous = on;
     setOn(next);
     start(async () => {
-      const r = await setPartnerBetaChannelsAction(partnerId, next);
+      const r = await settleAction(setPartnerBetaChannelsAction(partnerId, next));
       if (!r.ok) {
         setOn(previous);
         toast.error("No se pudo guardar", { description: r.error });

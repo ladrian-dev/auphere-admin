@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Checkbox } from "@nexus/ui";
 import type { PartnerModelItemOut } from "@/lib/backend";
 import { FOCUS_RING } from "@/lib/focus-ring";
+import { settleAction } from "@/lib/settle-action";
 
 import { setPartnerModels } from "../../actions";
 
@@ -36,7 +37,7 @@ export function AllowlistForm({
       .map((row) => row.model_id);
     setBusy(modelId);
     try {
-      const result = await setPartnerModels(partnerId, next);
+      const result = await settleAction(setPartnerModels(partnerId, next));
       if (!result.ok) {
         toast.error("No se pudo actualizar la allowlist", {
           description: result.error,

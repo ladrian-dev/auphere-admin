@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { axeViolations } from "../../test/axe";
 import { Toaster } from "../sonner";
+import { UiCopyProvider } from "../ui-copy";
 
 /**
  * Spec 047 (R47.6): los avisos se anuncian a los lectores de pantalla y llevan
@@ -91,5 +92,19 @@ describe("Toaster", () => {
     vi.useRealTimers();
     expect(await axeViolations()).toEqual([]);
     vi.useFakeTimers();
+  });
+
+  it("habla el idioma de la aplicación: la región y la «×» llevan su copia", async () => {
+    render(
+      <UiCopyProvider copy={{ close: "Cerrar", notifications: "Avisos" }}>
+        <Toaster theme="light" closeButton />
+      </UiCopyProvider>,
+    );
+    await act(async () => {
+      toast("Guardado");
+    });
+    await advance(50);
+    expect(document.querySelector("section[aria-live]")?.getAttribute("aria-label")).toMatch(/^Avisos /);
+    expect(screen.getByRole("button", { name: "Cerrar" })).toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { Button, Input } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { generateReceiptAction, sendReceiptAction } from "../../actions";
 
@@ -42,11 +43,11 @@ export function GenerateReceiptForm({ partnerId }: { partnerId: string }) {
   async function onGenerate() {
     setBusy(true);
     try {
-      const result = await generateReceiptAction(partnerId, {
+      const result = await settleAction(generateReceiptAction(partnerId, {
         period_year: Number(year),
         period_month: Number(month),
         send_email: sendEmail,
-      });
+      }));
       if (!result.ok) {
         toast.error("No se pudo generar el recibo", {
           description: result.error,
@@ -122,7 +123,7 @@ export function ResendReceiptButton({
   async function onResend() {
     setBusy(true);
     try {
-      const result = await sendReceiptAction(partnerId, invoiceId);
+      const result = await settleAction(sendReceiptAction(partnerId, invoiceId));
       if (!result.ok) {
         toast.error("No se pudo enviar", { description: result.error });
         return;

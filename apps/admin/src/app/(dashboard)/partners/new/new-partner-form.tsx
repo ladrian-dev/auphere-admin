@@ -22,6 +22,7 @@ import {
 } from "@nexus/ui";
 
 import type { PartnerCreatedOut } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { FIELD_OF_CODE, OWNER_EMAIL_BAD_SHAPE, OWNER_EMAIL_REQUIRED, SENDING_HINT } from "../_invitation/messages";
 import { InvitationResult } from "../_invitation/invitation-result";
@@ -63,11 +64,11 @@ export function NewPartnerForm() {
     setSubmitting(true);
     setFormError(null);
     try {
-      const result = await createPartnerAction({
+      const result = await settleAction(createPartnerAction({
         name: values.name,
         slug: values.slug,
         owner_email: values.owner_email,
-      });
+      }));
       if (result.ok) {
         setCreated({ partner: result.data, replaced: false, dead: null });
         return;

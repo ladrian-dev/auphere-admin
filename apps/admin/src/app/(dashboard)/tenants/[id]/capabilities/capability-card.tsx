@@ -16,6 +16,7 @@ import {
 } from "@nexus/ui";
 
 import type { Capability, CapabilityModeChange } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { setCapabilityAction } from "./actions";
 
@@ -50,7 +51,7 @@ export function CapabilityCard({
 
   function save(change: { enabled?: boolean; mode?: CapabilityModeChange }) {
     start(async () => {
-      const res = await setCapabilityAction({ tenantId, key: cap.key, kind: cap.kind, ...change, agent: agentId });
+      const res = await settleAction(setCapabilityAction({ tenantId, key: cap.key, kind: cap.kind, ...change, agent: agentId }));
       if (!res.ok) {
         if (change.enabled !== undefined) setEnabled(!change.enabled);
         toast.error("No se pudo guardar", { description: res.error });

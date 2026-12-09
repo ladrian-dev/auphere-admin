@@ -29,6 +29,7 @@ import type { MembershipChargeOut, MembershipOut, MembershipPayer } from "@/lib/
 import { formatCents, longDate, relativeTime } from "@/lib/format";
 import { parseUsdToCents } from "@/lib/money";
 import { DEFAULT_MEMBERSHIP_CENTS, PAYER_LABEL } from "@/lib/send-only";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   archiveMembershipAction,
@@ -202,7 +203,7 @@ function MembershipDetail({
                 size="sm"
                 loading={busy === "refresh"}
                 disabled={busy !== null}
-                onClick={() => void act("refresh", () => refreshMembershipAction(tenantId), "Estado leído de Stripe")}
+                onClick={() => void act("refresh", () => settleAction(refreshMembershipAction(tenantId)), "Estado leído de Stripe")}
               >
                 <RefreshCw aria-hidden="true" />
                 Actualizar
@@ -281,7 +282,7 @@ function MembershipDetail({
             loading={busy === "link"}
             disabled={busy !== null}
             onClick={() =>
-              void act("link", () => membershipCheckoutAction(tenantId), "Enlace de pago creado: cópialo y envíaselo")
+              void act("link", () => settleAction(membershipCheckoutAction(tenantId)), "Enlace de pago creado: cópialo y envíaselo")
             }
           >
             {view.link.kind === "create" ? view.link.label : "Crear enlace nuevo"}
@@ -319,7 +320,7 @@ function MembershipDetail({
         description="El enlace actual caduca al momento: si ya se lo enviaste, ese deja de servir y hay que mandarle el nuevo."
         confirmLabel="Crear otro"
         onConfirm={async () => {
-          await act("link", () => membershipCheckoutAction(tenantId), "Enlace nuevo creado; el anterior ya no sirve");
+          await act("link", () => settleAction(membershipCheckoutAction(tenantId)), "Enlace nuevo creado; el anterior ya no sirve");
         }}
         error={error ?? undefined}
       />
@@ -335,7 +336,7 @@ function MembershipDetail({
         description={`Se descuenta ahora del saldo de ${payerName} (dentro de su línea de crédito, si la tiene). Si no alcanza, no se descuenta nada y la membresía sigue impagada.`}
         confirmLabel="Cobrar ahora"
         onConfirm={async () => {
-          await act("charge", () => chargeMembershipAction(tenantId), "Cobro hecho");
+          await act("charge", () => settleAction(chargeMembershipAction(tenantId)), "Cobro hecho");
         }}
         error={error ?? undefined}
       />
@@ -357,7 +358,7 @@ function MembershipDetail({
         cancelLabel="Volver"
         destructive
         onConfirm={async () => {
-          await act("cancel", () => cancelMembershipAction(tenantId), "Membresía cancelada");
+          await act("cancel", () => settleAction(cancelMembershipAction(tenantId)), "Membresía cancelada");
         }}
         error={error ?? undefined}
       />
@@ -375,7 +376,7 @@ function MembershipDetail({
         cancelLabel="Volver"
         destructive
         onConfirm={async () => {
-          if (await act("archive", () => archiveMembershipAction(tenantId), "Membresía quitada")) onArchived();
+          if (await act("archive", () => settleAction(archiveMembershipAction(tenantId)), "Membresía quitada")) onArchived();
         }}
         error={error ?? undefined}
       />
@@ -552,11 +553,11 @@ function MembershipForm({
     if (!valid || cents === null) return;
     setPending(true);
     setError(null);
-    const res = await putMembershipAction(tenantId, {
+    const res = await settleAction(putMembershipAction(tenantId, {
       payer,
       amount_cents: cents,
       ...(payer === "stripe" && email.trim() ? { billing_email: email.trim() } : {}),
-    });
+    }));
     setPending(false);
     if (!res.ok) return void setError(res.error);
     toast.success(editing ? "Importe cambiado" : "Membresía exigida");

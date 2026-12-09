@@ -35,6 +35,7 @@ import {
 import type { Failure } from "@/lib/action-result";
 import type { AdminAgentModelRow, AgentModelSource, RespondDefault } from "@/lib/backend-models";
 import { FOCUS_RING } from "@/lib/focus-ring";
+import { settleAction } from "@/lib/settle-action";
 
 import { setAgentModelAction } from "./agent-model-actions";
 
@@ -243,7 +244,7 @@ function ChangeDialog({
     setPending(true);
     setFailure(null);
     try {
-      const result = await setAgentModelAction(tenantId, row.agent_id, model === DEFAULT_VALUE ? null : model, reason);
+      const result = await settleAction(setAgentModelAction(tenantId, row.agent_id, model === DEFAULT_VALUE ? null : model, reason));
       if (!result.ok) {
         setFailure(result);
         return;

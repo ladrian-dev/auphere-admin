@@ -34,6 +34,7 @@ import {
 import { archiveMachineAction, renameMachineAction } from "@/app/(console)/workstation/actions";
 import { foldsIntoMenu } from "@/components/row-actions-rule";
 import { useLocale, useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { MachineOut } from "@/lib/backend/workstation";
 import { settleAction } from "@/lib/settle-action";
 
@@ -81,7 +82,7 @@ export function MachinesList({
       const res = await settleAction(renameMachineAction({ id: renaming.id, display_name: name }));
       if (!res.ok) {
         // El diálogo se queda abierto con lo escrito: un error no borra el formulario.
-        toast.error(res.message);
+        toast.error(actionErrorText(res, t));
         return;
       }
       setRenaming(null);
@@ -95,7 +96,7 @@ export function MachinesList({
       const res = await settleAction(archiveMachineAction({ id: machine.id }));
       setArchiving(null);
       if (!res.ok) {
-        toast.error(res.message);
+        toast.error(actionErrorText(res, t));
         return;
       }
       toast.success(t("ws.machines.archived"));

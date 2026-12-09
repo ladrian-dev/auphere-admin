@@ -19,6 +19,7 @@ import {
 } from "@nexus/ui";
 import type { ClientDataFinding, GeneratedGuide } from "@/lib/backend-sector-guides";
 import { REASON_MAX } from "@/lib/levers";
+import { settleAction } from "@/lib/settle-action";
 
 import { TESTS_PER_SECTOR } from "../sector-tests/sector-tests";
 import { promoteGeneratedGuideAction } from "./actions";
@@ -59,10 +60,10 @@ export function PromoteDialog({ guide, takenKeys, onFindings }: Props) {
     busy.current = true;
     setPending(true);
     try {
-      const result = await promoteGeneratedGuideAction(guide.tenant_id, guide.guide_id, checked.body);
+      const result = await settleAction(promoteGeneratedGuideAction(guide.tenant_id, guide.guide_id, checked.body));
       if (!result.ok) {
         setFailure(result.error);
-        if (result.findings?.length) onFindings(result.findings);
+        if ("findings" in result && result.findings?.length) onFindings(result.findings);
         return;
       }
       toast.success(`«${result.data.label}» ya es guía de Auphere`);

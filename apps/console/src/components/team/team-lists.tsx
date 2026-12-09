@@ -23,6 +23,7 @@ import {
 import { changeRoleAction, changeStatusAction, removeMemberAction, revokeInvitationAction } from "@/app/(console)/team/actions";
 import { useLocale, useT } from "@/i18n/client";
 import { roleKey } from "@/i18n/messages";
+import { actionErrorText } from "@/lib/action-error";
 import type { Member, Team } from "@/lib/backend";
 import { settleAction } from "@/lib/settle-action";
 
@@ -51,10 +52,10 @@ export function TeamLists({ team, manage }: { team: Team; manage: boolean }) {
   const [pending, startTransition] = React.useTransition();
   const [removing, setRemoving] = React.useState<Member | null>(null);
 
-  function act(fn: () => Promise<{ ok: boolean; message?: string }>) {
+  function act(fn: () => Promise<{ ok: true } | { ok: false; status: number; code?: string | null; requestId?: string | null }>) {
     startTransition(async () => {
       const res = await fn();
-      if (!res.ok) return void toast.error(res.message ?? t("common.error.backend"));
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(t("team.updated"));
       router.refresh();
     });
@@ -169,7 +170,7 @@ export function TeamLists({ team, manage }: { team: Team; manage: boolean }) {
         onConfirm={async () => {
           if (!removing) return;
           const res = await settleAction(removeMemberAction({ id: removing.id }));
-          if (!res.ok) return void toast.error(res.message);
+          if (!res.ok) return void toast.error(actionErrorText(res, t));
           setRemoving(null);
           router.refresh();
         }}

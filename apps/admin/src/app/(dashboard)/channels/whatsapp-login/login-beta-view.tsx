@@ -26,6 +26,7 @@ import {
   Textarea,
 } from "@nexus/ui";
 import type { LoginBetaCountry } from "@/lib/backend-whatsapp-beta";
+import { settleAction } from "@/lib/settle-action";
 
 import { setLoginBetaCountryAction } from "./actions";
 import { EU_WHY, REASON_MAX, countryName, countryOptions, enabledByLabel, isEuEea, reasonError, type CountryNames } from "./countries";
@@ -114,7 +115,7 @@ function EnableForm({ enabled, names }: { enabled: string[]; names?: CountryName
     if (next.country || next.reason) return;
     setPending(true);
     try {
-      const result = await setLoginBetaCountryAction(country, { enabled: true, reason: reason.trim() });
+      const result = await settleAction(setLoginBetaCountryAction(country, { enabled: true, reason: reason.trim() }));
       if (!result.ok) {
         setFailure(result.error);
         return;
@@ -205,7 +206,7 @@ function RemoveCountry({ country, names }: { country: string; names?: CountryNam
     if (why) return;
     setPending(true);
     try {
-      const result = await setLoginBetaCountryAction(country, { enabled: false, reason: reason.trim() });
+      const result = await settleAction(setLoginBetaCountryAction(country, { enabled: false, reason: reason.trim() }));
       if (!result.ok) {
         setFailure(result.error);
         return;

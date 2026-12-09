@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Callout, ConfirmDialog, StatusBadge, Switch } from "@nexus/ui";
 import type { UnlimitedConsumption } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { setUnlimitedConsumptionAction } from "../../actions";
 
@@ -40,7 +41,7 @@ export function UnlimitedCard({
 
   async function apply(next: boolean) {
     setError(null);
-    const result = await setUnlimitedConsumptionAction(tenantId, next);
+    const result = await settleAction(setUnlimitedConsumptionAction(tenantId, next));
     if (!result.ok) {
       setError(result.error);
       toast.error("No se pudo cambiar", { description: result.error });

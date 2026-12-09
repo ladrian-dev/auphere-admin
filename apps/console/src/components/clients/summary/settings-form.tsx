@@ -11,6 +11,7 @@ import { Button, Combobox, Form, FormControl, FormField, FormItem, FormLabel, Fo
 
 import { updateClientAction } from "@/app/(console)/clients/actions";
 import { useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import { settleAction } from "@/lib/settle-action";
 
 type Values = { name: string; timezone: string };
@@ -56,7 +57,7 @@ export function SettingsForm({ refId, name, timezone }: { refId: string; name: s
         onSubmit={form.handleSubmit((values) =>
           startTransition(async () => {
             const res = await settleAction(updateClientAction({ ref: refId, ...values }));
-            if (!res.ok) return void toast.error(res.message);
+            if (!res.ok) return void toast.error(actionErrorText(res, t));
             toast.success(t("clients.settings.saved"));
             router.refresh();
           }),

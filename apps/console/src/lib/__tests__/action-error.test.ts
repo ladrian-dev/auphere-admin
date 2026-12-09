@@ -15,15 +15,30 @@ describe("actionErrorText", () => {
   });
   it("the API's raw JSON never reaches a person", () => {
     const raw = 'backend 422 https://api/x: {"detail":{"code":"something_new"}}';
-    expect(actionErrorText({ ok: false, status: 422, message: raw, code: "something_new" }, t)).toBe("<common.error.backend>");
+    expect(actionErrorText({ ok: false, status: 422, message: raw, code: "something_new" }, t)).toBe("<common.error.invalid>");
   });
   it("the gate and a refused change have their sentence", () => {
     expect(actionErrorText({ ok: false, status: 409, message: "backend 409", code: "gate_blocked" }, t)).toBe("<common.error.gate_blocked>");
     expect(actionErrorText({ ok: false, status: 422, message: "backend 422", code: "spec_invalid" }, t)).toBe("<common.error.spec_invalid>");
     expect(actionErrorText({ ok: false, status: 422, message: "backend 422", code: "tool_in_use" }, t)).toBe("<common.error.tool_in_use>");
   });
-  it("a human 4xx passes through", () => {
-    expect(actionErrorText({ ok: false, status: 409, message: "Ya existe un cliente con esa referencia" }, t)).toBe("Ya existe un cliente con esa referencia");
+  // Bug `mensaje-del-servidor-en-pantalla` (2026-12-09): `message` is the API's
+  // `detail`, a sentence for developers and in English («Unknown agent», «file
+  // exceeds 10 MB», «Thread is archived»). It used to pass through on a plain
+  // 4xx, and some 43 screens showed it. A 4xx says what kind of refusal it was.
+  it.each([
+    [400, "Bad request", "common.error.invalid"],
+    [422, "file exceeds 10 MB", "common.error.invalid"],
+    [404, "Unknown agent", "common.error.gone"],
+    [410, "Link expired", "common.error.gone"],
+    [409, "Thread is archived", "common.error.conflict"],
+    [409, "key is already revoked", "common.error.conflict"],
+    [412, "version mismatch", "common.error.stale"],
+    [413, "Payload too large", "common.error.tooLarge"],
+    [429, "rate limited", "common.error.slowDown"],
+    [418, "I'm a teapot", "common.error.backend"],
+  ])("a %i never shows the API's detail", (status, message, key) => {
+    expect(actionErrorText({ ok: false, status, message }, t)).toBe(`<${key}>`);
   });
 });
 

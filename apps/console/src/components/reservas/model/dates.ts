@@ -10,6 +10,15 @@ import { WEEKDAYS, type Weekday } from "@/lib/backend/reservas";
  * only used once, to know what «today» and «now» are there.
  */
 
+/**
+ * How far ahead Aforo's blocks are read when no period frames them (the
+ * client's Ajustes, the partner's Negocio): from the business's today, 62 days
+ * with both ends included — the most `GET …/reservas/blocks` serves at once
+ * (`(to − from) < 62`, `MAX_RANGE_DAYS` in the API). Past it the API answers
+ * 422 and the whole list is lost (bug `puertas-ui-lite-y-panel`).
+ */
+export const BLOCKS_AHEAD_DAYS = 61;
+
 export type Period = "day" | "week" | "month";
 export type Locale = "es" | "en";
 

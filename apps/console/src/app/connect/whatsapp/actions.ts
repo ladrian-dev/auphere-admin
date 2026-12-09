@@ -17,8 +17,7 @@ export type OwnerConnectResult =
  * revocation). The console server forwards with its service credential.
  */
 export async function ownerConnectAction(raw: unknown): Promise<OwnerConnectResult> {
-  const jar = await cookies();
-  const token = jar.get(OWNER_LINK_COOKIE)?.value ?? "";
+  const token = (await cookies()).get(OWNER_LINK_COOKIE)?.value ?? "";
   if (!TOKEN_SHAPE.test(token)) return { ok: false, reason: "dead" };
   const body = z
     .object({
@@ -32,8 +31,7 @@ export async function ownerConnectAction(raw: unknown): Promise<OwnerConnectResu
   const signup = body.data;
   try {
     const done = await consoleService.channelSignupComplete(token, signup);
-    // Used: the cookie goes too.
-    jar.delete({ name: OWNER_LINK_COOKIE, path: "/connect" });
+    // The cookie stays: see `OWNER_LINK_COOKIE`.
     return { ok: true, phone: done.display_phone_number };
   } catch (err) {
     if (err instanceof BackendError) {

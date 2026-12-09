@@ -29,6 +29,7 @@ import {
   startRunAction,
 } from "@/app/(console)/clients/[ref]/playground/actions";
 import { useLocale, useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { PlaygroundBudget, PlaygroundThread } from "@/lib/backend/playground";
 import { settleAction } from "@/lib/settle-action";
 
@@ -119,7 +120,7 @@ export function Playground({ refId, initialThreads, initialBudget, budgetFailed,
       agent: agentId,
     }));
     setBusy(false);
-    if (!res.ok) return void toast.error(res.message);
+    if (!res.ok) return void toast.error(actionErrorText(res, t));
     setThreads((prev) => [res.data, ...prev]);
     setSelectedId(res.data.id);
     toast.success(t("playground.threads.created"));
@@ -133,13 +134,13 @@ export function Playground({ refId, initialThreads, initialBudget, budgetFailed,
     setRenaming(null);
     if (!title) return;
     const res = await settleAction(patchThreadAction({ ref: refId, thread_id: id, title }));
-    if (!res.ok) return void toast.error(res.message);
+    if (!res.ok) return void toast.error(actionErrorText(res, t));
     setThreads((prev) => prev.map((th) => (th.id === id ? res.data : th)));
   }
 
   async function archive(id: string) {
     const res = await settleAction(patchThreadAction({ ref: refId, thread_id: id, archived: true }));
-    if (!res.ok) return void toast.error(res.message);
+    if (!res.ok) return void toast.error(actionErrorText(res, t));
     setThreads((prev) => {
       const next = prev.filter((th) => th.id !== id);
       if (selectedId === id) setSelectedId(next[0]?.id ?? null);
@@ -207,7 +208,7 @@ export function Playground({ refId, initialThreads, initialBudget, budgetFailed,
         await refreshBudget();
         dispatch({ type: "budget", budget: budget ? { ...budget, exhausted: true, remaining: 0, percent: 100 } : null });
       }
-      toast.error(res.message);
+      toast.error(actionErrorText(res, t));
       return;
     }
     const runId = res.data.run_id;
@@ -225,7 +226,7 @@ export function Playground({ refId, initialThreads, initialBudget, budgetFailed,
   async function stop() {
     if (!activeRun) return;
     const res = await settleAction(cancelRunAction({ ref: refId, run_id: activeRun }));
-    if (!res.ok) toast.error(res.message);
+    if (!res.ok) toast.error(actionErrorText(res, t));
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {

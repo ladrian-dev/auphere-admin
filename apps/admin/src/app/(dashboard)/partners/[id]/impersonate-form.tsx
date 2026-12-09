@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { Button, Input, Textarea } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { startImpersonationAction } from "../actions";
 
@@ -39,7 +40,7 @@ export function ImpersonateForm({
     }
     setBusy(true);
     try {
-      const result = await startImpersonationAction(partnerId, reason, ttlSeconds);
+      const result = await settleAction(startImpersonationAction(partnerId, reason, ttlSeconds));
       if (!result.ok) {
         toast.error("No se pudo abrir la impersonación", {
           description: result.error,

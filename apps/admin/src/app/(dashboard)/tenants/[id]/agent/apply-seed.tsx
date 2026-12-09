@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@nexus/ui";
 import type { SeedTemplate } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { applySeedTemplateAction } from "./actions";
 import { SeedMetricsBadge } from "./seed-metrics-badge";
@@ -101,11 +102,11 @@ export function ApplySeedTemplateButton({
       if (values.agent_tone) {
         placeholders["agent.tone"] = values.agent_tone;
       }
-      const result = await applySeedTemplateAction(
+      const result = await settleAction(applySeedTemplateAction(
         tenantId,
         { seed_template_ref: values.seed_template_ref, placeholders },
         agentId,
-      );
+      ));
       if (!result.ok) {
         toast.error("No se pudo aplicar la plantilla", { description: result.error });
         return;

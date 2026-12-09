@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@nexus/ui";
 import type { PartnerOut, PartnerStatus } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { updatePartnerAction } from "../../actions";
 
@@ -63,12 +64,12 @@ export function LimitsForm({ partner }: { partner: PartnerOut }) {
   async function onSubmit(values: FormValues) {
     setSubmitting(true);
     try {
-      const result = await updatePartnerAction(partner.id, {
+      const result = await settleAction(updatePartnerAction(partner.id, {
         broadcast_recipient_cap: values.broadcast_recipient_cap,
         rate_limit_mint_per_min: values.rate_limit_mint_per_min,
         rate_limit_embed_per_min: values.rate_limit_embed_per_min,
         status: values.status as PartnerStatus,
-      });
+      }));
       if (!result.ok) {
         toast.error("No se pudieron guardar los límites", {
           description: result.error,

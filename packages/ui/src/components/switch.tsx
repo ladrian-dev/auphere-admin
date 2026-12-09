@@ -30,7 +30,10 @@ function Switch({ className, ...props }: SwitchPrimitive.Root.Props) {
         // De paso, 24 px de alto es el objetivo mínimo que pide WCAG 2.5.8
         // sin depender del área extra de `after:`, que se queda porque en
         // una pantalla táctil sigue ayudando.
-        "peer relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-input transition-colors outline-none after:absolute after:-inset-x-1 after:-inset-y-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-checked:bg-primary",
+        //
+        // Sin `outline-none`: deja el estilo del contorno en `none` y el
+        // anillo de `focus-visible:outline-2` no se pintaba.
+        "peer relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full bg-input transition-colors after:absolute after:-inset-x-1 after:-inset-y-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 data-checked:bg-primary",
         className,
       )}
       {...props}

@@ -32,6 +32,7 @@ import {
   Input,
   Label,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { metaTestSendAction } from "./setup-actions";
 
@@ -69,7 +70,7 @@ export function MetaTestSendDialog({ tenantId }: { tenantId: string }) {
               kind,
               text_body: textBody,
             };
-      const result = await metaTestSendAction(tenantId, payload);
+      const result = await settleAction(metaTestSendAction(tenantId, payload));
       if (!result.ok) {
         toast.error("Meta rechazó el envío", { description: result.error });
         return;

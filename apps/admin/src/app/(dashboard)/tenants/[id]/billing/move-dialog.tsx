@@ -22,6 +22,7 @@ import { FOCUS_RING } from "@/lib/focus-ring";
 import { formatMicrosExact } from "@/lib/levers";
 import { blockerText, closedParts, isTransient, moveWords, repairText } from "@/lib/partner-move";
 import { cn } from "@/lib/utils";
+import { settleAction, type UnsettledCall } from "@/lib/settle-action";
 
 import { confirmPartnerMoveAction, previewPartnerMoveAction } from "../../actions";
 
@@ -50,6 +51,18 @@ type Failure = { message: string; retry: boolean };
 type FocusNext = "checked" | "retried" | "notice" | "error";
 
 type PreviewResult = Awaited<ReturnType<typeof previewPartnerMoveAction>>;
+
+/**
+ * A call the server never answered, in this dialog's words: a move may have
+ * happened or not, so it says how to find out (`settleAction`'s own sentence
+ * is the panel's generic one). A tab from an older deployment keeps its own.
+ */
+const unansweredPreview = (failure: UnsettledCall) =>
+  failure.code === "unreachable" ? { ...failure, error: "La API no respondió." } : failure;
+const unansweredMove = (failure: UnsettledCall) =>
+  failure.code === "unreachable"
+    ? { ...failure, error: "La API no respondió. Puede que no haya cambiado nada: cierra y vuelve a abrir la vista previa." }
+    : failure;
 
 const CHANNEL_BETA: Record<string, string> = {
   instagram: "Instagram",
@@ -188,9 +201,9 @@ export function MoveDialog({
     (ref?: string): Promise<void> => {
       const id = ++request.current;
       lastRef.current = ref;
-      return previewPartnerMoveAction(tenantId, to.id, ref)
-        .catch((): PreviewResult => ({ ok: false, error: "La API no respondió." }))
-        .then((result) => settle(id, result));
+      return settleAction(previewPartnerMoveAction(tenantId, to.id, ref), unansweredPreview).then((result) =>
+        settle(id, result),
+      );
     },
     [tenantId, to.id, settle],
   );
@@ -266,11 +279,11 @@ export function MoveDialog({
     setConfirmError(null);
     setNotice(null);
     try {
-      const result = await confirmPartnerMoveAction(tenantId, {
+      const result = await settleAction(confirmPartnerMoveAction(tenantId, {
         to_partner_id: to.id,
         external_client_ref: preview.ref,
         preview_hash: preview.preview_hash,
-      });
+      }), unansweredMove);
       if (result.ok) {
         toast.success(`${tenantName} está ahora en ${toLabel}`, {
           description: closedSummary(result.data, from.name, to.name),

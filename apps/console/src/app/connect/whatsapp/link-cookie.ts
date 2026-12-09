@@ -4,6 +4,13 @@
  * link lands on a route that moves the token into this cookie and redirects
  * to the same page without it. httpOnly (no script reads it), limited to
  * `/connect`, one hour: enough to finish Meta's steps.
+ *
+ * No action deletes it once the link is used (2026-12-09, bug
+ * enlace-del-dueno-no-existe-tras-conectar). An action that changes a cookie
+ * makes Next paint the page again in its answer; with the token gone the page
+ * said «Este enlace no existe» over «¡Listo!». It expires on its own, and a
+ * reload says «Este enlace ya se usó» (040, 085 5.6). The calendar's page of
+ * spec 097 does the same.
  */
 export const OWNER_LINK_COOKIE = "nx_owner_link";
 export const OWNER_LINK_MAX_AGE = 60 * 60;

@@ -25,6 +25,7 @@ import type {
 import { ImprovePromptButton } from "./improve-prompt";
 import { InsertPatternButton } from "./insert-pattern";
 import { TestAgentButton } from "./test-agent";
+import { settleAction } from "@/lib/settle-action";
 
 type StageResult =
   | { ok: true; data: AgentConfig }
@@ -133,14 +134,15 @@ export function AgentEditor({
     startTransition(async () => {
       const channels = source?.channels ?? [];
       const policies = source?.policies ?? {};
-      const result = await stageAction(tenantId, {
+      // An action handed over as a prop: the lint rule cannot see it.
+      const result = await settleAction(stageAction(tenantId, {
         system_prompt_rendered: prompt,
         channels,
         tools: Array.from(selected),
         policies,
         seed_template_ref: source?.seed_template_ref ?? null,
         kg_schema_id: source?.kg_schema_id ?? null,
-      }, agentId);
+      }, agentId));
       if (!result.ok) {
         toast.error("No se pudo guardar", { description: result.error });
         return;

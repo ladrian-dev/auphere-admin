@@ -79,6 +79,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     retry: t(locale, "ui.retry"),
     nothingHere: t(locale, "ui.nothingHere"),
     toggleSidebar: t(locale, "ui.toggleSidebar"),
+    notifications: t(locale, "ui.notifications"),
     typeToConfirm: t(locale, "ui.typeToConfirm"),
   };
   return (

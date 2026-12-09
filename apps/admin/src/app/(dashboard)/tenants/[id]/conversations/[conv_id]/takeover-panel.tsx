@@ -37,6 +37,7 @@ import {
   Textarea,
 } from "@nexus/ui";
 import type { TakeoverContext } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   operatorSendMessageAction,
@@ -70,7 +71,7 @@ export function TakeoverPanel({
 
   function performToggle(next: boolean, opts?: { reason?: string; notes?: string }) {
     start(async () => {
-      const res = await toggleConversationAgentAction(
+      const res = await settleAction(toggleConversationAgentAction(
         tenantId,
         conversationId,
         next,
@@ -79,7 +80,7 @@ export function TakeoverPanel({
           notes: opts?.notes ?? null,
           expectedVersion: agentActiveVersion,
         },
-      );
+      ));
       if (!res.ok) {
         const conflict = "conflict" in res && res.conflict;
         toast.error(
@@ -126,11 +127,11 @@ export function TakeoverPanel({
     const content = composerText.trim();
     if (!content || pending) return;
     start(async () => {
-      const res = await operatorSendMessageAction(
+      const res = await settleAction(operatorSendMessageAction(
         tenantId,
         conversationId,
         content,
-      );
+      ));
       if (!res.ok) {
         toast.error("No se pudo enviar el mensaje", { description: res.error });
         return;

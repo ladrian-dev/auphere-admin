@@ -1016,17 +1016,19 @@ cada cosa.
   - `settleAction()` (`lib/settle-action.ts`) convierte ese rechazo en
     `{ok: false, status: 0}` (`unreachable` o `stale_build`), y la rama `!res.ok`
     de quien llama lo dice y libera el botón.
-  - Su `message` ya es una frase para la persona, «No se pudo hablar con el
-    servidor.», en el idioma de la página: unas 40 pantallas enseñan `message`
-    tal cual. Lo que lanzó el navegador queda en `info.cause`.
+  - Su `message` es «No se pudo hablar con el servidor.», en el idioma de la
+    página, pero ninguna pantalla lo enseña: lo dice `actionErrorText` (ver
+    abajo). Lo que lanzó el navegador queda en `info.cause`.
   - `stale_build` además hace que la pestaña ofrezca recargar
     (`lib/stale-build.ts`).
   - Las acciones con otro vocabulario de fallos (el `reason` de entrar y del
     alta) pasan un segundo argumento que dice qué es para ellas no tener
     respuesta.
   - **Toda llamada a una acción desde el navegador va envuelta.** La regla de
-    lint `console/settle-server-actions` (`eslint/settle-server-actions.mjs`) lo
-    pide. Una acción es lo que se importa de un módulo `"use server"`, llamada
+    lint `nexus-ui/settle-server-actions` lo pide. Vive en `@nexus/ui/eslint`
+    (`packages/ui/eslint/settle-server-actions.js`) desde el 2026-12-09, porque
+    el panel la usa igual (`docs/admin.md`). Cada aplicación la enciende con su
+    `srcDir`. Una acción es lo que se importa de un módulo `"use server"`, llamada
     directamente, por un espacio de nombres o con `(inyectada ?? acción)(…)`.
     Tiene corrector: con `eslint --fix` envolvió las 359 llamadas que había.
   - Lo que la regla no ve se envuelve a mano: una acción que llega por props
@@ -1036,6 +1038,27 @@ cada cosa.
   - `signOutAction` y `googleStartAction` devuelven `{ ok }`. Al cerrar sesión
     sin respuesta, la cookie sigue ahí: la pantalla lo dice y no lleva a
     `/login`.
+- **Lo que dice una acción que falla lo escribe la consola** (bug
+  `mensaje-del-servidor-en-pantalla`, 2026-12-09). El `message` de un fallo es
+  el `detail` de la API, una frase para desarrolladores y en inglés («Unknown
+  agent», «file exceeds 10 MB»), y es para los registros. Unas 43 pantallas lo
+  enseñaban tal cual.
+  - `actionErrorText(res, t)` (`lib/action-error.ts`) da la frase:
+    - un código con frase propia manda;
+    - sin él, la da el estado: 400 y 422 «no aceptó esos datos», 404 y 410 «ya
+      no existe», 409 «no se puede en el estado en que está», 412 «alguien lo
+      cambió», 413 «demasiado grande», 429 «demasiados intentos», 401 y 403
+      «tu rol no lo permite»;
+    - todo lo demás, «No se pudo hablar con el servidor.».
+  - Una pantalla con una frase mejor para su caso la dice antes de llamarla.
+  - La regla `no-restricted-syntax` de `eslint.config.mjs` lo impide:
+    - leer `.message` de `res`, `result`, `gone`, `failure` o `answer`;
+    - pasar un `.message` a un `toast`, a su `description` o a un `setX(…)`.
+  - Hay dos excepciones, anotadas en el código, y las dos citan a Meta dentro
+    de una frase:
+    - el catálogo (`catalog_meta_rejected`);
+    - una plantilla que Meta no deja crear o borrar, que la API redacta para
+      el partner («Meta rechazó …», `components/channels/meta-refusal.ts`).
 - **«Reintentar» vuelve a pedir al servidor**: `router.refresh()` y luego
   `reset()`. Una pestaña de una versión anterior (sus Server Actions ya no
   existen tras las 12 h de Skew Protection) avisa una vez y ofrece recargar.

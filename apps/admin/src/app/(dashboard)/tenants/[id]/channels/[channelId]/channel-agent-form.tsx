@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button, Label, NativeSelect } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { assignChannelAgentAction } from "../actions";
 
@@ -27,7 +28,7 @@ export function ChannelAgentForm({
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const r = await assignChannelAgentAction(tenantId, channelId, agentId);
+          const r = await settleAction(assignChannelAgentAction(tenantId, channelId, agentId));
           if (r.ok) toast.success("Agente asignado.");
           else toast.error("No se pudo asignar el agente", { description: r.error });
         });

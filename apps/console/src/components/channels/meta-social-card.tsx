@@ -21,6 +21,7 @@ import {
 import { disconnectChannelAction } from "@/app/(console)/clients/[ref]/channels/actions";
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
+import { actionErrorText } from "@/lib/action-error";
 import type { ChannelDetail } from "@/lib/backend/channels";
 import { settleAction } from "@/lib/settle-action";
 
@@ -61,7 +62,7 @@ export function MetaSocialCard({ refId, channel, manage }: { refId: string; chan
   function disconnect() {
     startTransition(async () => {
       const res = await settleAction(disconnectChannelAction({ ref: refId, channelId: channel.id }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       setConfirm(false);
       toast.success(t("ch.social.disconnect.done", { name }));
       router.refresh();

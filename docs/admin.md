@@ -89,6 +89,38 @@ Desde la spec 031 el panel usa **`@nexus/ui`** como la consola de partners:
 - **Vercel**: el proyecto del panel necesita Root Directory `apps/admin` con «Include
   source files outside of the Root Directory» activado, como la consola.
 
+## Server Actions desde el navegador (bug `panel-sin-settle-action`, 2026-12-09)
+
+Lo que falla antes de que la acción conteste rechaza la promesa en el navegador: sin red,
+una página de error del borde o una pestaña de un despliegue anterior cuya acción ya no
+existe. Un `setBusy(true) … setBusy(false)` sin `finally` se quedaba ocupado para siempre
+y sin decir nada.
+
+- **`settleAction()`** (`lib/settle-action.ts`) convierte ese rechazo en el fallo del panel,
+  `{ ok: false, error, code }`:
+  - `error` es una frase para el operador, «No se pudo hablar con el servidor. Inténtalo de
+    nuevo.»;
+  - `code` es `unreachable`, o `stale_build` en una pestaña vieja, que además muestra un
+    único aviso con «Recargar»;
+  - lo que lanzó el navegador queda en `info.cause`;
+  - `redirect()` y `notFound()` siguen su camino.
+- Es una copia de la de la consola con la forma del panel. No se comparte por `@nexus/ui`
+  porque necesita `next`, que ese paquete no tiene, y porque cada aplicación decide cómo es
+  su fallo.
+- **Otro vocabulario**: una acción cuya respuesta no lleva `ok` pasa un segundo argumento
+  que dice qué es para ella quedarse sin respuesta. Son el login (`{ error }`), el slug del
+  alta (`{ available }`), el alta (`{ kind }`), lo que sigue a un cliente de solo envío
+  (`{ notSaved }`) y el índice de la paleta.
+- `logoutAction` devuelve `{ ok: true }`: al cerrar sesión sin respuesta, la cookie sigue
+  ahí, el panel lo dice y no lleva a `/login`.
+- **Toda llamada desde el navegador va envuelta.** La regla `nexus-ui/settle-server-actions`
+  (de `@nexus/ui/eslint`, la misma que en la consola) está en `eslint.config.mjs` como
+  `error` para `src/**`, salvo las pruebas. Una acción es lo que se importa de un módulo
+  `"use server"`. Con `eslint --fix` envolvió las 145 llamadas que había.
+- Lo que la regla no ve se envuelve a mano: una acción que llega por props (el editor y las
+  capacidades del agente, los dueños del canal interno) o la del login, que usa
+  `useActionState`.
+
 ## Navegación
 
 Ordenada como el super admin de Chatwoot (`src/components/shell/nav.ts`):

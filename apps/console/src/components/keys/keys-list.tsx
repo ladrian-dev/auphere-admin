@@ -35,6 +35,7 @@ import { createKeyAction, revokeKeyAction, rotateKeyAction } from "@/app/(consol
 import { foldsIntoMenu } from "@/components/row-actions-rule";
 import { defaultNewKeyForm, type KeyType } from "@/components/keys/key-defaults";
 import { useLocale, useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { ApiKey, ApiKeyCreated } from "@/lib/backend";
 import { settleAction } from "@/lib/settle-action";
 
@@ -65,7 +66,7 @@ export function NewKeyButton() {
     if (scopes.length === 0) return void setMissing(true);
     startTransition(async () => {
       const res = await settleAction(createKeyAction({ type, scopes }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       setCreated(res.data);
       setOpen(false);
       router.refresh();
@@ -307,7 +308,7 @@ export function KeysList({ keys, manage }: { keys: ApiKey[]; manage: boolean }) 
         onConfirm={async () => {
           if (!rotating) return;
           const res = await settleAction(rotateKeyAction({ id: rotating.id }));
-          if (!res.ok) return void toast.error(res.message);
+          if (!res.ok) return void toast.error(actionErrorText(res, t));
           setRotating(null);
           setCreated(res.data);
           router.refresh();
@@ -324,7 +325,7 @@ export function KeysList({ keys, manage }: { keys: ApiKey[]; manage: boolean }) 
         onConfirm={async () => {
           if (!revoking) return;
           const res = await settleAction(revokeKeyAction({ id: revoking.id }));
-          if (!res.ok) return void toast.error(res.message);
+          if (!res.ok) return void toast.error(actionErrorText(res, t));
           setRevoking(null);
           router.refresh();
         }}

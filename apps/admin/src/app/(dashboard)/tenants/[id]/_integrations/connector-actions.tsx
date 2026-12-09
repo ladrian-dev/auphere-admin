@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   disconnectAction,
@@ -45,7 +46,7 @@ export function InitiateConsentButton({
         disabled={pending}
         onClick={() => {
           start(async () => {
-            const res = await initiateConsentAction(tenantId, slug);
+            const res = await settleAction(initiateConsentAction(tenantId, slug));
             if (!res.ok) {
               toast.error(`No se pudo iniciar consent: ${res.error}`);
               return;
@@ -139,7 +140,7 @@ export function DisconnectButton({ tenantId, slug, displayName }: CommonProps) {
               disabled={pending}
               onClick={() => {
                 start(async () => {
-                  const res = await disconnectAction(tenantId, slug);
+                  const res = await settleAction(disconnectAction(tenantId, slug));
                   if (!res.ok) {
                     toast.error(`Error: ${res.error}`);
                     return;
@@ -167,7 +168,7 @@ export function SyncButton({ tenantId, slug, displayName }: CommonProps) {
       disabled={pending}
       onClick={() => {
         start(async () => {
-          const res = await syncAction(tenantId, slug);
+          const res = await settleAction(syncAction(tenantId, slug));
           if (!res.ok) {
             toast.error(`Sync falló: ${res.error}`);
             return;
@@ -192,7 +193,7 @@ export function PauseConnectorButton({ tenantId, slug, displayName }: CommonProp
       disabled={pending}
       onClick={() => {
         start(async () => {
-          const res = await pauseConnectorAction(tenantId, slug);
+          const res = await settleAction(pauseConnectorAction(tenantId, slug));
           if (!res.ok) {
             toast.error(`No se pudo pausar: ${res.error}`);
             return;
@@ -217,7 +218,7 @@ export function ResumeConnectorButton({ tenantId, slug, displayName }: CommonPro
       disabled={pending}
       onClick={() => {
         start(async () => {
-          const res = await resumeConnectorAction(tenantId, slug);
+          const res = await settleAction(resumeConnectorAction(tenantId, slug));
           if (!res.ok) {
             toast.error(`No se pudo reanudar: ${res.error}`);
             return;
@@ -247,7 +248,7 @@ export function ReissueConsentButton({
       disabled={pending}
       onClick={() => {
         start(async () => {
-          const res = await reissueConsentAction(tenantId, slug);
+          const res = await settleAction(reissueConsentAction(tenantId, slug));
           if (!res.ok) {
             toast.error(`No se pudo reenviar: ${res.error}`);
             return;

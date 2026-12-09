@@ -39,6 +39,7 @@ import {
   type TemplateSubmission,
 } from "@nexus/ui";
 import type { WhatsAppTemplate, WhatsAppTemplateEditResult } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   createWhatsAppTemplateAction,
@@ -91,7 +92,7 @@ export function WhatsAppTemplatesDialog({ tenantId }: { tenantId: string }) {
   const refresh = useCallback(async (): Promise<WhatsAppTemplate[] | null> => {
     setLoading(true);
     setLoadError(null);
-    const res = await listWhatsAppTemplatesAction(tenantId);
+    const res = await settleAction(listWhatsAppTemplatesAction(tenantId));
     setLoading(false);
     if (!res.ok) {
       setLoadError(res.error);
@@ -127,7 +128,7 @@ export function WhatsAppTemplatesDialog({ tenantId }: { tenantId: string }) {
   async function reloadEditing(): Promise<string | null> {
     const current = editing?.tpl;
     if (!current) return null;
-    const res = await listWhatsAppTemplatesAction(tenantId);
+    const res = await settleAction(listWhatsAppTemplatesAction(tenantId));
     if (!res.ok) return `No se pudo recargar la plantilla: ${res.error}`;
     setTemplates(res.data.templates);
     const again = res.data.templates.find((t) => t.name === current.name && t.language === current.language);
@@ -148,7 +149,7 @@ export function WhatsAppTemplatesDialog({ tenantId }: { tenantId: string }) {
 
   async function onDelete(tplName: string) {
     setDeleting(tplName);
-    const res = await deleteWhatsAppTemplateAction(tenantId, tplName);
+    const res = await settleAction(deleteWhatsAppTemplateAction(tenantId, tplName));
     setDeleting(null);
     if (!res.ok) {
       toast.error("No se pudo borrar", { description: res.error });
@@ -342,7 +343,7 @@ function CreateTemplateDialog({
     setError(null);
     setBusy(true);
     try {
-      const res = await createWhatsAppTemplateAction(tenantId, draft);
+      const res = await settleAction(createWhatsAppTemplateAction(tenantId, draft));
       if (!res.ok) {
         // What Meta or the API said, where the operator is looking; what was written stays.
         setError(res.error);
@@ -428,7 +429,7 @@ function EditTemplateDialog({
     setBusy(true);
     try {
       // The name and the language are the template's, in the path: never in the body.
-      const res = await editWhatsAppTemplateAction(tenantId, tpl.name, tpl.language, {
+      const res = await settleAction(editWhatsAppTemplateAction(tenantId, tpl.name, tpl.language, {
         version: tpl.version ?? "",
         confirm,
         ...(locked ? {} : { category: draft.category }),
@@ -437,7 +438,7 @@ function EditTemplateDialog({
         footer_text: draft.footer_text,
         buttons: draft.buttons,
         examples: draft.examples,
-      });
+      }));
       if (res.ok) {
         onSaved(res.data);
         return { kind: "done" };

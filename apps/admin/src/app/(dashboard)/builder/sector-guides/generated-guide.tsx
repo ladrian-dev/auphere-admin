@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { Button, Callout, Field, Section, StatusBadge, Textarea } from "@nexus/ui";
 import type { ClientDataFinding, GeneratedGuide } from "@/lib/backend-sector-guides";
+import { settleAction } from "@/lib/settle-action";
 
 import { DATE } from "../labels";
 import { TestEditor } from "../sector-tests/sector-editor";
@@ -177,10 +178,10 @@ export function GeneratedGuideView({ guide: g, operatorEmail, takenKeys }: Props
     busy.current = true;
     setPending(true);
     try {
-      const result = await reviewGeneratedGuideAction(g.tenant_id, g.guide_id, buildReviewBody(g, edited, note));
+      const result = await settleAction(reviewGeneratedGuideAction(g.tenant_id, g.guide_id, buildReviewBody(g, edited, note)));
       if (!result.ok) {
         setFailure(result.error);
-        if (result.findings) {
+        if ("findings" in result && result.findings) {
           // What the API found on what would have been saved: mark it again.
           setFindings(result.findings);
           setTouchedGuide(new Set());

@@ -19,6 +19,8 @@ export type UiCopy = {
   retry: string;
   nothingHere: string;
   toggleSidebar: string;
+  /** The name of the list of toasts (sonner adds its hotkey after it). */
+  notifications: string;
   /** ``{word}`` is replaced by the thing to type. */
   typeToConfirm: string;
 };
@@ -32,6 +34,7 @@ export const DEFAULT_UI_COPY: UiCopy = {
   retry: "Retry",
   nothingHere: "Nothing here yet",
   toggleSidebar: "Toggle sidebar",
+  notifications: "Notifications",
   typeToConfirm: "Type {word} to confirm",
 };
 

@@ -2,6 +2,7 @@
 
 import { LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 import {
   DropdownMenu,
@@ -15,6 +16,7 @@ import {
 } from "@nexus/ui";
 
 import { logoutAction } from "@/app/(auth)/login/actions";
+import { settleAction } from "@/lib/settle-action";
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "Administrador",
@@ -73,7 +75,12 @@ export function UserMenu({ user, collapsed }: { user: { name: string; email: str
           <DropdownMenuItem
             variant="destructive"
             onClick={async () => {
-              await logoutAction();
+              // Without an answer the cookie is still there: the session is not over.
+              const res = await settleAction(logoutAction());
+              if (!res.ok) {
+                toast.error(res.error);
+                return;
+              }
               router.replace("/login");
               router.refresh();
             }}

@@ -25,6 +25,7 @@ import {
 import type { Failure, Result } from "@/lib/action-result";
 import type { DeploymentRow, ProposalOut, Residency, SaleLaneKey, SalePolicy } from "@/lib/backend-models";
 import { FOCUS_RING } from "@/lib/focus-ring";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   activateAction,
@@ -270,7 +271,7 @@ export function ActivateDialog({ row, open, onOpenChange }: { row: DeploymentRow
       title={`Activar ${nameOf(row)}`}
       description="El router podrá elegirlo desde el siguiente turno para las tareas en las que está certificado."
       confirm="Activar"
-      run={async () => (reason.check() ? activateAction(row.uuid, reason.value) : null)}
+      run={async () => (reason.check() ? settleAction(activateAction(row.uuid, reason.value)) : null)}
     >
       {() => (
         <>
@@ -366,12 +367,12 @@ export function PriceDialog({ row, policy }: { row: DeploymentRow; policy: SaleP
           return { ok: false, error: "Hace falta el motivo de los pesos nuevos." };
         }
         setReasonError(undefined);
-        const saved = await addPriceAction(row.uuid, checked.body);
+        const saved = await settleAction(addPriceAction(row.uuid, checked.body));
         if (!saved.ok || !applying) return saved;
         // The weights the operator saw in the dialog, not a proposal they did not read;
         // the API checks the floor again.
         if (!proposal) return { ok: true, data: { weightsError: "No hay propuesta de venta para este coste." } };
-        const weightsResult = await putWeightsAction(row.uuid, { ...proposal, reason: reason.trim() });
+        const weightsResult = await settleAction(putWeightsAction(row.uuid, { ...proposal, reason: reason.trim() }));
         return weightsResult.ok ? weightsResult : { ok: true, data: { weightsError: weightsResult.error } };
       }}
       onDone={(data) => {
@@ -547,7 +548,7 @@ export function WeightsDialog({ row, policy, open, onOpenChange }: RowDialogProp
           return { ok: false, error: "Revisa los campos marcados." };
         }
         setErrors({});
-        return putWeightsAction(row.uuid, checked.body);
+        return settleAction(putWeightsAction(row.uuid, checked.body));
       }}
     >
       {() => (
@@ -628,7 +629,7 @@ export function MultiplierDialog({ policy }: { policy: SalePolicy }) {
           return { ok: false, error: "Revisa los campos marcados." };
         }
         setErrors({});
-        return putSalePolicyAction(checked.body);
+        return settleAction(putSalePolicyAction(checked.body));
       }}
       onDone={(data) => {
         const applied = (data as { applied_to?: string[] } | null)?.applied_to ?? [];
@@ -685,7 +686,7 @@ export function RetireDialog({ row, open, onOpenChange }: RowDialogProps) {
         setDayError(iso === null ? "Elige el día de la retirada." : undefined);
         const reasoned = reason.check();
         if (iso === null || !reasoned) return null;
-        return retireAction(row.uuid, { retire_after: iso, reason: reason.value });
+        return settleAction(retireAction(row.uuid, { retire_after: iso, reason: reason.value }));
       }}
       onDone={(data) => <ProposalList proposals={(data as { proposals: ProposalOut[] }).proposals} />}
     >
@@ -739,7 +740,7 @@ export function UnavailableDialog({ row, open, onOpenChange }: RowDialogProps) {
       title={`Marcar ${nameOf(row)} como no disponible`}
       description="Sale del catálogo desde el siguiente turno: nada lo usa hasta que vuelva a estar disponible. Se puede deshacer con «Volver a disponible»."
       confirm="Marcar no disponible"
-      run={async () => (reason.check() ? unavailableAction(row.uuid, reason.value) : null)}
+      run={async () => (reason.check() ? settleAction(unavailableAction(row.uuid, reason.value)) : null)}
     >
       {() => <ReasonField value={reason.value} onChange={reason.setValue} error={reason.error} />}
     </ActionDialog>
@@ -757,7 +758,7 @@ export function CancelRetirementDialog({ row, open, onOpenChange }: RowDialogPro
       description="Vuelve a «Activo» desde ahora, sin fecha de retirada, y dejan de salir los avisos de su retirada."
       confirm="Cancelar la retirada"
       dismiss="Cerrar"
-      run={async () => (reason.check() ? cancelRetirementAction(row.uuid, reason.value) : null)}
+      run={async () => (reason.check() ? settleAction(cancelRetirementAction(row.uuid, reason.value)) : null)}
     >
       {() => <ReasonField value={reason.value} onChange={reason.setValue} error={reason.error} />}
     </ActionDialog>
@@ -775,7 +776,7 @@ export function RestoreDialog({ row, open, onOpenChange }: RowDialogProps) {
       description="Recupera el estado que tenía antes de marcarlo «No disponible». Si era un borrador, vuelve a borrador."
       confirm="Volver a disponible"
       dismiss="Cerrar"
-      run={async () => (reason.check() ? restoreAction(row.uuid, reason.value) : null)}
+      run={async () => (reason.check() ? settleAction(restoreAction(row.uuid, reason.value)) : null)}
     >
       {() => <ReasonField value={reason.value} onChange={reason.setValue} error={reason.error} />}
     </ActionDialog>
@@ -829,7 +830,7 @@ export function NewDeploymentDialog() {
           return { ok: false, error: "Revisa los campos marcados." };
         }
         setErrors({});
-        return createDeploymentAction(checked.body);
+        return settleAction(createDeploymentAction(checked.body));
       }}
     >
       {() => (
@@ -881,7 +882,7 @@ export function RespondEnableDialog({ row, open, onOpenChange }: RowDialogProps)
       run={async () => {
         const ok = Boolean(note.trim());
         setNoteError(ok ? undefined : "Hace falta la pasada de la batería.");
-        return ok ? respondEnableAction(row.uuid, note.trim()) : null;
+        return ok ? settleAction(respondEnableAction(row.uuid, note.trim())) : null;
       }}
     >
       {() => (
@@ -925,7 +926,7 @@ export function RespondDisableDialog({ row, open, onOpenChange }: RowDialogProps
       title={`Deshabilitar ${nameOf(row)} para responder`}
       description="Deja de poder elegirse en este entorno. Los agentes que lo tienen elegido por su partner pasan al modelo por defecto de Auphere desde su próximo mensaje, y cada partner recibe un aviso con el nombre del agente."
       confirm="Deshabilitar"
-      run={async () => (reason.check() ? respondDisableAction(row.uuid, reason.value) : null)}
+      run={async () => (reason.check() ? settleAction(respondDisableAction(row.uuid, reason.value)) : null)}
     >
       {() => (
         <>

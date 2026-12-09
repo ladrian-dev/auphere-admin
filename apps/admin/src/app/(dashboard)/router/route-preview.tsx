@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Badge, Button, Field, Input, NativeSelect, StatusBadge } from "@nexus/ui";
 import type { RouterPreview, RouterTask } from "@/lib/backend-models";
+import { settleAction } from "@/lib/settle-action";
 
 import { formatPrice } from "../models/labels";
 import { previewAction } from "./actions";
@@ -34,12 +35,12 @@ export function RoutePreview({ tasks, profiles }: { tasks: RouterTask[]; profile
     if (Object.keys(next).length) return;
     setPending(true);
     try {
-      const response = await previewAction({
+      const response = await settleAction(previewAction({
         tenant_id: tenant.trim(),
         task,
         ...(agent.trim() ? { agent_id: agent.trim() } : {}),
         ...(profile ? { profile } : {}),
-      });
+      }));
       if (!response.ok) {
         setResult(null);
         setFailure(response.error);

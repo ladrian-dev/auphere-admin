@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@nexus/ui";
 import type { TenantPaymentMethod, TenantPaymentOut } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   recordTenantPaymentAction,
@@ -110,7 +111,7 @@ export function PaymentsCard({
     }
     setSaving(true);
     try {
-      const result = await recordTenantPaymentAction(tenantId, {
+      const result = await settleAction(recordTenantPaymentAction(tenantId, {
         period_year: Number(year),
         period_month: Number(month),
         amount_cents: cents,
@@ -118,7 +119,7 @@ export function PaymentsCard({
         reference: reference.trim() || null,
         paid_on: paidOn,
         note: note.trim() || null,
-      });
+      }));
       if (!result.ok) {
         toast.error("No se pudo anotar el pago", { description: result.error });
         return;
@@ -137,7 +138,7 @@ export function PaymentsCard({
   async function onVoid(paymentId: string) {
     setVoiding(true);
     try {
-      const result = await voidTenantPaymentAction(tenantId, paymentId);
+      const result = await settleAction(voidTenantPaymentAction(tenantId, paymentId));
       if (!result.ok) {
         toast.error("No se pudo anular", { description: result.error });
         return;

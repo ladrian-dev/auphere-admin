@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { Button, ConfirmDialog, Field, NativeSelect, Textarea } from "@nexus/ui";
 import { CURRENCIES, CURRENCY_IN_TEXT, CURRENCY_NAME, REASON_MAX, reasonError, type Currency } from "@/lib/levers";
+import { settleAction } from "@/lib/settle-action";
 
 import { setAccountCurrencyAction } from "./actions";
 import { currencyConfirmText, currencyResultText, otherCurrency } from "./limits";
@@ -46,7 +47,7 @@ export function AccountCurrencyForm({
 
   async function change() {
     setFailure(null);
-    const result = await setAccountCurrencyAction(partnerId, { currency, reason: reason.trim() });
+    const result = await settleAction(setAccountCurrencyAction(partnerId, { currency, reason: reason.trim() }));
     if (!result.ok) {
       setFailure(result.error);
       return;

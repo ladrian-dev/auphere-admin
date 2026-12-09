@@ -9,6 +9,7 @@ import { clearCatalogAction } from "@/app/(console)/clients/[ref]/channels/actio
 import { CatalogPicker, catalogFailureKey } from "@/components/channels/catalog-picker";
 import { CatalogRow } from "@/components/channels/channel-card";
 import { useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { ChannelPage } from "@/lib/backend/channel-config-types";
 import { settleAction } from "@/lib/settle-action";
 
@@ -42,7 +43,7 @@ export function ChannelCatalogSection({
   function clear() {
     startTransition(async () => {
       const res = await settleAction(clearCatalogAction({ ref: refId, channelId: page.id }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       setClearing(false);
       if (res.data.catalog_error) {
         const key = catalogFailureKey(res.data.catalog_error.code);

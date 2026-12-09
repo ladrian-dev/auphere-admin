@@ -581,6 +581,7 @@ export const liteMessages = {
   "ui.loading": { es: "Cargando", en: "Loading" },
   "ui.more": { es: "Más", en: "More" },
   "ui.nothingHere": { es: "Todavía no hay nada aquí", en: "Nothing here yet" },
+  "ui.notifications": { es: "Avisos", en: "Notifications" },
   "ui.retry": { es: "Reintentar", en: "Retry" },
   "ui.toggleSidebar": { es: "Mostrar u ocultar el menú", en: "Toggle sidebar" },
   "ui.typeToConfirm": { es: "Escribe {word} para confirmar", en: "Type {word} to confirm" },

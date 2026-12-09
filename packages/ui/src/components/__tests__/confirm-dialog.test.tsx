@@ -44,3 +44,68 @@ describe("ConfirmDialog with extra fields", () => {
     expect(onConfirm).toHaveBeenCalledWith("El cliente lo pidió hoy");
   });
 });
+
+/**
+ * Bug `puertas-ui-lite-y-panel` (2026-12-09): closing a confirmation left the
+ * focus on the page's `<body>` — «Archivar a Lucía» in Reservas, «Archivar…»
+ * in the panel. Cancel took the focus with `autoFocus` while the dialog was
+ * mounting, so base-ui saved Cancel itself as «what had the focus before»
+ * and, once Cancel was gone, had nowhere to return to.
+ */
+function Archive() {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Archivar a Lucía
+      </button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="¿Archivar a Lucía?"
+        confirmLabel="Archivar"
+        cancelLabel="Cancelar"
+        onConfirm={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
+describe("ConfirmDialog focus", () => {
+  it("starts on Cancel, the least destructive control", async () => {
+    const user = userEvent.setup();
+    render(<Archive />);
+    await user.click(screen.getByRole("button", { name: "Archivar a Lucía" }));
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus());
+  });
+
+  it("starts on Cancel even with a field to type in, which would come first", async () => {
+    render(
+      <ConfirmDialog
+        open
+        onOpenChange={() => {}}
+        title="¿Borrar Peluquería Cultor?"
+        confirmLabel="Borrar"
+        cancelLabel="Cancelar"
+        destructive
+        typeToConfirm="cultor"
+        onConfirm={() => {}}
+      />,
+    );
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus());
+  });
+
+  it.each([
+    ["Escape", async (user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}")],
+    ["Cancelar", async (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: "Cancelar" }))],
+  ])("goes back to what opened it on %s", async (_how, close) => {
+    const user = userEvent.setup();
+    render(<Archive />);
+    const opener = screen.getByRole("button", { name: "Archivar a Lucía" });
+    await user.click(opener);
+    await screen.findByRole("dialog");
+    await close(user);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await vi.waitFor(() => expect(opener).toHaveFocus());
+  });
+});

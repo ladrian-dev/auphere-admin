@@ -16,6 +16,7 @@ import {
   NativeSelect,
   Textarea,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { launchCertificationAction } from "./actions";
 
@@ -47,10 +48,10 @@ export function RunCertification({ deployments, tasks }: Props) {
     }
     setPending(true);
     try {
-      const result = await launchCertificationAction({
+      const result = await settleAction(launchCertificationAction({
         deployment_id: deployment,
         ...(chosen.size ? { tasks: [...chosen] } : { agent_ids: agentIds }),
-      });
+      }));
       if (!result.ok) {
         setFailure(result.error);
         return;

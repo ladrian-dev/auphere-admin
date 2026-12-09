@@ -40,6 +40,8 @@ export async function loginAction(
   return { error: "Email o contraseña incorrectos." };
 }
 
-export async function logoutAction(): Promise<void> {
+/** `{ ok: true }` so that a call without an answer (`settleAction`) is not taken for a closed session. */
+export async function logoutAction(): Promise<{ ok: true }> {
   await closeSession();
+  return { ok: true };
 }
