@@ -38,9 +38,12 @@ Pertenece a un cliente (`tenant_id`). **Sigue sin RLS, a propósito**: la págin
 
 ## `reservation_staff_calendars` (existe, spec 043)
 
-Sin cambios de forma. Dos cambios de comportamiento:
+Una columna nueva (enmienda del 2026-12-09, T045, `/cso`): **`connection_started_by TEXT NULL`**, quién empezó la conexión que la fila tiene ahora (`link:{id}`, `console:<correo>`, `client:<correo>`). La escribe `start_connection`; la vuelta atrás (`_give_back`) la borra. Va en la misma migración 0251.
+
+Tres cambios de comportamiento:
 - La conexión que empieza desde un enlace sigue usando `previous_*` y la vuelta atrás de una hora (043, 12.9). La hora cuenta desde que el profesional pulsa «Conectar con Google», no desde que se creó el enlace.
-- Cuando una fila pasa de esperando a conectada con calendario, **el enlace vivo de su profesional queda usado** en la misma transacción.
+- Cuando una fila pasa de esperando a conectada con calendario, el enlace vivo de su profesional queda **usado** si `connection_started_by` es ese enlace, y **anulado** si no (`reservations.calendar_link_closed`), en la misma transacción.
+- La página de un enlace solo lista calendarios y elige para la conexión que él empezó (decisión 4; contracts/calendar-link.md). Si el enlace que la empezó se anula, la pasada suelta la autorización a medias.
 
 ## Auditoría (`audit_log` del cliente)
 
@@ -49,6 +52,7 @@ Sin cambios de forma. Dos cambios de comportamiento:
 | `channel.signup_link.created` (existe) | `console:<correo>` o `client:<correo>` | el enlace | `channel: calendar`, `staff_id` |
 | `channel.signup_link.revoked` (existe) | quien lo anuló, o `system` al archivar | el enlace | `channel: calendar` |
 | `reservations.calendar_link_used` (nueva) | `link:{id}` | `reservation_staff:{id}` | `staff`, `account` |
+| `reservations.calendar_link_closed` (nueva, T045) | quien empezó la conexión que entró (`console:`/`client:`), o `system:reservas_calendar` | `reservation_staff:{id}` | `staff`, `account` |
 | `reservations.calendar_connect_started` (existe) | `link:{id}` desde la página pública | `reservation_staff:{id}` | `staff` |
 | `reservations.calendar_disconnected` (existe) | `console:<correo>` o `client:<correo>` | `reservation_staff:{id}` | `staff`, `account` |
 | `reservations.calendar_changed` (existe) | `link:{id}` o `client:<correo>` | `reservation_staff:{id}` | `staff` |

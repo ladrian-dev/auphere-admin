@@ -706,6 +706,17 @@ simulada: `pnpm exec playwright test -c e2e/fabrica.config.ts` (proyectos `lite`
 teclado, «Reducir transparencia y movimiento», sus estados y textos largos en
 alemán (`e2e/fabrica-audit.ts`).
 
+## Reservas del cliente en Negocio (spec 097)
+
+Spec [097](../specs/097-reservas-del-partner/spec.md). Con Reservas encendido, Negocio gana dos
+secciones: **Equipo** (en modo servicios: profesionales con su horario, y el calendario de cada uno
+por un enlace de 7 días que el partner manda) y **Reservas** (recordatorios, lista de espera,
+confirmación y antelación; en modo mesas, también capacidad, turnos y bloqueos; y el estado de las
+plantillas). «Quién lo hace» de cada servicio se elige en Servicios. Edita quien tiene
+`clients:write` (owner, admin, builder); el analista solo lee. El partner no elige el calendario
+de nadie ni ve las reservas: la agenda sigue en la consola del cliente y en la app. La tarjeta de la
+agenda de un agente lleva a Equipo o a Reservas cuando falta algo (12.1).
+
 ## Acceso del cliente
 
 Spec [056](../specs/056-correcciones-levantamiento-qa/spec.md), requisitos 3 y 4

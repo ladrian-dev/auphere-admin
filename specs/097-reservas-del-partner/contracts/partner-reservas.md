@@ -24,14 +24,14 @@ Todas cuelgan de `/console/clients/{ref}/reservas` y usan `client_scope`: el cli
 
 ## Equipo (modo servicios)
 
-- **`GET /staff`:** 200, `list[StaffOut]`. El calendario de cada uno lleva su estado, la cuenta y el enlace vivo, si lo hay: `{expires_at, created_by}`.
+- **`GET /staff`:** 200, `{items: list[StaffOut]}` (`StaffListOut`, como la lite; ajuste a lo implementado, 2026-12-09). El calendario de cada uno lleva su estado, la cuenta y el enlace vivo, si lo hay: `{expires_at, created_by}`.
 - **`POST /staff`:**
   - Cabecera `Idempotency-Key`, opcional. Con la misma clave, la misma respuesta.
   - Cuerpo: `StaffIn`.
   - 201, `StaffOut`.
 - **`PATCH /staff/{id}`:** 200, `StaffOut`.
 - **`POST /staff/{id}/archive`:**
-  - 200: desconecta y revoca el calendario y anula el enlace vivo.
+  - 204 (como la lite): desconecta y revoca el calendario y anula el enlace vivo.
   - 409 `{code: "live_reservations", count}`.
 
 ## Calendario de un profesional
@@ -60,7 +60,7 @@ Todas cuelgan de `/console/clients/{ref}/reservas` y usan `client_scope`: el cli
 
 - **`GET /blocks`:** 200.
 - **`POST /blocks`:** cabecera `Idempotency-Key`; 201.
-- **`POST /blocks/{id}/remove`:** 200.
+- **`POST /blocks/{id}/remove`:** 204 (como la lite).
 
 Son las de la lite. Capacidad, turnos y la regla de liberar van por `PATCH /settings`.
 

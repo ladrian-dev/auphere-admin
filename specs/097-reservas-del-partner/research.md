@@ -29,6 +29,7 @@ Fuentes: el diseño publicado (https://claude.ai/artifact/F7iNCVWiB59dLbRP8f1EQ2
 ## D5 — El enlace se consume al quedar conectado, no al pulsar
 
 - **Decisión:** el enlace queda usado cuando la conexión del profesional pasa a «conectado», sea al volver a la página o en la pasada siguiente.
+- **Enmienda del 2026-12-09 (T045, `/cso`):** solo si esa conexión la empezó el enlace (`connection_started_by = link:{id}`). Si el profesional queda conectado por otra vía con el enlace vivo, el enlace se anula y se audita `reservations.calendar_link_closed`.
 - **Por qué:** si se consumiera al pulsar, un profesional que cancela en Google se quedaría sin enlace. La spec lo pide en el requisito 8.6.
 
 ## D6 — Elegir calendario, solo en la página del profesional y en la consola del cliente

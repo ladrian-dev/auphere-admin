@@ -25,6 +25,9 @@ En staging, con un cliente de prueba en modo servicios, Reservas encendido y una
    - el enlace creado, con `console:<correo>`;
    - el enlace usado, con la cuenta;
    - la desconexión, con `console:<correo>`.
+10. (T045) Desde la consola del cliente, «Ir a Google» y volver sin elegir calendario. Luego, como partner, «Enviar enlace» a ese profesional y abrirlo: la página debe ofrecer «Conectar con Google» y **no** enseñar los calendarios de esa cuenta.
+11. (T045) Abrir un enlace, pulsar «Conectar con Google» y, sin terminar en Google, anularlo como partner. Terminar en Google: la fila no debe quedar conectada.
+12. (T045) Con un enlace vivo, conectar ese profesional desde la consola del cliente: el enlace debe quedar anulado, y la auditoría debe decir que se conectó por otra vía y quién.
 
 ## La tarjeta del agente (H4)
 

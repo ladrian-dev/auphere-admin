@@ -230,6 +230,15 @@ El mismo enlace, no un flujo aparte. La tabla `channel_signup_links` lleva
   enlace, ni la de un enlace desde otro. Un valor sin `origin` cuenta como
   `console`.
 
+### Un destino más: el calendario de un profesional (spec 097)
+
+El mismo enlace sirve para que un profesional del cliente conecte su Google Calendar:
+`channel = 'calendar'`, `mode = 'google_calendar'` y `staff_id` (FK compuesta, nunca de otro
+cliente). No es un canal: no sale en la lista de enlaces de WhatsApp del partner, su `DELETE
+signup-links/{id}` da 404, y crear uno de canal no toca los de calendario ni al revés. Su página es
+`/connect/calendar` y sus rutas, `…/{token}/calendar/*`. Lo cuenta
+[reservas.md](reservas.md#el-enlace-para-mandar-al-profesional-spec-097).
+
 ## 5. Instagram y Messenger: quién los ve y por dónde llegan
 
 Spec 049. Meta aprobó los permisos el 2026-11-19 (solicitud del 2026-11-03).

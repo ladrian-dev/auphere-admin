@@ -687,6 +687,14 @@ cliente en un modo, para que su consola y su agente trabajen de esa forma.
 2. La consola de partners DEBE nombrar las herramientas nuevas en Capacidades
    (grupo Citas). Nada más.
 
+> **Enmienda del 2026-12-08 ([spec 097](../097-reservas-del-partner/spec.md), requisito 14.1).**
+> R9.2 cambia: la consola de partners también **configura** las Reservas del cliente, en
+> Negocio › Equipo y Negocio › Reservas: el equipo, quién hace cada servicio, los ajustes, los
+> bloqueos del modo mesas, el estado de las plantillas y el calendario de cada profesional
+> (mandar el enlace, anularlo y desconectar; nunca elegirlo). Escribe quien tiene
+> `clients:write`; el analista solo lee. **La agenda sigue fuera**: las reservas, la lista de
+> espera y las ofertas solo las ven las personas del cliente.
+
 ### Requisito 10 — Google Calendar (P3, independiente)
 
 #### Criterios de aceptación
@@ -798,6 +806,22 @@ ocupadas cuenten, sin que se mezclen.
     DEBE responder 409 `calendar_unavailable` y la pantalla DEBE decirlo.
 11. Un profesional de otro cliente DEBE dar el mismo 404 que uno inventado en toda ruta
     de calendario, y la identidad del proveedor NO DEBE salir por la API.
+
+> **Enmienda del 2026-12-08 ([spec 097](../097-reservas-del-partner/spec.md), requisito 14.1).**
+> - **12.2:** el enlace para mandárselo al profesional es el de la 097: dura 7 días, sirve una
+>   vez, se puede anular y lo piden el cliente o el partner (`POST …/staff/{id}/calendar/link`).
+>   La autorización del proveedor, con la identidad propia del profesional, se crea cuando él
+>   pulsa «Conectar con Google» en su página (`/connect/calendar`). «Ir a Google» desde la
+>   consola del cliente sigue igual; `connect` con `share: true` responde 422
+>   `use_calendar_link`.
+> - **12.8:** también desconecta el partner (`DELETE …/staff/{id}/calendar`), con el mismo
+>   efecto. La auditoría de la desconexión dice qué cuenta se fue, y la del enlace usado, qué
+>   cuenta entró: son del equipo del cliente, no de un cliente final.
+> - **12.9:** la hora es la de la autorización del proveedor, que se crea al pulsar en la
+>   página del enlace. Si no se completa, la fila vuelve a como estaba y el enlace sigue
+>   valiendo mientras no caduque.
+> - La fila de cada profesional dice además el enlace vivo, si lo hay: cuándo caduca y quién
+>   lo pidió.
 12. Las llamadas al SDK del proveedor NO DEBEN correr en el bucle de eventos, ni reintentarse
     solas: tras un timeout, repetir una escritura la hace dos veces.
 13. WHERE el cliente está en Servicios y su conexión de Google del negocio (spec 023) sigue en pie,
