@@ -23,7 +23,6 @@ Safety properties:
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -31,6 +30,7 @@ from typing import Any
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import AgentSale, Tenant, TenantStatus
@@ -57,35 +57,28 @@ async def run_agent_sales_poll_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info("agent_sales_poll_cron.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await _poll_all_tenants(sm)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("agent_sales_poll_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("agent_sales_poll_cron.stopped")
+    await run_periodic(
+        "agent-sales-poll-cron", tick_seconds, stop, lambda: _poll_all_tenants(sm, stop)
+    )
 
 
-async def _poll_all_tenants(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg]
+async def _poll_all_tenants(
+    sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
     async with sm() as session:
         rows = await session.execute(
             sa.select(Tenant.id).where(Tenant.status == TenantStatus.ACTIVE)
         )
         tenant_ids = [r[0] for r in rows]
-    for tenant_id in tenant_ids:
-        try:
-            await _poll_tenant(sm, tenant_id)
-        except Exception as exc:
-            log.warning(
-                "agent_sales_poll_cron.tenant_failed",
-                tenant_id=str(tenant_id),
-                error=exc,
-            )
+    swept: dict[str, int] = await each_tenant(
+        "agent-sales-poll-cron",
+        tenant_ids,
+        lambda tenant_id: _poll_tenant(sm, tenant_id),
+        stop=stop,
+    )
+    return swept
 
 
 async def _poll_tenant(

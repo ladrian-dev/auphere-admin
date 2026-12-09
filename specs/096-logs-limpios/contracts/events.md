@@ -147,7 +147,9 @@ sustituye el asistente Auphi.
 ## 4. `cron.run_complete`
 
 Uno por pasada de cada tarea periódica del `scheduler`, escrito por el bucle
-común `run_periodic` (ver `plan.md`). Servicio: `scheduler`. Negocio: no lleva
+común `run_periodic` (ver `plan.md`). Servicio: `scheduler`; también `api` para
+`isolation-event-drainer`, que la API arranca en su propio proceso (research
+R15, nota 3: un `ok` cada 300 s por réplica, 288 líneas al día). Negocio: no lleva
 (una pasada recorre todos los negocios; las líneas de cada negocio dentro de la
 pasada llevan el suyo por el Requisito 2.3).
 

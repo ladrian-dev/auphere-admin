@@ -25,12 +25,12 @@ Corre **sin persona** y en el planificador (un solo proceso). Registro:
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from datetime import datetime
 from typing import Any
 
 import structlog
-from nexus_api.services.model_lifecycle import LifecycleReport, run_lifecycle
+from nexus_api.core.periodic import run_periodic
+from nexus_api.services.model_lifecycle import LifecycleReport, report_counts, run_lifecycle
 from nexus_api.services.router_catalog import CATALOG_CHANGED
 
 from nexus_worker.config import get_worker_settings
@@ -61,17 +61,11 @@ async def run_model_lifecycle_cron(
     redis: Any | None = None,
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
-    log.info("model_lifecycle_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            await lifecycle_tick(redis=redis)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("model_lifecycle_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("model_lifecycle_cron.stopped")
+    async def one_pass() -> dict[str, int]:
+        counts: dict[str, int] = report_counts(await lifecycle_tick(redis=redis))
+        return counts
+
+    await run_periodic("model-lifecycle-cron", tick_seconds, stop, one_pass)
 
 
 __all__ = [

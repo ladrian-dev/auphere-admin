@@ -628,6 +628,10 @@ En la columna «Encaja»:
    (`events.md` §4) dice «Servicio: `scheduler`»: queda por decidir si se
    admite `api` para este caso o si el drenador de la API se queda fuera. T002
    no lo resuelve.
+
+   **Decidido (2026-12-09, T052):** se admite `api` para esta tarea, y el
+   contrato §4 lo dice. El drenador es una sola función para los dos procesos;
+   sacarlo de `run_periodic` solo en la API dejaría dos bucles para lo mismo.
 4. **`tiktok-token-refresh-cron` y `continuous-eval-cron` apagadas: la guarda,
    antes de `run_periodic`.** `tiktok` ya vuelve sin bucle si está apagada
    (`:70-75`). `continuous-eval` con `enabled=False` gira sin hacer nada y

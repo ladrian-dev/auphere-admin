@@ -14,12 +14,12 @@ borró nada». Construir la corrutina no hace E/S (``test_bootstrap_split``).
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import CustomerAdReferral, Tenant
@@ -61,31 +61,33 @@ async def clear_old_clicks(tenant_id: uuid.UUID, *, days: int, now: datetime | N
             return total
 
 
+async def _clear_tenant(tid: uuid.UUID, days: int) -> dict[str, int]:
+    cleared = await clear_old_clicks(tid, days=days)
+    if cleared:
+        log.info("ad_referral_retention.cleared", tenant_id=str(tid), clicks=cleared)
+    return {"cleared": cleared}
+
+
 async def run_ad_referral_retention_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     from nexus_worker.config import get_worker_settings
 
-    log.info("ad_referral_retention_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
+    async def one_pass() -> dict[str, int]:
+        # Se lee en cada pasada, y ya dentro: una lectura que falla es una
+        # pasada fallida, no un bucle muerto (research R15, nota 6).
         days = get_worker_settings().retention_ad_click_days
-        try:
-            if days > 0:
-                sm = get_sessionmaker()
-                async with sm() as session:
-                    tenant_ids = list((await session.scalars(sa.select(Tenant.id))).all())
-                for tid in tenant_ids:
-                    if stop.is_set():
-                        break
-                    cleared = await clear_old_clicks(tid, days=days)
-                    if cleared:
-                        log.info(
-                            "ad_referral_retention.cleared", tenant_id=str(tid), clicks=cleared
-                        )
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("ad_referral_retention_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("ad_referral_retention_cron.stopped")
+        if days <= 0:
+            return {}
+        sm = get_sessionmaker()
+        async with sm() as session:
+            tenant_ids = list((await session.scalars(sa.select(Tenant.id))).all())
+        swept: dict[str, int] = await each_tenant(
+            "ad-referral-retention-cron",
+            tenant_ids,
+            lambda tid: _clear_tenant(tid, days),
+            stop=stop,
+        )
+        return swept
+
+    await run_periodic("ad-referral-retention-cron", tick_seconds, stop, one_pass)

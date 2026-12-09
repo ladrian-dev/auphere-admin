@@ -23,7 +23,6 @@ session (RLS is the only authority on which credentials row is read).
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
@@ -31,6 +30,7 @@ from typing import Any
 import sqlalchemy as sa
 import structlog
 from nexus_api.config import get_settings, graph_version_notice
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -59,24 +59,21 @@ async def run_whatsapp_health_cron(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info("whatsapp_health.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
+    # El aviso de la versión de Graph sale una vez al día: el estado va de una
+    # pasada a otra en este cierre (research R15, nota 6), ya dentro de la pasada.
     warned_on: date | None = None
-    while not stop.is_set():
+
+    async def one_pass() -> dict[str, int]:
+        nonlocal warned_on
         warned_on = warn_if_graph_version_expiring(warned_on)
-        try:
-            tenant_ids = await _list_active_tenants(sm)
-            for tid in tenant_ids:
-                if stop.is_set():
-                    break
-                await _check_one(sm, tid)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("whatsapp_health.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("whatsapp_health.stopped")
+        tenant_ids = await _list_active_tenants(sm)
+        swept: dict[str, int] = await each_tenant(
+            "whatsapp-health-cron", tenant_ids, lambda tid: _check_one(sm, tid), stop=stop
+        )
+        return swept
+
+    await run_periodic("whatsapp-health-cron", tick_seconds, stop, one_pass)
 
 
 def _limit(value: Any) -> str | None:

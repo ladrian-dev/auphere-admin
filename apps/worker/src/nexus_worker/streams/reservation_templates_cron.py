@@ -17,7 +17,6 @@ le faltan. Las reglas viven allí; aquí, el bucle.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from collections import Counter
 from datetime import UTC, datetime
@@ -25,6 +24,8 @@ from datetime import UTC, datetime
 import sqlalchemy as sa
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.logging_context import tenant_log_scope
+from nexus_api.core.periodic import run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Tenant, TenantStatus
@@ -78,26 +79,26 @@ async def cron_pass(
     summary: Counter[str] = Counter()
     try:
         for tenant_id in await active_tenant_ids(sm):
-            try:
-                async with sm() as session, tenant_scoped_session(session, tenant_id):
-                    out = await templates.ensure_templates(
-                        session, client=meta, now=now or datetime.now(UTC)
-                    )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                summary["tenant_failed"] += 1
-                log.error(
-                    f"{NAME}.tenant_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
-                )
-                continue
-            if out.skipped is not None:
-                summary[out.skipped] += 1
-            summary["requested"] += len(out.requested)
-            summary["existing"] += len(out.existing)
-            summary["failed"] += len(out.failed)
-            if out.requested or out.existing or out.failed:
-                log.info(f"{NAME}.tenant", tenant_id=str(tenant_id), **out.as_log())
+            # Spec 096 (2.3): cada negocio, con el suyo en los logs.
+            with tenant_log_scope(tenant_id):
+                try:
+                    async with sm() as session, tenant_scoped_session(session, tenant_id):
+                        out = await templates.ensure_templates(
+                            session, client=meta, now=now or datetime.now(UTC)
+                        )
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    summary["tenant_failed"] += 1
+                    log.exception(f"{NAME}.tenant_failed", tenant_id=str(tenant_id))
+                    continue
+                if out.skipped is not None:
+                    summary[out.skipped] += 1
+                summary["requested"] += len(out.requested)
+                summary["existing"] += len(out.existing)
+                summary["failed"] += len(out.failed)
+                if out.requested or out.existing or out.failed:
+                    log.info(f"{NAME}.tenant", tenant_id=str(tenant_id), **out.as_log())
     finally:
         if owned is not None:
             await owned.close()
@@ -107,19 +108,10 @@ async def cron_pass(
 async def run_reservation_templates_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
-    log.info(f"{NAME}.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            summary = await cron_pass()
-            if summary["requested"] or summary["failed"] or summary["tenant_failed"]:
-                log.info(f"{NAME}.pass", **dict(summary))
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error(f"{NAME}.tick_failed", error_kind=type(exc).__name__)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info(f"{NAME}.stopped")
+    async def one_pass() -> dict[str, int]:
+        return dict(await cron_pass())
+
+    await run_periodic("reservation-templates-cron", tick_seconds, stop, one_pass)
 
 
 __all__ = [

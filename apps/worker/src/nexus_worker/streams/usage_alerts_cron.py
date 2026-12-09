@@ -14,10 +14,10 @@ cron is for partners that do not open the console every day.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import run_periodic
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Partner, PartnerStatus
 from nexus_api.services.usage_alerts import evaluate_partner_usage_alerts
@@ -130,16 +130,8 @@ async def run_usage_alerts_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info("usage_alerts_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            n = await evaluate_all_partners()
-            w = await evaluate_all_wallets()
-            log.debug("usage_alerts_cron.tick", partners=n, wallets=w)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("usage_alerts_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("usage_alerts_cron.stopped")
+
+    async def one_pass() -> dict[str, int]:
+        return {"partners": await evaluate_all_partners(), "wallets": await evaluate_all_wallets()}
+
+    await run_periodic("usage-alerts-cron", tick_seconds, stop, one_pass)

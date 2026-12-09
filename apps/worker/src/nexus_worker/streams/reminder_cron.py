@@ -27,13 +27,13 @@ next tick.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime
 from typing import Any, cast
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -56,30 +56,27 @@ async def run_reminder_cron(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     """Background task. One pass per ``tick_seconds``."""
-    log.info("reminder_cron.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await _process_pending(sm)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("reminder_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("reminder_cron.stopped")
+    await run_periodic("reminder-cron", tick_seconds, stop, lambda: _process_pending(sm, stop))
 
 
-async def _process_pending(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg]
+async def _process_pending(
+    sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
     async with sm() as session:
         tenant_ids_result = await session.execute(
             sa.select(Tenant.id).where(Tenant.status == TenantStatus.ACTIVE)
         )
         tenant_ids = [r[0] for r in tenant_ids_result]
 
-    for tid in tenant_ids:
+    async def one(tid: uuid.UUID) -> None:
         async with sm() as session, tenant_scoped_session(session, tid):
             await _dispatch_tenant_reminders(session, tid)
+
+    # Spec 096 (2.3): un negocio que falla ya no corta la pasada de los demás.
+    swept: dict[str, int] = await each_tenant("reminder-cron", tenant_ids, one, stop=stop)
+    return swept
 
 
 async def _dispatch_tenant_reminders(

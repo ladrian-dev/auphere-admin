@@ -27,9 +27,9 @@ from __future__ import annotations
 
 import asyncio
 import os
-from datetime import UTC, datetime
 
 import structlog
+from nexus_api.core.periodic import run_periodic
 from nexus_api.db.base import get_sessionmaker
 from sqlalchemy import text
 
@@ -84,30 +84,17 @@ async def run_memory_versions_retention_cron(
     """Background task. One pass per ``tick_seconds``.
 
     ``stop`` is signalled by the worker's signal handler; the loop wakes
-    once per tick OR when ``stop`` is set, whichever is first.
+    once per tick OR when ``stop`` is set, whichever is first. A pass that
+    fails is a ``cron.run_complete`` ``failed`` and the next one tries again.
     """
-    log.info(
-        "memory_versions_retention.start",
-        tick_seconds=tick_seconds,
-        retention_days=_retention_days(),
-    )
-    while not stop.is_set():
-        try:
-            deleted = await _drain_once()
-            log.info(
-                "memory_versions_retention.swept",
-                deleted=deleted,
-                retention_days=_retention_days(),
-                at=datetime.now(UTC).isoformat(),
-            )
-        except Exception as exc:
-            # The cron must never crash the worker — log and try again
-            # on the next tick. A persistent DB error here would be
-            # surfaced by other monitoring well before the table grows
-            # to operationally relevant size.
-            log.exception("memory_versions_retention.error", error=exc)
 
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-        except TimeoutError:
-            continue
+    async def one_pass() -> dict[str, int]:
+        return {"deleted": await _drain_once()}
+
+    await run_periodic(
+        "memory-versions-retention-cron",
+        tick_seconds,
+        stop,
+        one_pass,
+        start_fields={"retention_days": _retention_days()},
+    )

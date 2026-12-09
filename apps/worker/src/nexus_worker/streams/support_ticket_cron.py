@@ -13,11 +13,11 @@ Declared in three places at once: ``SCHEDULER_TASK_NAMES`` and ``_spawn`` in
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import structlog
+from nexus_api.core.periodic import run_periodic
 from nexus_api.services.support_tickets.lifecycle import run_lifecycle_once
 
 log = structlog.get_logger(__name__)
@@ -31,14 +31,8 @@ async def run_support_ticket_cron(
     tick_seconds: float = TICK_SECONDS,
     tick: Callable[[], Awaitable[Any]] = run_lifecycle_once,
 ) -> None:
-    log.info("support_ticket_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            await tick()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("support_ticket_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("support_ticket_cron.stopped")
+    async def one_pass() -> dict[str, int] | None:
+        out = await tick()
+        return out if isinstance(out, dict) else None
+
+    await run_periodic("support-ticket-lifecycle", tick_seconds, stop, one_pass)

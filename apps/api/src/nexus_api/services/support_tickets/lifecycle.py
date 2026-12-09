@@ -275,8 +275,7 @@ async def run_lifecycle_once(*, now: datetime | None = None) -> dict[str, int]:
         "purged": await _purge(now),
         "uploads_expired": await _expire_uploads(now),
     }
-    if any(out.values()):
-        log.info("support.lifecycle.pass", **out)
+    # Spec 096: el cierre es el ``cron.run_complete`` de ``support-ticket-lifecycle``.
     return out
 
 

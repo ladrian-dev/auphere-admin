@@ -25,13 +25,13 @@ cuotas puestas, el tick horario no escribe nada.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 
 import sqlalchemy as sa
 import structlog
 from nexus_api.config import get_settings
 from nexus_api.core.partner_context import apply_partner_to_session
+from nexus_api.core.periodic import run_periodic
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Partner, PartnerStatus, Tenant, TenantStatus
 from nexus_api.metering.wallet import (
@@ -73,7 +73,7 @@ async def _tenant_ids(sm: object, partner_id: uuid.UUID) -> list[uuid.UUID]:
 
 
 async def sweep_once(sm: object) -> dict[str, int]:
-    """Un barrido. Devuelve el recuento, para el log y para los tests."""
+    """Un barrido. Devuelve el recuento: los ``counts`` del cierre (spec 096) y los tests."""
     settings = get_settings()
     default_cap = settings.partner_default_client_allocation_tokens
     renewed = 0
@@ -129,13 +129,6 @@ async def sweep_once(sm: object) -> dict[str, int]:
                     error=exc,
                 )
 
-    if renewed or seeded or replenished:
-        log.info(
-            "wallet_renewal_cron.swept",
-            renewed=renewed,
-            replenished=replenished,
-            seeded=seeded,
-        )
     return {"renewed": renewed, "replenished": replenished, "seeded": seeded}
 
 
@@ -143,15 +136,5 @@ async def run_wallet_renewal_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info("wallet_renewal_cron.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await sweep_once(sm)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("wallet_renewal_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("wallet_renewal_cron.stopped")
+    await run_periodic("wallet-renewal-cron", tick_seconds, stop, lambda: sweep_once(sm))

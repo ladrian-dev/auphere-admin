@@ -438,12 +438,19 @@ evento de cierre por paso.
   Escenario 5.3. _Requisitos: 2.3, 7.4, 7.5_
 
   **Hecho (2026-12-08).** 9 casos, con un reloj de mentira que avanza al esperar.
-- [ ] T042 [P] [US5] `apps/worker/tests/unit/test_periodic_tasks.py`, de la segunda tanda (ver «Estrategia»):
+- [X] T042 [P] [US5] `apps/worker/tests/unit/test_periodic_tasks.py`, de la segunda tanda (ver «Estrategia»):
   - toda tarea periódica del inventario de T002 corre por `run_periodic` con el nombre que tiene en `SCHEDULER_TASK_NAMES`;
   - barrido: ya no se emite ningún `<cron>.tick`, `.swept`, `.tick_failed`, `.ok`, `.done`, `.pass` ni `.tick_done`;
   - hereda de T028 la exención de las periódicas: T028 da por periódico todo nombre de `SCHEDULER_TASK_NAMES` que no clasifica, así que aquí, uno que no corra por `run_periodic` pone la prueba en rojo. Si no, un consumidor por negocio añadido al planificador pasaría los dos barridos sin caso.
 
   _Requisitos: 7.4, 7.7_
+
+  **Hecho (2026-12-09).** Visto en rojo con las 44 antes de migrar ninguna. Seis casos:
+  - periódicas = `SCHEDULER_TASK_NAMES` menos `heartbeat` y `grade-consumer` (las dos que T028 clasifica dentro del planificador), y son 44;
+  - cada corrutina que `scheduler_tasks` arranca con ese nombre, con `stop` ya puesto, llama a `run_periodic` una vez y con su nombre. `run_periodic` se sustituye en todo módulo que la importó por nombre, también en `nexus_api.core.periodic` para las importaciones perezosas;
+  - `tiktok-token-refresh-cron` y `continuous-eval-cron` apagadas escriben solo `<p>.disabled` y no llaman a `run_periodic` (R15, nota 4);
+  - barrido de los ficheros de las 44 corrutinas y de los cuatro de la API de la nota 9: ningún `.start`, `.stopped` (los escribe `run_periodic`), `.tick`, `.swept`, `.tick_failed`, `.ok`, `.done`, `.pass` ni `.tick_done`, y ninguno de los cierres con otro nombre de la nota 9. De un f-string se lee su cola fija (`f"{name}.tick_failed"`).
+  - y un sexto, del requisito 2.3: todo fichero de esas tareas que abre una `tenant_scoped_session` fija también el negocio en los logs (`each_tenant` o `tenant_log_scope`). Encontró cuatro sitios que no lo hacían (el drenador, el aviso por negocio de `platform-watcher`, dos lecturas de `model_lifecycle` y `_resume_capped` de `wallet_crons`), y ahora llevan `tenant_log_scope`. Es por fichero, no por sesión.
 - [X] T043 [US5] `apps/api/tests/isolation/test_096_closing_events.py`, con `_event_sweep.py` (T015):
   - catálogo leído de `specs/096-logs-limpios/contracts/events.md`;
   - nombre literal, sin `**kwargs` (un `**{...}` literal de claves constantes cuenta como sus campos: así va `http.request`, contrato `log-record.md` §3), solo campos declarados (donde se declara `error` se admiten `error`, `error_kind` y `error_code`), ningún campo de texto ni `result`;
@@ -487,11 +494,26 @@ evento de cierre por paso.
 - [X] T048 [US5] `apps/api/src/nexus_api/core/periodic.py`, nuevo: `run_periodic` y `each_tenant`, con la firma que fijó el inventario de T002. Nunca deja morir el bucle. T041 en verde. _Requisitos: 2.3, 7.4, 7.5_
 
   **Hecho (2026-12-08).** Sin tareas migradas todavía: eso es la tanda 2 (T049–T053).
-- [ ] T049 [US5] Los dos ayudantes parciales pasan a llamar a `run_periodic`: `wallet_crons._loop` (5 crons) y `reservations_cron.run_for_reservation_tenants` (4), con `pass_over_tenants` sobre `each_tenant`. _Requisitos: 2.3, 7.4, 7.5_
-- [ ] T050 [US5] Migración de las tareas de `apps/worker/src/nexus_worker/streams/*_cron.py` que quedan, según el inventario. Su `<cron>.tick`, `.swept`, `.tick_failed`, `.ok`, `.done`, `.pass` y `.tick_done` pasan a los `counts` del cierre; los eventos de detalle se quedan. `ops.meta_reconciliation` se sigue escribiendo tal cual (T003). _Requisitos: 2.3, 7.4, 7.5, 9.1_
-- [ ] T051 [US5] Lo mismo en `billing/*_cron.py` y `signup/*_cron.py`. _Requisitos: 2.3, 7.4, 7.5_
-- [ ] T052 [US5] Lo mismo en el resto de tareas periódicas del inventario: `platform_watcher` (sigue escribiendo `platform_alert`), los barridos del dueño, `isolation-watcher`, el drenador de `apps/api/src/nexus_api/core/metrics.py:173` y `service_memberships`. `leader.term_failed` no cambia de nombre. _Requisitos: 2.3, 7.4, 7.5, 9.1_
-- [ ] T053 [US5] `bootstrap.py` al día con lo anterior. T042 en verde; T043 sigue en verde. _Requisitos: 7.4, 7.7_
+- [X] T049 [US5] Los dos ayudantes parciales pasan a llamar a `run_periodic`: `wallet_crons._loop` (5 crons) y `reservations_cron.run_for_reservation_tenants` (4), con `pass_over_tenants` sobre `each_tenant`. _Requisitos: 2.3, 7.4, 7.5_
+
+  **Hecho (2026-12-09).** Los dos ayudantes reciben el nombre de `SCHEDULER_TASK_NAMES` (con guiones); el prefijo sale igual. `_loop` lleva una función que pasa lo que devuelve el `tick` a recuentos (`rates`, `partners` y `shortfalls`, `sent`, `mismatches`, `resolved`); `pass_over_tenants` devuelve los de `each_tenant` y pasa a enteros lo de cada negocio: el `Tick` de `reservations`, `noreply` en ofertas, `rows` en avisos y el diccionario del calendario. `<p>.tenant_failed` lo escribe `each_tenant`, con el objeto `error`.
+- [X] T050 [US5] Migración de las tareas de `apps/worker/src/nexus_worker/streams/*_cron.py` que quedan, según el inventario. Su `<cron>.tick`, `.swept`, `.tick_failed`, `.ok`, `.done`, `.pass` y `.tick_done` pasan a los `counts` del cierre; los eventos de detalle se quedan. `ops.meta_reconciliation` se sigue escribiendo tal cual (T003). _Requisitos: 2.3, 7.4, 7.5, 9.1_
+
+  **Hecho (2026-12-09).** Las 25 de `streams/*_cron.py` que no son de T052. Lo que cambia además del cierre:
+  - **Un negocio que falla ya no corta la pasada** (las (C) del inventario): `reminder`, `cost-rollup`, `whatsapp-health`, `tiktok`, `meta-social`, `connector-reconcile`, `ad-referral-retention`, `cobranza` (ahora también al leer la política) y el paso `delete_expired_runs` de `data-retention`, por `each_tenant`. `agent-sales-poll`, `continuous-eval`, `inbox-autoclose` y `meta-reconciliation`, que ya seguían, pasan también por `each_tenant`; `schedule-dispatch` fija el negocio por fila y `reservation-templates` por negocio, con `tenant_log_scope`, sin cambiar su bucle ni lo que devuelven a las pruebas.
+  - **Renombres** (R15, notas 7 y 8): `cobranza_reminder_cron.swept` → `.tenant`; `meta_reconciliation.tenant_failed` → `meta_reconciliation_cron.tenant_failed`; `tiktok_token_refresh.disabled` → `tiktok_token_refresh_cron.disabled`; `continuous-eval` apagada escribe `continuous_eval_cron.disabled` y vuelve.
+  - **Cierres que salen de la API:** `model_lifecycle.tick` se quita (los recuentos, con `report_counts`); queda `model_lifecycle.applied` solo cuando se retira algo o cambia un precio, con los nombres, que no caben en `counts` (R15, nota 10). `support.lifecycle.pass` se quita; `run_lifecycle_once` ya devolvía los recuentos.
+  - `partner_charges_cron.tick` y `partner_receipt_cron._maybe_emit` devuelven sus recuentos; `wallet_renewal_cron.swept` se quita (`sweep_once` ya los devolvía).
+  - `test_drop_blank_tools.py`: el docstring nombra el cierre nuevo.
+- [X] T051 [US5] Lo mismo en `billing/*_cron.py` y `signup/*_cron.py`. _Requisitos: 2.3, 7.4, 7.5_
+
+  **Hecho (2026-12-09).** `expire-credit-cron` (`partners`) y `expire-signups-cron` (`expired`); sus `.swept` se quitan y `sweep_once` sigue devolviendo el número.
+- [X] T052 [US5] Lo mismo en el resto de tareas periódicas del inventario: `platform_watcher` (sigue escribiendo `platform_alert`), los barridos del dueño, `isolation-watcher`, el drenador de `apps/api/src/nexus_api/core/metrics.py:173` y `service_memberships`. `leader.term_failed` no cambia de nombre. _Requisitos: 2.3, 7.4, 7.5, 9.1_
+
+  **Hecho (2026-12-09).** También `operator-alerter` y `memory-versions-retention-cron`, que el inventario cuenta aquí. `operator-alerter`, `isolation-watcher` y los dos barridos del dueño pasan a `each_tenant` (un negocio que falla ya no corta la pasada). `service_memberships.tick` se parte en `_tick_tenant` y `each_tenant`: `membership.tick_failed` pasa a `service_memberships_cron.tenant_failed`. El drenador vacía la cola lote a lote en cada pasada y, con `stop`, acaba tras el lote en curso, como antes; cuenta `persisted` y `failed`. **Decidido sin Luis (R15, nota 3):** la API también lo arranca, así que escribe `cron.run_complete` con servicio `api`; el contrato `events.md` §4 lo admite para esa tarea.
+- [X] T053 [US5] `bootstrap.py` al día con lo anterior. T042 en verde; T043 sigue en verde. _Requisitos: 7.4, 7.7_
+
+  **Hecho (2026-12-09).** `bootstrap.py` no cambia: ninguna firma `run_*` cambió. T042, T043, T028 y `test_bootstrap_split.py` en verde.
 
 T049–T053 van en serie y sin `[P]`: todas tocan `bootstrap.py` o su contrato de nombres. Después de **cada una**: la suite del worker, `test_bootstrap_split.py` y `./scripts/verify.sh lint`. Por ahí rompió la tubería dos veces: specs 003 y 005, un cron nuevo en `bootstrap.py` que faltaba en su contrato de nombres.
 

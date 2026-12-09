@@ -17,9 +17,9 @@ de WhatsApp.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 
 import structlog
+from nexus_api.core.periodic import run_periodic
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.repositories.teammate_tasks import TeammateTaskRepository
 
@@ -41,16 +41,7 @@ async def run_teammate_task_expiry_cron(
     stop: asyncio.Event,
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
-    log.info("teammate_task_expiry_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            expired = await sweep_expired_tasks()
-            if expired:
-                log.info("teammate_task_expiry_cron.tick", expired=expired)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("teammate_task_expiry_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("teammate_task_expiry_cron.stopped")
+    async def one_pass() -> dict[str, int]:
+        return {"expired": await sweep_expired_tasks()}
+
+    await run_periodic("teammate-task-expiry-cron", tick_seconds, stop, one_pass)

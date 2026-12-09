@@ -2,8 +2,10 @@
 
 ``tool_catalog.name`` is derived from the slug, so a blank slug inserts
 ``name=''`` and violates ``tool_catalog_name_key`` — the IntegrityError
-aborted the whole tools sync and spammed ``connector_reconcile.tick_failed``
-every tick (googlecalendar on a real tenant did exactly this).
+aborted the whole tools sync and spammed a failed pass every tick
+(googlecalendar on a real tenant did exactly this). It was
+``connector_reconcile.tick_failed``; since spec 096 a failed pass is
+``cron.run_complete`` with ``cron="connector-reconcile-cron"``.
 """
 
 from __future__ import annotations

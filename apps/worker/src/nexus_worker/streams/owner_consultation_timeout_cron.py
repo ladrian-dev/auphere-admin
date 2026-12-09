@@ -18,12 +18,12 @@ one open consultation; each tenant gets its own scoped session.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import OwnerConsultation, Tenant
@@ -50,24 +50,25 @@ async def run_owner_consultation_timeout_sweep(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info("owner_consultation_sweep.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await _tick(sm)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("owner_consultation_sweep.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("owner_consultation_sweep.stopped")
+    await run_periodic(
+        "owner-consultation-timeout-sweep", tick_seconds, stop, lambda: _tick(sm, stop)
+    )
 
 
-async def _tick(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg]
+async def _tick(
+    sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
     tenant_ids = await _list_tenants_with_open(sm)
-    for tid in tenant_ids:
-        await _sweep_tenant(sm, tid)
+    # Spec 096 (2.3): un negocio que falla ya no corta el barrido de los demás.
+    swept: dict[str, int] = await each_tenant(
+        "owner-consultation-timeout-sweep",
+        tenant_ids,
+        lambda tid: _sweep_tenant(sm, tid),
+        stop=stop,
+    )
+    return swept
 
 
 async def _list_tenants_with_open(

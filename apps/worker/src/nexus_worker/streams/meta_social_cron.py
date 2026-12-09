@@ -18,13 +18,13 @@ the same shape as ``whatsapp_health_cron``.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import AuditLog, Channel, ChannelStatus, Tenant
@@ -60,27 +60,25 @@ async def run_meta_social_cron(
         require_appsecret_proof=settings.meta_require_appsecret_proof,
     )
     sm = get_sessionmaker()
-    log.info("meta_social_cron.start", tick_seconds=tick_seconds)
+
+    async def one_pass() -> dict[str, int]:
+        async with sm() as session:
+            # Every tenant, archived ones included: retention does not
+            # stop because the client left.
+            tenant_ids = list((await session.scalars(sa.select(Tenant.id))).all())
+        swept: dict[str, int] = await each_tenant(
+            "meta-social-cron",
+            tenant_ids,
+            lambda tid: tick_tenant(tid, client=client, redis=redis, app_id=settings.meta_app_id),
+            stop=stop,
+        )
+        return swept
+
+    # El cliente envuelve el bucle: se cierra al acabar (research R15, nota 5).
     try:
-        while not stop.is_set():
-            try:
-                async with sm() as session:
-                    # Every tenant, archived ones included: retention does not
-                    # stop because the client left.
-                    tenant_ids = list((await session.scalars(sa.select(Tenant.id))).all())
-                for tid in tenant_ids:
-                    if stop.is_set():
-                        break
-                    await tick_tenant(tid, client=client, redis=redis, app_id=settings.meta_app_id)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                log.error("meta_social_cron.tick_failed", error=exc)
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
+        await run_periodic("meta-social-cron", tick_seconds, stop, one_pass)
     finally:
         await client.close()
-    log.info("meta_social_cron.stopped")
 
 
 async def tick_tenant(

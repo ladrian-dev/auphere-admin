@@ -15,11 +15,11 @@ would read unfiltered.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import run_periodic
 from nexus_api.db.base import get_sessionmaker
 
 log = structlog.get_logger(__name__)
@@ -57,15 +57,13 @@ async def run_partition_maintenance_cron(
     stop: asyncio.Event,
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
-    log.info("partition_maintenance.start", tables=PARTITIONED_TABLES)
-    while not stop.is_set():
-        try:
-            ensured = await ensure_partitions_once()
-            log.info("partition_maintenance.ok", partitions=ensured)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("partition_maintenance.failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("partition_maintenance.stopped")
+    async def one_pass() -> dict[str, int]:
+        return {"partitions": len(await ensure_partitions_once())}
+
+    await run_periodic(
+        "partition-maintenance-cron",
+        tick_seconds,
+        stop,
+        one_pass,
+        start_fields={"tables": PARTITIONED_TABLES},
+    )

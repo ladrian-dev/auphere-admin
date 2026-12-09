@@ -44,6 +44,8 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
+from nexus_api.core.periodic import run_periodic
 from nexus_api.core.streams import INBOUND_DLQ_STREAM
 from redis.asyncio import Redis
 
@@ -345,20 +347,21 @@ async def _write_tenant_audit_row(alert: Alert) -> None:
 
     assert alert.tenant_id is not None
     sm = get_sessionmaker()
-    async with sm() as session, tenant_scoped_session(session, alert.tenant_id):
-        session.add(
-            AuditLog(
-                tenant_id=alert.tenant_id,
-                actor="system:platform-watcher",
-                action="platform.turn_error_burst",
-                # ``target`` is NOT NULL: without it the insert failed and
-                # the ``suppress`` in ``_notify`` swallowed the error, so
-                # this row was never written.
-                target=f"tenant:{alert.tenant_id}",
-                after_json={"threshold": alert.count},
+    with tenant_log_scope(alert.tenant_id):
+        async with sm() as session, tenant_scoped_session(session, alert.tenant_id):
+            session.add(
+                AuditLog(
+                    tenant_id=alert.tenant_id,
+                    actor="system:platform-watcher",
+                    action="platform.turn_error_burst",
+                    # ``target`` is NOT NULL: without it the insert failed and
+                    # the ``suppress`` in ``_notify`` swallowed the error, so
+                    # this row was never written.
+                    target=f"tenant:{alert.tenant_id}",
+                    after_json={"threshold": alert.count},
+                )
             )
-        )
-        await session.commit()
+            await session.commit()
 
 
 async def _notify(alert: Alert) -> None:
@@ -406,14 +409,9 @@ async def run_platform_watcher(
     stop: asyncio.Event,
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
-    log.info("platform_watcher.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            await process_tick(redis)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("platform_watcher.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("platform_watcher.stopped")
+    # Las alarmas siguen saliendo como ``platform_alert`` dentro de la pasada;
+    # el cierre cuenta las entregadas.
+    async def one_pass() -> dict[str, int]:
+        return {"alerts": len(await process_tick(redis))}
+
+    await run_periodic("platform-watcher", tick_seconds, stop, one_pass)

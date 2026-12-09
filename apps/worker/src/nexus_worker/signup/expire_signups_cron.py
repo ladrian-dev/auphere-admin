@@ -40,31 +40,21 @@ async def sweep_once(sm: Any) -> int:
         # saliendo de una función que promete int.
         swept = int(await SignupRequestRepository(session).expire_overdue())
         await session.commit()
-    if swept:
-        log.info("expire_signups_cron.swept", requests=swept)
     return swept
 
 
 async def run_expire_signups_cron(*, stop: Any, tick_seconds: float = DEFAULT_TICK_SECONDS) -> None:
     """Tarea de fondo. Vuelve cuando ``stop`` se activa."""
-    import asyncio
-    import contextlib
-
+    from nexus_api.core.periodic import run_periodic
     from nexus_api.db.base import get_sessionmaker
 
-    log.info("expire_signups_cron.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await sweep_once(sm)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            # Una solicitud que debía caducar y no caducó es un problema menor
-            # que un planificador muerto: la pereza del repositorio ya impide
-            # que se pueda usar, y la siguiente pasada se pone al día porque la
-            # consulta mira una fecha, no lo que pasó desde entonces.
-            log.error("expire_signups_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("expire_signups_cron.stopped")
+
+    # Una solicitud que debía caducar y no caducó es un problema menor que un
+    # planificador muerto: una pasada que falla es un ``cron.run_complete``
+    # ``failed``, la pereza del repositorio ya impide que se pueda usar, y la
+    # siguiente se pone al día porque la consulta mira una fecha.
+    async def one_pass() -> dict[str, int]:
+        return {"expired": await sweep_once(sm)}
+
+    await run_periodic("expire-signups-cron", tick_seconds, stop, one_pass)

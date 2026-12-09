@@ -110,30 +110,21 @@ async def sweep_once(sm: Any) -> int:
     async with sm() as session:
         expired = await expire_due_credit(session)
         await session.commit()
-    if expired:
-        log.info("expire_credit_cron.swept", partners=len(expired))
     return len(expired)
 
 
 async def run_expire_credit_cron(*, stop: Any, tick_seconds: float = DEFAULT_TICK_SECONDS) -> None:
     """Background task. Returns when ``stop`` is set."""
-    import asyncio
-    import contextlib
-
+    from nexus_api.core.periodic import run_periodic
     from nexus_api.db.base import get_sessionmaker
 
-    log.info("expire_credit_cron.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await sweep_once(sm)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            # Money that should have expired and did not is a smaller problem
-            # than a scheduler that dies: the next tick catches up, because
-            # the query looks at a date and not at what happened since.
-            log.error("expire_credit_cron.tick_failed", error=exc)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("expire_credit_cron.stopped")
+
+    # Money that should have expired and did not is a smaller problem than a
+    # scheduler that dies: a failed pass is a ``cron.run_complete`` ``failed``
+    # and the next one catches up, because the query looks at a date and not at
+    # what happened since.
+    async def one_pass() -> dict[str, int]:
+        return {"partners": await sweep_once(sm)}
+
+    await run_periodic("expire-credit-cron", tick_seconds, stop, one_pass)
