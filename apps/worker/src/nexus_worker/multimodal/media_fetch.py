@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.log_pipeline import redact_url
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Tenant
 from nexus_api.services.media_storage import MediaStorageError, get_media_storage
@@ -126,7 +127,8 @@ async def fetch_inbound_media(
         log.warning(
             "media_fetch.failed",
             tenant_id=str(tenant_id),
-            media_id=media_provider_id,
+            # Spec 099 (2.2): un medio por URL lleva la firma en la consulta.
+            media_id=redact_url(media_provider_id),
             error=exc,
         )
         return None

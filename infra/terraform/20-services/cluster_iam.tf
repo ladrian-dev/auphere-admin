@@ -57,6 +57,8 @@ data "aws_iam_policy_document" "execution_secrets" {
       local.data.aurora_master_secret_arn,
       # Spec 096: la clave del seudónimo de los logs.
       data.aws_secretsmanager_secret.log_pseudonym.arn,
+      # Spec 099: la clave de Datadog, para el enrutador de logs.
+      data.aws_secretsmanager_secret.datadog.arn,
     ]
   }
 }

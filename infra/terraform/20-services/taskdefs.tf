@@ -160,6 +160,9 @@ locals {
       { name = "LITELLM_PROXY_API_BASE", value = "http://litellm.nexus-staging.internal:4000" },
       { name = "NEXUS_LLM_PROXY_REQUIRED", value = "true" },
     ] : [],
+    # Spec 099 (5.4): las métricas de la app, directas a Datadog EU1. Solo
+    # durante la verificación de staging (criterio 11.3) y en prod tras main.
+    var.datadog_app_metrics ? [{ name = "NEXUS_DATADOG_METRICS", value = "true" }] : [],
   )
 
   secrets = concat(
@@ -177,6 +180,8 @@ locals {
         valueFrom = data.aws_secretsmanager_secret.log_pseudonym.arn
       },
     ],
+    # Spec 099 (10.1): la clave de Datadog, solo con las métricas encendidas.
+    var.datadog_app_metrics ? [{ name = "NEXUS_DATADOG_API_KEY", valueFrom = "${data.aws_secretsmanager_secret.datadog.arn}:DD_API_KEY::" }] : [],
   )
 
   # Mapping VK: solo api/runner y solo con ``llm_via_proxy``. El JSON entero del
@@ -301,14 +306,8 @@ locals {
       essential   = true
       environment = local.common_env
       secrets     = concat(local.secrets, contains(["api", "runner"], svc) ? local.partner_keys_secret : [])
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.service[svc].name
-          "awslogs-region"        = var.region
-          "awslogs-stream-prefix" = svc
-        }
-      }
+      # Spec 099: ``awslogs``, o el enrutador con ``log_router_enabled``.
+      logConfiguration = local.log_configuration[svc]
     }
   }
 
@@ -334,7 +333,7 @@ locals {
   # Mapa literal por servicio (no ternarios sobre objetos heterogéneos:
   # Terraform exige tipos consistentes en ambas ramas de un condicional).
   container_definitions = {
-    api = [
+    api = concat([
       merge(local.app_base["api"], {
         # ARN only (not the master). API GetSecretValue via task role.
         # Only with ``llm_via_proxy``; runner / Next / app secret never get this.
@@ -363,32 +362,45 @@ locals {
         }
       }),
       local.adot_sidecar["api"],
-    ]
-    runner = [
+    ], local.log_router_containers["api"])
+    runner = concat([
       merge(local.app_base["runner"], {
         command = ["nexus-runner"]
         # Spec 047 (T203): el navegador de respaldo. Listas vacías salvo con
         # ``renderer_enabled`` (renderer.tf), así que apagado no cambia nada.
-        environment = concat(local.app_base["runner"].environment, local.renderer_runner_environment)
-        secrets     = concat(local.app_base["runner"].secrets, local.renderer_runner_secrets)
+        environment = concat(
+          local.app_base["runner"].environment,
+          local.renderer_runner_environment,
+          # Spec 099 (historia 4): publica la antigüedad de la cola en
+          # ``Nexus/Scaling``, para su autoescalado (scaling_metrics.tf).
+          [{ name = "NEXUS_SCALING_METRICS", value = "true" }],
+        )
+        secrets = concat(local.app_base["runner"].secrets, local.renderer_runner_secrets)
       }),
       local.adot_sidecar["runner"],
-    ]
-    scheduler = [
+    ], local.log_router_containers["runner"])
+    scheduler = concat([
       merge(local.app_base["scheduler"], { command = ["nexus-scheduler"] }),
       local.adot_sidecar["scheduler"],
-    ]
-    egress = [
-      merge(local.app_base["egress"], { command = ["nexus-egress"] }),
+    ], local.log_router_containers["scheduler"])
+    egress = concat([
+      merge(local.app_base["egress"], {
+        command = ["nexus-egress"]
+        # Spec 099 (historia 4): publica la cola de salida en ``Nexus/Scaling``.
+        environment = concat(
+          local.app_base["egress"].environment,
+          [{ name = "NEXUS_SCALING_METRICS", value = "true" }],
+        )
+      }),
       local.adot_sidecar["egress"],
-    ]
+    ], local.log_router_containers["egress"])
     # WP-18: ingesta de consumo. Servicio propio y no una tarea del runner
     # porque escribe en una tabla de FACTURACIÓN: no debe competir por los
     # slots del turno ni caerse con él.
-    metering = [
+    metering = concat([
       merge(local.app_base["metering"], { command = ["nexus-metering"] }),
       local.adot_sidecar["metering"],
-    ]
+    ], local.log_router_containers["metering"])
   }
 }
 

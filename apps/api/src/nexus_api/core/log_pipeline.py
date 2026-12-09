@@ -4,8 +4,11 @@ La llaman las dos ``configure_logging()``. Toda línea —de structlog o de
 ``logging`` estándar— pasa por los mismos pasos::
 
     merge_contextvars → add_log_level → TimeStamper → add_version
-      → error_fields → coerce_values → pseudonymize → mask_identifiers
-      → JSON (consola en dev)
+      → error_fields → coerce_values → strip_url_secrets → pseudonymize
+      → mask_identifiers → JSON (consola en dev)
+
+Los avisos de ``warnings`` también entran (``logging.captureWarnings``): salen
+con ``logger = "py.warnings"`` (spec 099, criterio 2.1).
 
 El contrato de lo que sale es ``specs/096-logs-limpios/contracts/log-record.md``
 y la guía para quien escribe logs, ``docs/logs.md``.
@@ -29,6 +32,7 @@ import os
 import re
 import sys
 import traceback
+import warnings
 import weakref
 from collections import OrderedDict
 from collections.abc import Generator, Iterator
@@ -306,6 +310,49 @@ def coerce_values(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict
     return event_dict
 
 
+# ── las URL (spec 099, criterio 2.2) ────────────────────────────────────────
+
+# Un esquema, las credenciales opcionales (``usuario:clave@``), el host y la
+# ruta, y la consulta o el fragmento. Las URL de los medios de Meta llevan la
+# firma en la consulta (``oh``, ``oe``) y abren el fichero del cliente final;
+# un error de ``httpx`` cita la URL entera; una cadena de conexión lleva la
+# contraseña. Queda el host y la ruta; la consulta se cambia por ``?…``.
+_URL = re.compile(
+    r"(?P<scheme>\b[a-zA-Z][a-zA-Z0-9+.\-]*://)"
+    r"(?:[^\s\"'<>]*@)?"
+    r"(?P<rest>[^\s?#\"'<>]*)"
+    r"(?P<tail>[?#][^\s\"'<>]*)?"
+)
+
+
+def _strip_url(match: re.Match[str]) -> str:
+    return match.group("scheme") + match.group("rest") + ("?…" if match.group("tail") else "")
+
+
+def redact_url(text: str) -> str:
+    """El texto con cada URL sin credenciales, consulta ni fragmento."""
+    return _URL.sub(_strip_url, text) if "://" in text else text
+
+
+def _strip(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact_url(value)
+    if isinstance(value, dict):
+        return {k: _strip(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_strip(v) for v in value]
+    return value
+
+
+def strip_url_secrets(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
+    """Detrás de ``coerce_values``, que ya ha pasado a texto los objetos (una
+    ``httpx.URL``, una excepción), y en todos los campos, ``event`` incluido."""
+    for key, value in event_dict.items():
+        if key not in _META_KEYS:
+            event_dict[key] = _strip(value)
+    return event_dict
+
+
 # ── el seudónimo (contrato §4, ``data-model.md`` §1 y §2) ───────────────────
 
 #: Los campos que llevan el identificador del cliente final: el valor entero se
@@ -515,6 +562,7 @@ def _shared_chain() -> list[Processor]:
         add_version,
         error_fields,
         coerce_values,
+        strip_url_secrets,
         pseudonymize,
         mask_identifiers,
     ]
@@ -582,6 +630,13 @@ def configure(
         root.removeHandler(old)
     root.addHandler(handler)
     root.setLevel(numeric)
+    # Spec 099 (2.1): un ``warnings.warn`` de una librería saldría a stderr sin
+    # formato; así entra en la cadena por el logger ``py.warnings``.
+    # Apagar y encender: ``captureWarnings(True)`` no hace nada si ya se llamó,
+    # aunque alguien haya devuelto después ``showwarning`` a su sitio (pytest al
+    # cerrar cada prueba). Así queda puesto siempre que se configura.
+    logging.captureWarnings(False)
+    logging.captureWarnings(True)
     # uvicorn monta sus propios manejadores, que no propagan: sin esto, sus
     # líneas se saltarían la cadena.
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
@@ -629,6 +684,8 @@ def capture_rendered(
     }
     saved_version = _VERSION[0]
     saved_key = _KEY[0]
+    saved_showwarning = warnings.showwarning
+    warnings_were_captured = logging._warnings_showwarning is not None  # type: ignore[attr-defined]
     rendered = Rendered()
     configure(dev=False, level=level, stream=rendered.buffer, pseudonym_key=pseudonym_key)
     try:
@@ -643,6 +700,9 @@ def capture_rendered(
             uv.propagate = propagate
         _VERSION[0] = saved_version
         _KEY[0] = saved_key
+        if not warnings_were_captured:
+            logging.captureWarnings(False)
+        warnings.showwarning = saved_showwarning
 
 
 __all__ = [
@@ -656,4 +716,6 @@ __all__ = [
     "mark_no_text",
     "no_text_zone",
     "pseudonym",
+    "redact_url",
+    "strip_url_secrets",
 ]

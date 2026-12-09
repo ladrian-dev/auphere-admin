@@ -10,7 +10,13 @@ bootstrap/          Estado remoto (S3 + DynamoDB) y ECR compartido. Estado LOCAL
 10-data/            Aurora PG Serverless v2 (pgvector), ElastiCache Valkey, S3+CloudFront, Secrets Manager.
 20-services/        ECS Fargate: cluster, ALB, task definitions, servicios, autoescalado, task de migración.
 30-observability/   SNS + alarmas CloudWatch (ALB, colas, Aurora, Valkey).
+50-datadog/         Datadog (spec 099): índices, pipeline, escáner, métricas desde logs, archivo, integración con AWS y Firehose de Aurora.
 ```
+
+`50-datadog` es la excepción a los workspaces: tiene **uno solo**, `shared`,
+porque la org de Datadog es una para los dos entornos. Lo que va por entorno
+sale de `var.sending_environments` (`["staging"]` hasta el paso a `main`).
+Cómo se aplica y qué comprobar: [`docs/datadog.md`](../../docs/datadog.md).
 
 ## Orden de aplicación
 

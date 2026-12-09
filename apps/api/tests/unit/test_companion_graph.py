@@ -250,7 +250,6 @@ async def test_a_cached_turn_records_native_tokens_on_llm_tokens_total() -> None
     diría que el caché no existe. ``role`` es la dimensión que ya tiene
     el instrumento (``companion``); WP-15 prohíbe añadir partner.
     """
-    from nexus_worker.runtime.companion.graph import COMPANION_ROLE
     from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
     from nexus_api.core import otel_metrics
@@ -273,7 +272,7 @@ async def test_a_cached_turn_records_native_tokens_on_llm_tokens_total() -> None
     data = reader.get_metrics_data()
     assert data is not None
     points: list = []
-    roles: set[str] = set()
+    call_labels: list[dict[str, object]] = []
     for rm in data.resource_metrics:
         for sm in rm.scope_metrics:
             for metric in sm.metrics:
@@ -281,13 +280,14 @@ async def test_a_cached_turn_records_native_tokens_on_llm_tokens_total() -> None
                     points.extend(metric.data.data_points)
                 if metric.name == "llm_call_ms":
                     for p in metric.data.data_points:
-                        roles.add(str(p.attributes.get("role")))
+                        call_labels.append(dict(p.attributes or {}))
     by_type = {p.attributes["type"]: p.value for p in points}
     assert by_type.get("cache_read") == 9_000
     assert by_type.get("cache_write") == 400
     assert by_type.get("input") == 10_000
     assert by_type.get("output") == 100
-    assert COMPANION_ROLE in roles
+    # Spec 099: la latencia va por proveedor, sin el papel del modelo.
+    assert call_labels and all("role" not in c and "provider" in c for c in call_labels)
     assert "partner" not in {k for p in points for k in (p.attributes or {})}
 
 

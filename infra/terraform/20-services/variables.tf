@@ -236,3 +236,49 @@ variable "ad_measurement_tenants" {
   default     = ""
 }
 
+
+# ── Spec 099: el envío a Datadog ─────────────────────────────────────────
+
+variable "log_router_enabled" {
+  description = <<-EOT
+    Spec 099 (historia 1): las siete fuentes de logs escriben por el enrutador
+    (FireLens), que manda cada línea a CloudWatch y a Datadog. Apagado hasta
+    pasar la puerta de staging (criterio 11.1: la revisión de las 48 h de la
+    096); en prod, hasta el paso a main con el criterio 11.2 cumplido.
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "log_router_image" {
+  description = <<-EOT
+    Imagen del enrutador: la ``init`` de aws-for-fluent-bit, copia regional de
+    AWS (parámetro público de SSM ``/aws/service/aws-for-fluent-bit/``). Fijada
+    por versión y por digest (leído con ``ecr describe-images`` el 2026-12-09),
+    nunca ``stable``. Apache-2.0.
+  EOT
+  type        = string
+  default     = "146576467002.dkr.ecr.eu-south-2.amazonaws.com/aws-for-fluent-bit:init-3.5.11@sha256:fbc2092be7e3a455a89d091a7cc2af3a8429b07e6d134e97d43b2cae7b48c893"
+}
+
+variable "log_router_memory" {
+  description = "Techo de memoria (MiB) del enrutador. Si lo pasa, ECS lo reinicia y la app sigue."
+  type        = number
+  default     = 128
+}
+
+variable "log_driver_buffer_limit" {
+  description = "Líneas que guarda el driver de cada contenedor mientras el enrutador no las recoge."
+  type        = number
+  default     = 10000
+}
+
+variable "datadog_app_metrics" {
+  description = <<-EOT
+    Spec 099 (historia 3): las métricas de la app van directas a la entrada OTLP
+    de Datadog EU1. Staging solo las enciende durante la verificación de 7 días
+    (criterio 11.3) y las vuelve a apagar; prod, tras el paso a main.
+  EOT
+  type        = bool
+  default     = false
+}

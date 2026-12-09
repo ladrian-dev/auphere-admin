@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from logging.config import fileConfig
+import logging
 
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
@@ -13,11 +13,15 @@ from alembic import context
 from nexus_api.config import get_settings
 from nexus_api.db.base import Base
 from nexus_api.db.models import *  # noqa: F403  -- registers metadata
+from nexus_api.logging import configure_logging
 
 config = context.config
 
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+# Spec 099 (2.1): la cadena común, como la app, y no la configuración de
+# logging de ``alembic.ini``, que escribe texto plano. El motor de SQLAlchemy se queda en
+# WARNING: con la raíz en INFO escribiría cada sentencia con sus parámetros.
+configure_logging()
+logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 
 # WP-15: las migraciones exigen una conexión de sesión (locks DDL, DO
 # blocks) — jamás a través de un pooler en modo transaction. Con PgBouncer

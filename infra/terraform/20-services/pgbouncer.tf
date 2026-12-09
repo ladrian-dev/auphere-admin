@@ -80,8 +80,11 @@ resource "aws_ecs_task_definition" "pgbouncer" {
   cpu                      = 256
   memory                   = 512
   execution_role_arn       = aws_iam_role.execution.arn
+  # Spec 099: el rol solo hace falta con el enrutador (log_router.tf); apagado,
+  # la definición de tarea no cambia y PgBouncer no se reinicia.
+  task_role_arn = var.log_router_enabled ? aws_iam_role.pgbouncer_task.arn : null
 
-  container_definitions = jsonencode([
+  container_definitions = jsonencode(concat([
     {
       name         = "pgbouncer"
       image        = "${local.ecr_base}/nexus-pgbouncer:${var.pgbouncer_image_tag}"
@@ -124,16 +127,9 @@ resource "aws_ecs_task_definition" "pgbouncer" {
       secrets = [
         { name = "DB_PASSWORD", valueFrom = "${local.data.aurora_master_secret_arn}:password::" }
       ]
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.pgbouncer.name
-          "awslogs-region"        = var.region
-          "awslogs-stream-prefix" = "pgbouncer"
-        }
-      }
+      logConfiguration = local.log_configuration["pgbouncer"]
     }
-  ])
+  ], local.log_router_containers["pgbouncer"]))
 
   runtime_platform {
     operating_system_family = "LINUX"

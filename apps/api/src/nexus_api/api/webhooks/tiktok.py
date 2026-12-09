@@ -52,6 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexus_api.api.deps import get_db_session, get_redis
 from nexus_api.config import get_settings
 from nexus_api.core.errors import TenantNotFound
+from nexus_api.core.log_pipeline import redact_url
 from nexus_api.core.logging_context import bind_tenant
 from nexus_api.core.metrics import CHANNEL_UNRESOLVED_EVENT, counters
 from nexus_api.core.otel import inject_trace_fields
@@ -234,7 +235,8 @@ async def _handle_inbound(
                 "webhook.tiktok.media_download_failed",
                 tenant_id=str(tenant_id),
                 provider_message_id=message_id,
-                media_id=inbound.media.provider_media_id,
+                # Spec 099 (2.2): sin la consulta firmada de la URL del medio.
+                media_id=redact_url(inbound.media.provider_media_id),
                 error=exc,
             )
 

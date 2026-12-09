@@ -1,0 +1,84 @@
+# Datadog
+
+Logs y métricas de Nexus en Datadog EU1 (spec 099, A2 de ADR-051). El porqué
+está en la KB, en `decisions/ADR-051-observabilidad-en-datadog.md`; los detalles,
+en `specs/099-envio-a-datadog/`. Los monitores son de A3.
+
+## Qué llega
+
+| Qué | Por dónde | Interruptor |
+|---|---|---|
+| Logs de `api`, `runner`, `scheduler`, `egress`, `metering`, `pgbouncer` y `migrate` | Enrutador de logs (FireLens) en cada tarea: a CloudWatch **y** a Datadog | `log_router_enabled` (`20-services`) |
+| Métricas de la app (`otel_metrics.py`) | OTLP directo a `otlp.datadoghq.eu`, en delta | `datadog_app_metrics` (`20-services`) |
+| Métricas de AWS (ECS, RDS, ALB, ElastiCache) | La integración de Datadog, con un rol de solo lectura | `sending_environments` (`50-datadog`) |
+| Logs de Aurora | Firehose, desde su grupo de CloudWatch | `sending_environments` (`50-datadog`) |
+
+Las dos métricas del autoescalado **no** van a Datadog: `runner` y `egress` las
+publican en CloudWatch (`Nexus/Scaling`, `nexus_api/core/scaling_metrics.py`).
+
+## Lo que nunca llega
+
+- **Un teléfono, un `user_id` o un `thread_id` en claro.** Lo seudonimiza la
+  cadena de la 096, y el Sensitive Data Scanner hace de segunda red.
+- **Una URL firmada o una credencial.** `strip_url_secrets` las quita
+  ([`docs/logs.md`](logs.md), «Las URL»).
+- **Una etiqueta de métrica por negocio, usuario o tarea.** Solo las de
+  `otel_metrics.ALLOWED_LABELS`, más tres de las métricas automáticas
+  (`INSTRUMENTATION_LABELS`); la vista del SDK quita las demás. Lo vigila
+  `tests/isolation/test_099_metrics_carry_no_tenant.py`.
+- **Los parámetros de las consultas de Aurora.** `log_parameter_max_length = 0`
+  y `log_error_verbosity = terse`, en el grupo de parámetros del clúster.
+
+## Las claves
+
+En Secrets Manager, creadas a mano en el paso 0 y nunca leídas por una persona:
+
+| Secreto | Campo | Lo usa |
+|---|---|---|
+| `nexus/staging/datadog`, `nexus/prod/datadog` | `DD_API_KEY` | El enrutador y la app, como secreto de ECS (`valueFrom …:DD_API_KEY::`) |
+| `nexus/shared/datadog-terraform` | `DD_APP_KEY` | El proveedor de Terraform de `50-datadog` |
+
+Un secreto que falte o no sea JSON impide arrancar las tareas (ECS resuelve los secretos antes de arrancar): una regla de `30-observability` (`task_launch.tf`) avisa por el tema de alertas de cada tarea con `TaskFailedToStart`.
+
+`50-datadog` importa los tres (el secreto, no su versión). Para rotar una clave
+se crea una versión nueva en Secrets Manager y se fuerza un despliegue: las
+tareas la leen al arrancar.
+
+## Aplicar
+
+Orden y puertas: `specs/099-envio-a-datadog/plan.md`, «Orden de despliegue».
+En corto:
+
+1. `20-services` con los dos interruptores apagados. Crea el bucket de
+   configuración del enrutador, su grupo de logs y los permisos. Ninguna tarea
+   cambia salvo `runner` y `egress`, que empiezan a publicar en
+   `Nexus/Scaling`.
+2. `50-datadog` (workspace `shared`), primero solo la integración con AWS:
+   comprobar que llegan las métricas de RDS de eu-south-2 (quickstart §2).
+3. `10-data` en staging (los parámetros de Aurora) y Firehose (quickstart §3).
+4. **Tras la puerta de staging** (la revisión de las 48 h de la 096):
+   `log_router_enabled = true` en `staging.tfvars` y `apply`.
+5. Prod: solo en el paso a `main`, con Datadog en
+   `compliance/subencargados.md` y el preaviso a los clientes vencido.
+
+## Comprobar
+
+`specs/099-envio-a-datadog/quickstart.md` tiene cada comprobación, con lo que
+se espera y lo que se hace si falla. Las dos que más importan:
+
+- **Que CloudWatch sigue recibiendo todo.** Los filtros de métricas de las
+  alarmas (`platform_alert`, `db_auth_failed`, `scheduler_leader_failed`) leen
+  de ahí.
+- **Que un fallo del envío no tumba nada.** Con una clave inválida, las tareas
+  siguen sanas y el rechazo aparece en `/nexus/<entorno>/log-router`.
+
+## Apagar
+
+- **Logs:** `log_router_enabled = false` y `apply`. Las tareas vuelven a
+  `awslogs`, letra por letra como antes.
+- **Métricas de la app:** `datadog_app_metrics = false` y `apply`.
+- **AWS y Aurora:** quitar el entorno de `sending_environments` en `50-datadog`
+  y `apply`.
+
+Nada de esto toca CloudWatch: mientras A3 no lo retire, CloudWatch lo tiene
+todo.

@@ -53,6 +53,10 @@ def litellm_module() -> ModuleType:
     pin_local_map()
     import litellm
 
+    # Spec 099 (2.1): sin esto, LiteLLM escribe con ``print`` su aviso de
+    # depuración («Give Feedback / Get Help…») cuando no reconoce un proveedor:
+    # líneas sin formato a la salida, que en Datadog llegan sin servicio ni nivel.
+    litellm.suppress_debug_info = True
     # Un doble de pruebas puede sustituir el módulo sin ``register_model``: entonces no se
     # registra nada y el registro queda pendiente para cuando llegue el de verdad.
     register = getattr(litellm, "register_model", None)

@@ -517,7 +517,7 @@ jobs:
         working-directory: infra/terraform
         run: |
           set -euo pipefail
-          for stack in bootstrap 00-network 10-data 20-services 30-observability; do
+          for stack in bootstrap 00-network 10-data 20-services 30-observability 50-datadog; do
             echo "== $stack =="
             terraform -chdir="$stack" init -backend=false -input=false >/dev/null
             terraform -chdir="$stack" validate

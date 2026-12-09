@@ -87,9 +87,60 @@ resource "aws_rds_cluster_parameter_group" "aurora" {
     value = "2000"
   }
 
+  # Spec 099 (R11, R20; criterios 7.5 y 12.6): los logs de Postgres salen a
+  # Datadog, y antes no pueden llevar datos de clientes. El 2026-12-09, 3 de 39
+  # líneas de una semana de staging traían «DETAIL: parameters: …».
+  #
+  # - ``log_parameter_max_length = 0``: la línea de una consulta lenta deja de
+  #   copiar sus parámetros (por defecto, -1: enteros).
+  # - ``_on_error = 0``: lo mismo al fallar. Ya vale 0 por defecto; se fija para
+  #   que nadie lo suba sin que una prueba lo vea.
+  # - ``terse``: quita DETAIL (la fila de «Key (phone)=(…)»), HINT, QUERY y
+  #   CONTEXT. Para leer un error de SQL queda la línea de la app, que lo resume
+  #   sin la fila desde la 096.
+  #
+  # Los tres son dinámicos (comprobado con describe-db-cluster-parameters): se
+  # aplican sin reiniciar, con el ``apply_method`` por defecto. Un valor escrito
+  # literal en el SQL no es un parámetro y seguiría saliendo; la app no los
+  # usa, y el escáner de Datadog es la segunda red.
+  parameter {
+    name  = "log_parameter_max_length"
+    value = "0"
+  }
+
+  parameter {
+    name  = "log_parameter_max_length_on_error"
+    value = "0"
+  }
+
+  parameter {
+    name  = "log_error_verbosity"
+    value = "terse"
+  }
+
   lifecycle {
     create_before_destroy = true
   }
+}
+
+# El grupo donde Aurora escribe sus logs (``enabled_cloudwatch_logs_exports``).
+# Lo crea RDS al exportar, sin caducidad: hasta ahora guardaba para siempre las
+# líneas con parámetros. Spec 099 (R11, criterio 7.7): entra en Terraform con
+# 1 día, en los dos entornos, se envíe o no a Datadog. Firehose (50-datadog) lo
+# lee al vuelo y no necesita más; si Firehose no se puede usar en eu-south-2
+# (R14), los logs de Aurora no salen y este grupo pasa a 7 días para poder
+# leerlos aquí.
+#
+# El import se queda: cuando el grupo ya está en el estado, no hace nada. Si
+# algún día se recrea el clúster, RDS lo volvería a crear con su nombre.
+import {
+  to = aws_cloudwatch_log_group.aurora_postgresql
+  id = "/aws/rds/cluster/nexus-${terraform.workspace}-aurora/postgresql"
+}
+
+resource "aws_cloudwatch_log_group" "aurora_postgresql" {
+  name              = "/aws/rds/cluster/nexus-${terraform.workspace}-aurora/postgresql"
+  retention_in_days = 1
 }
 
 resource "aws_rds_cluster" "main" {
