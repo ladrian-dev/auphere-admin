@@ -66,9 +66,9 @@ limpieza), medidas las dos en el mismo proceso con tiempo de CPU del hilo.
   y no en el runner de `ci` (69,3 µs), más parecido a Fargate.
 - Un tope de reloj absoluto en una máquina compartida falla a ratos con
   cualquier cifra. La proporción medida en local (ARM) es de 2,7 veces, con
-  Python 3.11 y con 3.12, también con la máquina cargada. En el runner (x86)
-  se lee del junit de la primera ejecución y, si queda cerca de 4, se ajusta
-  el tope.
+  Python 3.11 y con 3.12, también con la máquina cargada. En el runner de
+  `ci` (x86), 2,96 veces (70,4 µs frente a 23,8, run 48272718706): el tope de
+  4 se queda.
 - En µs, una línea en el runner cuesta del orden de 70: un turno con unas
   decenas de líneas suma milisegundos, frente a los segundos de cada llamada
   al modelo.

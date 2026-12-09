@@ -607,7 +607,7 @@ siguen viendo. El cambio ya está hecho y aplicado en staging (T013, T014).
   - Un barrido de las pruebas no tocadas que lean alguno de los 152 eventos retirados: no hay ninguna. Las ocho que los citan son de la spec y los citan para comprobar que no vuelven.
 
   `verify.sh py` entero lo corre `ci` en el PR a `main` (T063).
-- [ ] T064 Los dos rojos de `ci` en el PR #102 (2026-12-09, run 48261233123), antes de fusionar. Los dos son de pruebas de la spec; ninguno es del producto. _Requisitos: 1.5, 2.1_
+- [X] T064 Los dos rojos de `ci` en el PR #102 (2026-12-09, run 48261233123), antes de fusionar. Los dos son de pruebas de la spec; ninguno es del producto. _Requisitos: 1.5, 2.1_
   - **Tramo 2, `test_096_turn_logs_carry_their_tenant`.**
     - Qué pasó: una línea DEBUG de `redis.asyncio.connection` («Failed to enable maintenance notifications»), sin negocio, cayó en el tramo de una entrada.
     - Por qué: redis la escribe al abrir una conexión. La abrió el lector del consumidor (`run_inbound_consumer`) o el sondeo de turnos, que corren a la vez que el `_slot_worker` que procesa la entrada.
@@ -638,8 +638,38 @@ siguen viendo. El cambio ya está hecho y aplicado en staging (T013, T014).
       - fusionar `develop` en la rama, con ese cambio de una línea en el mismo commit;
       - sobre la fusión, las pruebas de los ficheros que tocan la 096 y la 097, y el barrido de lectores en lo nuevo de `develop`;
       - subir y ver `ci` en verde.
+    - **Cerrado (2026-12-09).**
+      - Commits: ae1e97fb (arreglos) y a03477af (fusión de `develop`, con el cambio a `error_kind`).
+      - Sobre la fusión: API 350, worker 12 y `verify.sh lint`, en verde; el barrido de lectores no encontró nada más.
+      - `ci` (run 48272718706): 19 de 19 en verde. El #102 está fusionado en `develop`.
+      - En el runner (x86, Python 3.11): 70,4 µs frente a 23,8, 2,96 veces. El tope de 4 se queda: lo medido cabe con margen.
 - [ ] T060 Después de fusionar en `develop` y desplegar en staging: las comprobaciones de `quickstart.md` §3 (versión, health checks, 5xx por ruta, teléfono en claro, `tenant_id`, crons, alarmas), con las cifras de CE-001 a CE-007 contra una hora de la semana anterior. Se anotan aquí. _Requisitos: 1.1, 2.1, 3.3, 5.1, 7.4, 9.1_
-- [ ] T061 KB: la fila de A1 en `decisions/ADR-051-observabilidad-en-datadog.md` pasa a «en staging», con el PR. _Requisitos: constitución §IX_
+
+  **En curso (2026-12-09).** Despliegue a staging de 1ac8a973 terminado a las 10:19 UTC.
+  - **Versión (CE-005).** Toda línea de nuestra cadena lleva `version=1ac8a973…`, en los cinco servicios. Sin versión quedan solo:
+    - las tareas viejas mientras se paraban;
+    - el contenedor ADOT, que no es imagen nuestra;
+    - en cada worker, 14 líneas al arrancar que no pasan por `logging`: 12 «Provider List» que LiteLLM imprime a stdout y un aviso de deprecación de LangGraph (2 líneas). En la API, solo el aviso.
+  - **Health checks.** `/health/ready` y `/health/live` en verde no escriben nada, y uvicorn ya no escribe su línea de acceso. En diez minutos, la API nueva escribió una sola línea, la pasada de `isolation-event-drainer`.
+  - **`http.request` (CE-004).** Tres peticiones sin credenciales, cada una con su línea:
+    - `/console/me` → 401;
+    - `/admin/tenants/{tenant_id}` → 401, con la plantilla y no el UUID;
+    - una ruta inexistente → `unmatched`, 404.
+
+    La consulta de 5xx por ruta corre; desde el despliegue no ha habido ninguno.
+  - **Crons (CE-006).** En diez minutos aparecen los 42 del planificador y el de la API, todos `ok`. Los tres que no aparecen están bien:
+    - `continuous-eval-cron` y `tiktok-token-refresh-cron` están apagados en staging y dejan su `.disabled`;
+    - `weekly-suggestions-cron` no se arranca desde el 2026-11-10.
+  - **Alarmas.** En staging hay dos filtros de métricas, `ops.meta_reconciliation` y `platform_alert`, y los dos eventos se siguen escribiendo. Sus métricas no tuvieron datos ni la semana pasada ni hoy: solo cuentan cuando salta una alerta.
+  - **Dígitos en claro.** Barrido de secuencias de 8 o más dígitos en todos los grupos desde el despliegue: tres coincidencias y ninguna de un cliente. Es la cuenta de AWS dentro de un ARN; la red la tapa en el ARN de STS y no en el nombre del bucket, cosmético. Esas líneas destapan un fallo de antes de la 096: el planificador no tiene `s3:DeleteObject` sobre el bucket de medios y no borra los adjuntos de los tickets (`support.uploads.delete_failed`, AccessDenied).
+  - **Volumen, referencia de antes:** la API escribió 861 líneas el 2026-12-02 de 10:20 a 11:20 UTC, y 626 el 2026-12-08 a esa hora.
+  - Falta, tras 48 h de pruebas en staging (decisión de Luis, 2026-12-09; hacia el 2026-12-11):
+    - CE-001 y CE-002, sobre los turnos de esas pruebas;
+    - CE-003, frente a las mismas horas de la semana anterior;
+    - el ritmo de `cron.run_complete` frente al tope de 200.000 al mes.
+- [X] T061 KB: la fila de A1 en `decisions/ADR-051-observabilidad-en-datadog.md` pasa a «en staging», con el PR. _Requisitos: constitución §IX_
+
+  **Hecho (2026-12-09).** La fila de A1 dice «en staging» desde el 2026-12-09, con el #102 fusionado en `develop` (1ac8a973), y lo que falta: el `apply` de prod antes de `main` y las cifras tras 48 h de pruebas.
 - [X] T062 Decisión del paso a producción (plan, «Orden de despliegue», paso 5). Luis la delegó el 2026-12-07; **excepción acotada**: el `apply` de prod va justo antes de fusionar en `main`, a una hora tranquila. Escrita en el plan. _Requisitos: 1.6_
 - [ ] T063 Con esa decisión, el `apply` de prod de T013, con la misma condición de parada que T014. Después, fusión en `main`. _Requisitos: 1.6, 6.1, 6.2, 6.3_
 
