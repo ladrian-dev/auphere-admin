@@ -9,7 +9,6 @@ traduce entre HTTP y el dominio.
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, NoReturn
@@ -23,9 +22,7 @@ from nexus_api.api.console.schemas_business_sections import HoursOut
 from nexus_api.api.deps import get_redis
 from nexus_api.config import get_settings
 from nexus_api.db.models import (
-    AuditLog,
     Reservation,
-    ReservationBlock,
     ReservationOffer,
     ReservationOfferCandidate,
     ReservationService,
@@ -33,24 +30,12 @@ from nexus_api.db.models import (
     ReservationStaff,
     ReservationWaitlist,
 )
-from nexus_api.db.models.business import BusinessLocation
 from nexus_api.services.business import hours as ficha_hours
 from nexus_api.services.business import rules, services_catalog
-from nexus_api.services.business.clock import load_clock
 from nexus_api.services.business.sections import Actor as FichaActor
 from nexus_api.services.business.writes import SectionRevisionConflict
-from nexus_api.services.business_hours import (
-    BusinessHoursError,
-    canonical_business_hours,
-    parse_business_hours,
-    to_canonical,
-    week_canonical,
-    week_label,
-    week_of,
-)
 from nexus_api.services.contacts import PhoneBy
-from nexus_api.services.reservations import calendar_sync, views, waitlist
-from nexus_api.services.reservations.calendar import staff_calendar_status
+from nexus_api.services.reservations import configure, views, waitlist
 from nexus_api.services.reservations.core import (
     Actor,
     Ctx,
@@ -62,35 +47,25 @@ from nexus_api.services.reservations.core import (
     contact_customer,
     create_booking,
     get_booking,
-    load_ctx,
     move_booking,
     service_warnings,
     services_free,
-    staff_warnings,
     transition,
 )
 from nexus_api.services.reservations.engine import capacity_fit, current_slot, first_fit
-from nexus_api.services.reservations.settings import (
-    FIRST_NOTICE_HOURS,
-    QUIET_FROM_HOURS,
-    QUIET_UNTIL_HOURS,
-    SECOND_NOTICE_HOURS,
-    SettingsError,
-    apply_patch,
-)
 
 from .deps import LiteScope, lite_scope
 from .reservas_schemas import (
     BlockCreatedOut,
     BlockIn,
     BlockListOut,
-    BlockOut,
     BookingDetailOut,
     BookingListOut,
     BookingOut,
     BusinessHoursPatchIn,
     CalendarConnectIn,
     CalendarLinkOut,
+    CalendarShareOut,
     CancelIn,
     CancelledBookingOut,
     CancelPreviewOut,
@@ -124,8 +99,8 @@ router = APIRouter(prefix="/reservas")
 SCOPE = lite_scope("reservas")
 MAX_RANGE_DAYS = 62
 OCCUPANCY_RANGE_DAYS = 31
-REFRESH_EVERY_SECONDS = 5
-#: Una petición no se queda colgada de un proveedor que no contesta.
+#: Una petición no se queda colgada de un proveedor que no contesta. Se lee aquí al
+#: llamar: las pruebas lo acortan sobre este módulo.
 REFRESH_TIMEOUT_SECONDS: float = 25.0
 
 
@@ -163,17 +138,23 @@ def _ficha_actor(scope: LiteScope) -> FichaActor:
     return FichaActor(kind="client_user", id=scope.principal.user_id, origin=origin)
 
 
+def _who(scope: LiteScope) -> configure.Who:
+    """La persona del cliente, para lo que se configura (spec 097, D2)."""
+    m = scope.principal.membership
+    return configure.Who.client(
+        email=m.email,
+        user_id=scope.principal.user_id,
+        name=m.display_name,
+        from_app=scope.principal.phone_id is not None,
+    )
+
+
 async def _ctx(scope: LiteScope) -> Ctx:
-    ctx = await load_ctx(scope.session, scope.principal.tenant_id)
-    if ctx is None:
-        # El módulo sin ajustes no existe: el admin lo activa con su modo.
-        raise HTTPException(status_code=409, detail={"code": "not_configured"})
-    return ctx
+    return await configure.load(scope.session, scope.principal.tenant_id)
 
 
 def _need(ctx: Ctx, mode: str) -> None:
-    if ctx.mode != mode:
-        raise HTTPException(status_code=409, detail={"code": "wrong_mode", "mode": ctx.mode})
+    configure.need(ctx, mode)
 
 
 def _version(if_match: str | None) -> int | None:
@@ -186,32 +167,19 @@ def _version(if_match: str | None) -> int | None:
 
 
 def _hm(raw: str) -> time:
-    h, m = raw.split(":")
-    return time(int(h), int(m))
+    return configure.hm(raw)
 
 
 def _range(start: date, end: date, limit: int) -> None:
-    if end < start or (end - start).days >= limit:
-        raise HTTPException(status_code=422, detail={"code": "bad_range", "max_days": limit})
+    configure.check_range(start, end, limit)
 
 
-async def _idem(redis: Redis, scope: LiteScope, kind: str, key: str | None) -> uuid.UUID | None:
-    """La reintentada de una creación sin columna propia: el id de la primera."""
-    if not key:
-        return None
-    raw = await redis.get(f"lite:idem:{scope.principal.tenant_id}:{kind}:{key[:120]}")
-    if not raw:
-        return None
-    return uuid.UUID(raw.decode() if isinstance(raw, bytes) else str(raw))
+async def _idem(redis: Redis, ctx: Ctx, kind: str, key: str | None) -> uuid.UUID | None:
+    return await configure.idem(redis, ctx, kind, key)
 
 
-async def _remember(
-    redis: Redis, scope: LiteScope, kind: str, key: str | None, oid: uuid.UUID
-) -> None:
-    if key:
-        await redis.set(
-            f"lite:idem:{scope.principal.tenant_id}:{kind}:{key[:120]}", str(oid), ex=86400
-        )
+async def _remember(redis: Redis, ctx: Ctx, kind: str, key: str | None, oid: uuid.UUID) -> None:
+    await configure.remember(redis, ctx, kind, key, oid)
 
 
 # ── ajustes y horario ───────────────────────────────────────────────────────
@@ -222,103 +190,9 @@ async def _hours_out(scope: LiteScope) -> HoursOut:
     return await hours_view(scope.session, scope.principal.tenant_id, None, allowed=["edit"])
 
 
-async def _location_hours(scope: LiteScope) -> list[dict[str, Any]]:
-    """Las sedes vivas y su horario propio: se enseña, no se edita (5.1). La frase,
-    en el formato de hora del negocio (spec 091, 1.4)."""
-    locale = await ficha_hours.business_locale(scope.session)
-    clock = await load_clock(scope.session)
-    rows = (
-        await scope.session.scalars(
-            sa.select(BusinessLocation)
-            .where(BusinessLocation.archived_at.is_(None))
-            .order_by(BusinessLocation.position, BusinessLocation.name)
-        )
-    ).all()
-    out: list[dict[str, Any]] = []
-    for loc in rows:
-        own = await ficha_hours.load_week(scope.session, location_id=loc.id)
-        out.append(
-            {
-                "location": {"id": loc.id, "name": loc.name},
-                "has_own_hours": own is not None,
-                "label": ficha_hours.phrase(own, locale=locale, clock=clock)
-                if own is not None
-                else None,
-            }
-        )
-    return out
-
-
-async def _settings_out(scope: LiteScope, ctx: Ctx) -> SettingsOut:
-    s = ctx.settings
-    week = ctx.hours.week if ctx.hours is not None else None
-    lang = "es"
-    clock = await load_clock(scope.session)
-    return SettingsOut.model_validate(
-        {
-            "mode": s.mode,
-            "capacity_kind": s.capacity_kind,
-            "timezone": str(ctx.tz),
-            "clock": clock.clock,
-            "currency": ctx.currency,
-            "currency_set": await services_catalog.known_currency(scope.session) is not None,
-            "business_hours": week_canonical(week),
-            "business_hours_label": week_label(week, lang, clock=clock),
-            "hours": await _hours_out(scope),
-            "location_hours": await _location_hours(scope),
-            "hours_missing": week is None,
-            "slot_step_minutes": s.slot_step_minutes,
-            "waitlist": {"enabled": s.waitlist_enabled, "lead_minutes": s.waitlist_lead_minutes},
-            "agent": {
-                "min_notice_minutes": s.agent_min_notice_minutes,
-                "max_days_ahead": s.agent_max_days_ahead,
-            },
-            "confirmation": {"enabled": s.confirm_enabled, "when": s.confirm_when},
-            "reminder_enabled": s.reminder_enabled,
-            "release_unconfirmed": s.release_unconfirmed,
-            "capacity": {
-                "seats": s.seats,
-                "stay_minutes": s.stay_minutes,
-                "max_party": s.max_party,
-                "walkin_hold": s.walkin_hold,
-                "schedule": s.schedule,
-            }
-            if s.mode == "capacity"
-            else None,
-            # Spec 091 (5.1): los avisos y la franja, con sus márgenes; solo en
-            # Servicios (en Aforo la clave no aparece).
-            "notices": {
-                "first": {
-                    "enabled": s.first_notice_enabled,
-                    "hours": s.first_notice_hours,
-                    "min": FIRST_NOTICE_HOURS[0],
-                    "max": FIRST_NOTICE_HOURS[1],
-                },
-                "second": {
-                    "enabled": s.second_notice_enabled,
-                    "hours": s.second_notice_hours,
-                    "min": SECOND_NOTICE_HOURS[0],
-                    "max": SECOND_NOTICE_HOURS[1],
-                },
-                "quiet": {
-                    "from": s.quiet_from_hour,
-                    "until": s.quiet_until_hour,
-                    "from_min": QUIET_FROM_HOURS[0],
-                    "from_max": QUIET_FROM_HOURS[1],
-                    "until_min": QUIET_UNTIL_HOURS[0],
-                    "until_max": QUIET_UNTIL_HOURS[1],
-                },
-            }
-            if s.mode == "services"
-            else None,
-            "version": s.version,
-        }
-    )
-
-
 @router.get("/settings", response_model=SettingsOut)
 async def read_settings(scope: LiteScope = Depends(SCOPE)) -> SettingsOut:
-    return await _settings_out(scope, await _ctx(scope))
+    return await configure.settings_out(scope.session, await _ctx(scope))
 
 
 @router.patch("/settings", response_model=SettingsOut)
@@ -328,25 +202,9 @@ async def patch_settings(
     if_match: str | None = Header(default=None, alias="If-Match"),
 ) -> SettingsOut:
     ctx = await _ctx(scope)
-    expected = _version(if_match)
-    if expected is not None and ctx.settings.version != expected:
-        raise HTTPException(
-            status_code=412, detail={"code": "stale", "version": ctx.settings.version}
-        )
-    try:
-        apply_patch(
-            ctx.settings,
-            body.model_dump(exclude_unset=True),
-            clock=(await load_clock(scope.session)).clock,
-        )
-    except SettingsError as exc:
-        raise HTTPException(
-            status_code=422, detail={"code": "invalid", "field": exc.field, "message": exc.message}
-        ) from None
-    ctx.settings.version += 1
-    ctx.settings.updated_by = scope.principal.actor
-    await scope.session.flush()
-    return await _settings_out(scope, ctx)
+    return await configure.patch_settings(
+        scope.session, ctx, _who(scope), body, expected=_version(if_match)
+    )
 
 
 @router.patch(
@@ -392,59 +250,11 @@ async def patch_business_hours(
 # ── equipo ──────────────────────────────────────────────────────────────────
 
 
-def _staff_out(
-    ctx: Ctx, m: ReservationStaff, calendars: dict[uuid.UUID, dict[str, Any]]
-) -> StaffOut:
-    own = parse_business_hours(m.hours) if m.hours else None
-    business = week_canonical(ctx.hours.week) if ctx.hours is not None else None
-    return StaffOut.model_validate(
-        {
-            "id": m.id,
-            "name": m.name,
-            "email": m.email,
-            "hours": to_canonical(own) if own else None,
-            "effective_hours": to_canonical(own) if own else business,
-            "position": m.position,
-            "archived": m.archived_at is not None,
-            "calendar": calendars.get(m.id, {"status": "none"}),
-            "warnings": staff_warnings(m),
-        }
-    )
-
-
-async def _calendars(scope: LiteScope) -> dict[uuid.UUID, dict[str, Any]]:
-    return await staff_calendar_status(scope.session)
-
-
-def _clean_hours(raw: dict[str, Any] | None) -> dict[str, Any] | None:
-    if raw is None:
-        return None
-    try:
-        hours = week_of(canonical_business_hours(raw))
-    except BusinessHoursError as exc:
-        raise HTTPException(
-            status_code=422, detail={"code": "invalid", "message": str(exc)}
-        ) from None
-    if any(len(r) > 2 for r in hours.values()):
-        raise HTTPException(status_code=422, detail={"code": "invalid", "message": "max 2 ranges"})
-    return hours
-
-
 @router.get("/staff", response_model=StaffListOut)
 async def list_staff(
     archived: bool = Query(default=False), scope: LiteScope = Depends(SCOPE)
 ) -> StaffListOut:
-    ctx = await _ctx(scope)
-    _need(ctx, "services")
-    stmt = sa.select(ReservationStaff).order_by(
-        ReservationStaff.position, ReservationStaff.created_at
-    )
-    if not archived:
-        stmt = stmt.where(ReservationStaff.archived_at.is_(None))
-    cal = await _calendars(scope)
-    return StaffListOut(
-        items=[_staff_out(ctx, m, cal) for m in (await scope.session.execute(stmt)).scalars()]
-    )
+    return await configure.list_staff(scope.session, await _ctx(scope), archived=archived)
 
 
 @router.post("/staff", response_model=StaffOut, status_code=201)
@@ -455,31 +265,9 @@ async def create_staff(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> StaffOut:
     ctx = await _ctx(scope)
-    _need(ctx, "services")
-    prior = await _idem(redis, scope, "staff", idempotency_key)
-    if prior is not None:
-        found = await scope.session.get(ReservationStaff, prior)
-        if found is not None:
-            return _staff_out(ctx, found, {})
-    count = await scope.session.scalar(sa.select(sa.func.count()).select_from(ReservationStaff))
-    m = ReservationStaff(
-        tenant_id=ctx.tenant_id,
-        name=body.name.strip(),
-        email=(body.email or "").strip() or None,
-        hours=_clean_hours(body.hours),
-        position=int(count or 0) + 1,
+    return await configure.create_staff(
+        scope.session, redis, ctx, _who(scope), body, idempotency_key
     )
-    scope.session.add(m)
-    await scope.session.flush()
-    await _remember(redis, scope, "staff", idempotency_key, m.id)
-    return _staff_out(ctx, m, {})
-
-
-async def _staff(scope: LiteScope, staff_id: uuid.UUID) -> ReservationStaff:
-    m = await scope.session.get(ReservationStaff, staff_id)
-    if m is None:
-        raise HTTPException(status_code=404, detail="Not found")
-    return m
 
 
 @router.patch("/staff/{staff_id}", response_model=StaffOut)
@@ -487,75 +275,71 @@ async def patch_staff(
     staff_id: uuid.UUID, body: StaffPatchIn, scope: LiteScope = Depends(SCOPE)
 ) -> StaffOut:
     ctx = await _ctx(scope)
-    m = await _staff(scope, staff_id)
-    data = body.model_dump(exclude_unset=True)
-    if data.get("name"):
-        m.name = data["name"].strip()
-    if "email" in data:
-        m.email = (data["email"] or "").strip() or None
-    if "hours" in data:
-        m.hours = _clean_hours(data["hours"])
-    if "position" in data and data["position"] is not None:
-        m.position = int(data["position"])
-    await scope.session.flush()
-    return _staff_out(ctx, m, await _calendars(scope))
+    return await configure.patch_staff(scope.session, ctx, _who(scope), staff_id, body)
 
 
 # ── el calendario de cada profesional (requisito 12) ────────────────────────
 
 
-def _calendar_audit(scope: LiteScope, member: ReservationStaff, *, action: str) -> None:
-    """Una persona del negocio puede tocar el calendario de otra: queda escrito quién y de
-    quién. La cuenta de Google de esa persona no entra en el rastro."""
-    scope.session.add(
-        AuditLog(
-            tenant_id=scope.principal.tenant_id,
-            actor=scope.principal.actor,
-            action=action,
-            target=f"reservation_staff:{member.id}",
-            after_json={"staff": member.name},
-        )
-    )
-
-
-def _calendar_error(exc: calendar_sync.CalendarError) -> HTTPException:
-    return HTTPException(status_code=exc.status, detail={"code": exc.code, **exc.info})
-
-
-def _return_url(staff_id: uuid.UUID, *, share: bool) -> str:
-    """A dónde vuelve Google. Quien recibe el enlace no tiene por qué entrar en la consola:
-    aterriza en la página de «ya puedes cerrar esto». ``staff_id`` no es ningún secreto: la
-    vuelta solo hace que el panel mire cómo quedó."""
+def _return_url(staff_id: uuid.UUID) -> str:
+    """A dónde vuelve Google desde «Ir a Google»: al panel, que mira cómo quedó.
+    ``staff_id`` no es ningún secreto: la vuelta solo hace que el panel mire."""
     settings = get_settings()
-    if share:
-        return f"{settings.public_api_base_url.rstrip('/')}/connectors/oauth-callback"
     return (
         f"{settings.console_base_url.rstrip('/')}/reservas?tab=settings&calendar_return={staff_id}"
     )
 
 
-@router.post("/staff/{staff_id}/calendar/connect", response_model=CalendarLinkOut)
+@router.post(
+    "/staff/{staff_id}/calendar/connect",
+    response_model=CalendarLinkOut,
+    responses={422: {"description": "use_calendar_link: the link to send is calendar/link"}},
+)
 async def connect_staff_calendar(
     staff_id: uuid.UUID, body: CalendarConnectIn, scope: LiteScope = Depends(SCOPE)
 ) -> CalendarLinkOut:
-    """El enlace para que ese profesional autorice **su** cuenta. Se devuelve una vez, a
-    quien lo pidió."""
+    """«Ir a Google» desde la consola: el enlace para que ese profesional autorice **su**
+    cuenta, ahora y aquí. Se devuelve una vez, a quien lo pidió.
+
+    Spec 097 (7.5): el enlace para mandárselo a otro ya no es este, que dura una hora y
+    cae en una página sin dueño, sino ``calendar/link``, de 7 días y con su página."""
+    if body.share:
+        raise HTTPException(status_code=422, detail={"code": "use_calendar_link"})
     ctx = await _ctx(scope)
-    _need(ctx, "services")
-    member = await _staff(scope, staff_id)
-    try:
-        redirect_url = await calendar_sync.start_connection(
-            scope.session,
-            ctx,
-            calendar_sync.default_gateway(),
-            member.id,
-            callback_url=_return_url(member.id, share=body.share),
-            now=_now(),
-        )
-    except calendar_sync.CalendarError as exc:
-        raise _calendar_error(exc) from None
-    _calendar_audit(scope, member, action="reservations.calendar_connect_started")
+    redirect_url = await configure.connect(
+        scope.session, ctx, _who(scope), staff_id, callback_url=_return_url(staff_id)
+    )
     return CalendarLinkOut(redirect_url=redirect_url)
+
+
+@router.post(
+    "/staff/{staff_id}/calendar/link",
+    response_model=CalendarShareOut,
+    status_code=201,
+    responses={
+        409: {
+            "description": "calendar_already_connected, calendar_disconnecting or "
+            "calendar_unavailable"
+        }
+    },
+)
+async def link_staff_calendar(
+    staff_id: uuid.UUID, scope: LiteScope = Depends(SCOPE)
+) -> CalendarShareOut:
+    """Spec 097 (7.1, 7.5): «Copiar enlace». El enlace de 7 días y un uso para mandárselo
+    al profesional; el anterior deja de servir. Se enseña una sola vez."""
+    ctx = await _ctx(scope)
+    return await configure.calendar_link(scope.session, ctx, _who(scope), staff_id)
+
+
+@router.delete("/staff/{staff_id}/calendar/link", status_code=204)
+async def revoke_staff_calendar_link(
+    staff_id: uuid.UUID, scope: LiteScope = Depends(SCOPE)
+) -> Response:
+    """Spec 097 (7.3): «Anular». Sin enlace vivo, también 204."""
+    ctx = await _ctx(scope)
+    await configure.revoke_calendar_link(scope.session, ctx, _who(scope), staff_id)
+    return Response(status_code=204)
 
 
 @router.post("/staff/{staff_id}/calendar/refresh", response_model=StaffOut)
@@ -565,22 +349,9 @@ async def refresh_staff_calendar(
     """Mira ya cómo quedó ese profesional: al volver de Google y al reintentar, sin esperar
     a la pasada. Pulsarlo muchas veces no llama a Google más de una vez cada poco."""
     ctx = await _ctx(scope)
-    _need(ctx, "services")
-    member = await _staff(scope, staff_id)
-    key = f"lite:calendar:refresh:{ctx.tenant_id}:{member.id}"
-    if await redis.set(key, "1", nx=True, ex=REFRESH_EVERY_SECONDS):
-        try:
-            await asyncio.wait_for(
-                calendar_sync.sync_tenant(
-                    scope.session, ctx, calendar_sync.default_gateway(), now=_now(), only=member.id
-                ),
-                timeout=REFRESH_TIMEOUT_SECONDS,
-            )
-        except TimeoutError:
-            raise _calendar_error(
-                calendar_sync.CalendarError(409, "calendar_unavailable")
-            ) from None
-    return _staff_out(ctx, member, await _calendars(scope))
+    return await configure.refresh(
+        scope.session, redis, ctx, staff_id, timeout=REFRESH_TIMEOUT_SECONDS
+    )
 
 
 @router.get("/staff/{staff_id}/calendars", response_model=StaffCalendarsOut)
@@ -588,16 +359,7 @@ async def list_staff_calendars(
     staff_id: uuid.UUID, scope: LiteScope = Depends(SCOPE)
 ) -> StaffCalendarsOut:
     """Los calendarios de la cuenta de **ese** profesional en los que se puede escribir."""
-    ctx = await _ctx(scope)
-    _need(ctx, "services")
-    member = await _staff(scope, staff_id)
-    try:
-        items = await calendar_sync.calendars_of(
-            scope.session, calendar_sync.default_gateway(), member.id
-        )
-    except calendar_sync.CalendarError as exc:
-        raise _calendar_error(exc) from None
-    return StaffCalendarsOut.model_validate({"calendars": items})
+    return await configure.calendar_options(scope.session, await _ctx(scope), staff_id)
 
 
 @router.put("/staff/{staff_id}/calendar", response_model=StaffOut)
@@ -606,46 +368,16 @@ async def put_staff_calendar(
 ) -> StaffOut:
     """Elige un calendario de su cuenta, o ``null`` para desconectarlo."""
     ctx = await _ctx(scope)
-    _need(ctx, "services")
-    member = await _staff(scope, staff_id)
-    try:
-        if body.calendar_id is None:
-            await calendar_sync.disconnect(scope.session, member.id, now=_now())
-            _calendar_audit(scope, member, action="reservations.calendar_disconnected")
-        else:
-            await calendar_sync.choose_calendar(
-                scope.session, calendar_sync.default_gateway(), member.id, body.calendar_id
-            )
-            _calendar_audit(scope, member, action="reservations.calendar_changed")
-    except calendar_sync.CalendarError as exc:
-        raise _calendar_error(exc) from None
-    return _staff_out(ctx, member, await _calendars(scope))
+    if body.calendar_id is None:
+        return await configure.calendar_disconnect(scope.session, ctx, _who(scope), staff_id)
+    member = await configure.choose(scope.session, ctx, _who(scope), staff_id, body.calendar_id)
+    return configure.staff_out(ctx, member, await configure.calendars(scope.session, ctx))
 
 
 @router.post("/staff/{staff_id}/archive", status_code=204)
 async def archive_staff(staff_id: uuid.UUID, scope: LiteScope = Depends(SCOPE)) -> Response:
-    m = await _staff(scope, staff_id)
-    live = await scope.session.scalar(
-        sa.select(sa.func.count())
-        .select_from(Reservation)
-        .where(
-            Reservation.staff_id == m.id,
-            Reservation.status.in_(("pending", "confirmed")),
-            Reservation.starts_at > _now(),
-        )
-    )
-    if live:
-        raise HTTPException(
-            status_code=409, detail={"code": "live_reservations", "count": int(live)}
-        )
-    m.archived_at = _now()
-    await scope.session.execute(
-        sa.delete(ReservationServiceStaff).where(ReservationServiceStaff.staff_id == m.id)
-    )
-    # Quien ya no está en el equipo no se sigue sincronizando (la pasada revoca la conexión).
-    if await calendar_sync.staff_calendar(scope.session, m.id) is not None:
-        _calendar_audit(scope, m, action="reservations.calendar_disconnected")
-    await calendar_sync.disconnect(scope.session, m.id, now=_now())
+    ctx = await _ctx(scope)
+    await configure.archive_staff(scope.session, ctx, _who(scope), staff_id, now=_now())
     return Response(status_code=204)
 
 
@@ -741,7 +473,7 @@ async def create_service(
 ) -> ServiceOut:
     ctx = await _ctx(scope)
     _need(ctx, "services")
-    prior = await _idem(redis, scope, "service", idempotency_key)
+    prior = await _idem(redis, ctx, "service", idempotency_key)
     if prior is not None:
         found = await scope.session.get(ReservationService, prior)
         if found is not None:
@@ -763,7 +495,7 @@ async def create_service(
     except (services_catalog.ServiceError, LookupError) as exc:
         raise _service_refusal(exc) from None
     svc = await _svc(scope, service_id)
-    await _remember(redis, scope, "service", idempotency_key, svc.id)
+    await _remember(redis, ctx, "service", idempotency_key, svc.id)
     return await _service_out(scope, ctx, svc)
 
 
@@ -1206,36 +938,12 @@ async def summary(scope: LiteScope = Depends(SCOPE)) -> SummaryOut:
 # ── bloqueos ────────────────────────────────────────────────────────────────
 
 
-def _block_out(b: ReservationBlock) -> BlockOut:
-    return BlockOut.model_validate(
-        {
-            "id": b.id,
-            "date": b.day,
-            "from": b.from_time.strftime("%H:%M"),
-            "until": b.until_time.strftime("%H:%M"),
-            "label": b.label,
-            "created_by_name": b.created_by_name,
-        }
-    )
-
-
 @router.get("/blocks", response_model=BlockListOut)
 async def list_blocks(
     from_: date = Query(alias="from"), to: date = Query(), scope: LiteScope = Depends(SCOPE)
 ) -> BlockListOut:
     ctx = await _ctx(scope)
-    _need(ctx, "capacity")
-    _range(from_, to, MAX_RANGE_DAYS)
-    rows = await scope.session.execute(
-        sa.select(ReservationBlock)
-        .where(
-            ReservationBlock.day >= from_,
-            ReservationBlock.day <= to,
-            ReservationBlock.removed_at.is_(None),
-        )
-        .order_by(ReservationBlock.day, ReservationBlock.from_time)
-    )
-    return BlockListOut(items=[_block_out(b) for b in rows.scalars()])
+    return await configure.list_blocks(scope.session, ctx, from_, to, max_days=MAX_RANGE_DAYS)
 
 
 @router.post("/blocks", response_model=BlockCreatedOut, status_code=201)
@@ -1246,44 +954,15 @@ async def create_block(
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> BlockCreatedOut:
     ctx = await _ctx(scope)
-    _need(ctx, "capacity")
-    a, b = _hm(body.from_), _hm(body.until)
-    if b < a:
-        raise HTTPException(status_code=422, detail={"code": "invalid", "field": "until"})
-    prior = await _idem(redis, scope, "block", idempotency_key)
-    block = await scope.session.get(ReservationBlock, prior) if prior else None
-    if block is None:
-        block = ReservationBlock(
-            tenant_id=ctx.tenant_id,
-            day=body.date,
-            from_time=a,
-            until_time=b,
-            label=body.label.strip(),
-            created_by_name=_actor(scope).name,
-        )
-        scope.session.add(block)
-        await scope.session.flush()
-        await _remember(redis, scope, "block", idempotency_key, block.id)
-    lo, hi = ctx.at(body.date, a), ctx.at(body.date, b)
-    overlapping = await scope.session.scalar(
-        sa.select(sa.func.count())
-        .select_from(Reservation)
-        .where(
-            Reservation.status.in_(("pending", "confirmed", "arrived")),
-            Reservation.starts_at >= lo,
-            Reservation.starts_at <= hi,
-        )
+    return await configure.create_block(
+        scope.session, redis, ctx, _who(scope), body, idempotency_key
     )
-    return BlockCreatedOut(block=_block_out(block), overlapping_bookings=int(overlapping or 0))
 
 
 @router.post("/blocks/{block_id}/remove", status_code=204)
 async def remove_block(block_id: uuid.UUID, scope: LiteScope = Depends(SCOPE)) -> Response:
-    block = await scope.session.get(ReservationBlock, block_id)
-    if block is None:
-        raise HTTPException(status_code=404, detail="Not found")
-    if block.removed_at is None:
-        block.removed_at = _now()
+    ctx = await _ctx(scope)
+    await configure.remove_block(scope.session, ctx, _who(scope), block_id)
     return Response(status_code=204)
 
 
@@ -1391,7 +1070,7 @@ async def add_waitlist(
     phone_by = _may_pick(scope, body.customer_id)
     ctx = await _ctx(scope)
     now = _now()
-    prior = await _idem(redis, scope, "waitlist", idempotency_key)
+    prior = await _idem(redis, ctx, "waitlist", idempotency_key)
     entry = await scope.session.get(ReservationWaitlist, prior) if prior else None
     kept = False
     if entry is None:
@@ -1420,7 +1099,7 @@ async def add_waitlist(
         except ReservationError as exc:
             _raise(exc)
         kept = new.phone_kept_on_booking
-        await _remember(redis, scope, "waitlist", idempotency_key, entry.id)
+        await _remember(redis, ctx, "waitlist", idempotency_key, entry.id)
     out = await _entry_out(scope, ctx, entry, now)
     out["phone_kept_on_booking"] = kept
     return WaitlistEntryOut.model_validate(out)

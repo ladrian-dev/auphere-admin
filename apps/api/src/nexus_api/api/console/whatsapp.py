@@ -40,6 +40,7 @@ from nexus_api.api.deps import get_redis
 from nexus_api.db.models import ChannelSignupLink
 from nexus_api.services.channel_quota import count_connected_channels, is_reconnect
 from nexus_api.services.channel_signup_links import (
+    CHANNELS,
     link_state,
     mint_link,
     recent_links,
@@ -225,6 +226,8 @@ async def revoke_whatsapp_signup_link(
     scope: ClientScope = Depends(client_scope("channels:write")),
 ) -> None:
     link = await scope.session.get(ChannelSignupLink, link_id)
-    if link is None or link.tenant_id != scope.tenant.id:
+    # Spec 097: a professional's calendar link is not a channel link: it is
+    # revoked from their row in Negocio > Equipo, with its own permission.
+    if link is None or link.tenant_id != scope.tenant.id or link.channel not in CHANNELS:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="unknown_link")
     await revoke_link(scope.session, link, actor=scope.principal.actor)

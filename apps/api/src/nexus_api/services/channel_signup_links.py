@@ -38,9 +38,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexus_api.config import get_settings
 from nexus_api.db.models import (
     CHANNEL_SIGNUP_LINK_TTL,
+    AuditLog,
     Channel,
     ChannelSignupLink,
     Partner,
+    ReservationStaff,
     Tenant,
 )
 from nexus_api.repositories.audit import AuditRepository
@@ -62,6 +64,11 @@ META_SOCIAL_CHANNELS = ("instagram", "messenger")
 #: The only mode of an Instagram or Messenger link: the owner signs in to Meta
 #: and picks how on their page (spec 085, 1.3 and 2.2).
 META_LOGIN = "meta_login"
+#: Spec 097: a professional's Google Calendar. Not in :data:`CHANNELS` on
+#: purpose — it has its own mint (:func:`mint_calendar_link`), with the
+#: professional, and no channel route can make one.
+CALENDAR = "calendar"
+GOOGLE_CALENDAR = "google_calendar"
 
 
 def hash_token(token: str) -> str:
@@ -224,12 +231,21 @@ async def live_links(
 
 
 async def recent_links(
-    session: AsyncSession, tenant_id: uuid.UUID, *, limit: int = 20
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    *,
+    limit: int = 20,
+    channels: tuple[str, ...] = CHANNELS,
 ) -> list[ChannelSignupLink]:
+    """The client's latest links of ``channels`` — by default the three that
+    connect a channel: a professional's calendar link is not one (spec 097)."""
     rows = (
         await session.execute(
             sa.select(ChannelSignupLink)
-            .where(ChannelSignupLink.tenant_id == tenant_id)
+            .where(
+                ChannelSignupLink.tenant_id == tenant_id,
+                ChannelSignupLink.channel.in_(channels),
+            )
             .order_by(ChannelSignupLink.created_at.desc())
             .limit(limit)
         )
@@ -244,6 +260,20 @@ async def revoke_link(
     if link.revoked_at is not None or link.consumed_at is not None:
         return False
     link.revoked_at = datetime.now(UTC)
+    if link.channel == CALENDAR and link.staff_id is not None:
+        # Spec 097: a professional's link speaks of that professional, not of WhatsApp.
+        await AuditRepository(session).record(
+            actor=actor,
+            action="reservations.calendar_link_revoked",
+            target=f"reservation_staff:{link.staff_id}",
+            before=None,
+            after={
+                "link_id": str(link.id),
+                "reason": reason,
+                "staff": await _staff_name(session, link.staff_id),
+            },
+        )
+        return True
     await AuditRepository(session).record(
         actor=actor,
         action="channel.signup_link.revoked",
@@ -252,6 +282,182 @@ async def revoke_link(
         after={"link_id": str(link.id), "reason": reason},
     )
     return True
+
+
+async def _staff_name(session: AsyncSession, staff_id: uuid.UUID) -> str:
+    member = await session.get(ReservationStaff, staff_id)
+    return member.name if member is not None else ""
+
+
+# ── Spec 097: a professional's calendar ──────────────────────────────────────
+
+
+async def _unfinished_staff_links(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    staff_id: uuid.UUID,
+    *,
+    skip_locked: bool = False,
+) -> list[ChannelSignupLink]:
+    """The professional's links nobody used nor revoked, expired or not: an
+    expired one still holds the one-live index (it cannot test ``now()``).
+    ``skip_locked``: one another transaction holds is left to it."""
+    rows = (
+        await session.execute(
+            sa.select(ChannelSignupLink)
+            .where(
+                ChannelSignupLink.tenant_id == tenant_id,
+                ChannelSignupLink.staff_id == staff_id,
+                ChannelSignupLink.channel == CALENDAR,
+                ChannelSignupLink.revoked_at.is_(None),
+                ChannelSignupLink.consumed_at.is_(None),
+            )
+            .with_for_update(skip_locked=skip_locked)
+        )
+    ).scalars()
+    return list(rows)
+
+
+async def mint_calendar_link(
+    session: AsyncSession, *, tenant_id: uuid.UUID, staff_id: uuid.UUID, actor: str
+) -> MintedLink:
+    """A link for one professional to connect their own Google Calendar (spec
+    097, requisito 7): 7 days, one use, can be revoked. Whoever asks for it
+    (the partner or the client) copies it and sends it.
+
+    One live link per professional (7.2): the earlier ones of that
+    professional are put away here, each with its audit row. The channel links
+    of the client are not touched, nor the other professionals'. The rules of
+    *whether* one may be minted (a healthy connection, the provider) belong to
+    the caller (``services/reservations/configure``)."""
+    now = datetime.now(UTC)
+    for earlier in await _unfinished_staff_links(session, tenant_id, staff_id):
+        await revoke_link(
+            session,
+            earlier,
+            actor=actor,
+            reason="expired" if earlier.expires_at <= now else "replaced",
+        )
+    token = secrets.token_urlsafe(32)
+    link = ChannelSignupLink(
+        tenant_id=tenant_id,
+        token_hash=hash_token(token),
+        channel=CALENDAR,
+        mode=GOOGLE_CALENDAR,
+        created_by=actor,
+        expires_at=now + CHANNEL_SIGNUP_LINK_TTL,
+        staff_id=staff_id,
+    )
+    session.add(link)
+    await session.flush()
+    await AuditRepository(session).record(
+        actor=actor,
+        action="reservations.calendar_link_created",
+        target=f"reservation_staff:{staff_id}",
+        before=None,
+        after={
+            "link_id": str(link.id),
+            "staff": await _staff_name(session, staff_id),
+            "expires_at": link.expires_at.isoformat(),
+        },
+    )
+    return MintedLink(link=link, token=token, url=link_url(token, CALENDAR))
+
+
+async def live_staff_links(
+    session: AsyncSession, tenant_id: uuid.UUID
+) -> dict[uuid.UUID, ChannelSignupLink]:
+    """``staff_id`` → their link that still works, for the professional's row:
+    when it expires and who asked for it (7.3). Read only, no lock."""
+    rows = (
+        await session.execute(
+            sa.select(ChannelSignupLink).where(
+                ChannelSignupLink.tenant_id == tenant_id,
+                ChannelSignupLink.channel == CALENDAR,
+                ChannelSignupLink.revoked_at.is_(None),
+                ChannelSignupLink.consumed_at.is_(None),
+                ChannelSignupLink.expires_at > datetime.now(UTC),
+            )
+        )
+    ).scalars()
+    return {r.staff_id: r for r in rows if r.staff_id is not None}
+
+
+async def revoke_staff_links(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    staff_id: uuid.UUID,
+    actor: str,
+    reason: str = "revoked",
+) -> int:
+    """Put away the professional's links that were not used: «Anular», and
+    archiving the professional (2.3). How many it put away."""
+    done = 0
+    for link in await _unfinished_staff_links(session, tenant_id, staff_id):
+        done += int(await revoke_link(session, link, actor=actor, reason=reason))
+    return done
+
+
+#: A row connected before spec 097 kept who started it: the console says «Auphere».
+_CLOSED_BY_UNKNOWN = "system:reservas_calendar"
+
+
+async def consume_staff_link(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    staff_id: uuid.UUID,
+    account: str | None,
+    skip_locked: bool = False,
+) -> ChannelSignupLink | None:
+    """The professional's row is now connected with a calendar: their live link
+    stops working (data-model.md, research D5), whoever got there — the page, the
+    client's console or the worker's pass. Says which account came in
+    (requisito 10.2). Nothing to consume is no error.
+
+    Spec 097 (T045): only when that link started the connection is it *used*,
+    with the link as the actor. Connected another way (the client's «Ir a
+    Google»), the link is closed — revoked, so its page shows no account — and
+    the trail names whoever started that connection."""
+    now = datetime.now(UTC)
+    live = [
+        link
+        for link in await _unfinished_staff_links(
+            session, tenant_id, staff_id, skip_locked=skip_locked
+        )
+        if link.expires_at > now
+    ]
+    if not live:
+        return None
+    name = await session.scalar(
+        sa.select(ReservationStaff.name).where(ReservationStaff.id == staff_id)
+    )
+    started_by = await session.scalar(
+        sa.text(
+            "SELECT connection_started_by FROM reservation_staff_calendars WHERE staff_id = :s"
+        ),
+        {"s": staff_id},
+    )
+    for link in live:
+        mine = started_by == f"link:{link.id}"
+        if mine:
+            link.consumed_at = now
+        else:
+            link.revoked_at = now
+        session.add(
+            AuditLog(
+                tenant_id=tenant_id,
+                actor=f"link:{link.id}" if mine else (started_by or _CLOSED_BY_UNKNOWN),
+                action="reservations.calendar_link_used"
+                if mine
+                else "reservations.calendar_link_closed",
+                target=f"reservation_staff:{staff_id}",
+                after_json={"staff": name, "account": account},
+            )
+        )
+    await session.flush()
+    return live[0]
 
 
 def link_state(link: ChannelSignupLink | None, now: datetime | None = None) -> str:

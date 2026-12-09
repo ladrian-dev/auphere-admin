@@ -391,7 +391,8 @@ def values(
         ceiling=word(EXEC_MODE, after.get("ceiling"), lang),
         teammate=after.get("teammate") or _say("unknown", lang),
         reason=word(REASON, after.get("reason"), lang),
-        account=after.get("display_name") or _say("unknown", lang),
+        # Spec 097: la cuenta de Google que entró por un enlace del calendario.
+        account=after.get("display_name") or after.get("account") or _say("unknown", lang),
         cost=_usd(after.get("cost_usd_total", after.get("spent_usd")), lang),
         threshold=_usd(after.get("threshold_usd", after.get("limit_usd")), lang),
         day=_date(after.get("day"), lang),
