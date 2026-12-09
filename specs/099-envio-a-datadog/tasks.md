@@ -112,8 +112,8 @@
   - el principal es la cuenta `464622532012`, con identificador externo.
 
   Y `test_099_aurora_logs_clean.py`: el grupo de clúster lleva los tres parámetros de R20 y la retención de 1 día. Las dos en rojo. _Requisitos: 7.1–7.7, 12.3, 12.6_
-- [ ] T026 [US5] `50-datadog/integration_aws.tf`, según R13 y R15. `apply` solo de la integración, con la comprobación de quickstart §2. Si eu-south-2 no da datos, aplicar la alternativa de R13 y anotarla aquí. _Requisitos: 7.1–7.4_
-  - **Datadog usa el rol desde las 15:16 UTC** y recorre eu-south-2 (ECS, RDS, ELB, ElastiCache, etiquetas). Falta ver la serie de RDS en Datadog.
+- [X] T026 [US5] `50-datadog/integration_aws.tf`, según R13 y R15. `apply` solo de la integración, con la comprobación de quickstart §2. Si eu-south-2 no da datos, aplicar la alternativa de R13 y anotarla aquí. _Requisitos: 7.1–7.4_
+  - **Comprobada el 2026-12-09 (quickstart §2):** 208 métricas `aws.*` desde las ~15:25 UTC; `aws.rds.cpuutilization` agrupada por `environment,region` da una sola serie, `staging, eu-south-2`, sin ninguna de prod. eu-south-2 funciona: la alternativa de R13 no hace falta. CloudTrail no registra en el historial las lecturas de CloudWatch del rol.
   - **Aplicada el 2026-12-09 en `shared`, con `-target` sobre la cuenta y la política** (crea también el bucket del archivo). El primer `apply` falló con 400: la API exige `resource_types` en cada filtro por etiquetas; va `["*"]`, con su prueba. Falta la comprobación de quickstart §2 (métricas de eu-south-2 en Datadog) antes de marcarla.
 - [X] T027 [US5] `10-data/aurora.tf`: los parámetros y el grupo importado con 1 día. `apply` en staging, con la comprobación de quickstart §3. _Requisitos: 7.5, 7.7_
   - **Aplicada en staging el 2026-12-09** con `-target` (sin la regla `expire-media`): los tres parámetros con `Source = user` y el grupo importado con 1 día. Falta la consulta lenta de prueba (quickstart §3).
