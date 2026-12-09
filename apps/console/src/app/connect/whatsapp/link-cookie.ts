@@ -20,8 +20,9 @@ export function isSocialLinkKind(kind: string): kind is SocialLinkKind {
 /**
  * Spec 085 (R8): one cookie per channel, so two links open in the same
  * browser — WhatsApp's and Instagram's — do not overwrite each other.
- * WhatsApp's keeps its name.
+ * WhatsApp's keeps its name. Spec 097: a professional's calendar link has its
+ * own too (`/connect/calendar`); it is not one of Meta's channels.
  */
-export function ownerLinkCookie(channel: "whatsapp" | SocialLinkKind): string {
+export function ownerLinkCookie(channel: "whatsapp" | SocialLinkKind | "calendar"): string {
   return channel === "whatsapp" ? OWNER_LINK_COOKIE : `${OWNER_LINK_COOKIE}_${channel}`;
 }
