@@ -508,7 +508,7 @@ async def test_a_professional_never_gets_the_centers_calendar(
 
 
 @pytest.mark.parametrize("slug", ["a", "spa-jemma", "center", "a-center", "x1-staff-2", "b-c"])
-def test_the_center_identity_never_matches_another_identity(slug: str) -> None:
+async def test_the_center_identity_never_matches_another_identity(slug: str) -> None:
     """Un slug válido no lleva guion bajo (``_SLUG_RE``): ``tenant_<slug>_center`` no puede ser
     la identidad del negocio ni la de un profesional, de este cliente o de otro."""
     import re

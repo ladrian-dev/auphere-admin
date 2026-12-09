@@ -113,7 +113,7 @@ STATEMENTS = (
     """,
     """
     CREATE TABLE reservation_center_events (
-        tenant_id uuid NOT NULL,
+        tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
         reservation_id uuid NOT NULL,
         calendar_id varchar(255) NOT NULL,
         event_id varchar(255) NOT NULL,

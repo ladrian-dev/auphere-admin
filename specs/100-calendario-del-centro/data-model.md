@@ -57,7 +57,7 @@ Son los nombres y tipos de `reservation_staff_calendars` (0174 y 0228), para que
 
 | Columna | Tipo | Reglas |
 |---|---|---|
-| `tenant_id` | `uuid` | |
+| `tenant_id` | `uuid` | Clave ajena a `tenants(id) ON DELETE CASCADE`, como las demás tablas por cliente (barrido de `test_22_tenant_delete_leaves_nothing.py`). |
 | `reservation_id` | `uuid` | Clave primaria `(tenant_id, reservation_id)`. Clave ajena compuesta a `reservations (tenant_id, id) ON DELETE CASCADE`. |
 | `calendar_id` | `text` | El calendario donde se escribió. Si no es el del centro, hay que moverlo (6.5). |
 | `event_id` | `text` | El id de Google, o `UNKNOWN_EVENT` si el proveedor no lo devolvió. |
