@@ -604,9 +604,9 @@ def test_without_an_explicit_key_the_settings_key_is_used() -> None:
 SPEED_LINES = 10_000
 SPEED_ROUNDS = 5
 #: Cuántas veces la cadena de antes puede costar una línea de la nueva. Medido
-#: el 2026-12-09 en local (ARM): 2,7 veces con Python 3.11 y con 3.12, también
-#: con la máquina cargada. En el runner (x86) está por ver: la prueba deja la
-#: cifra en el junit (``log_line_ratio``) y el tope se ajusta con ella (T064).
+#: el 2026-12-09: 2,7 veces en local (ARM, Python 3.11 y 3.12, también con la
+#: máquina cargada) y 2,96 en el runner de ``ci`` (x86). La prueba deja la
+#: cifra en el junit (``log_line_ratio``) para volver a calibrar (T064).
 SPEED_RATIO_LIMIT = 4.0
 
 
