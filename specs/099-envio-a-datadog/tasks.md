@@ -166,10 +166,10 @@ Ningún hallazgo crítico ni alto.
 - la limpieza de las URL quita las credenciales aunque lleven `/` o `@`.
 
 **Abiertos, antes de prod:**
-- un secreto de Datadog que falte o no sea JSON impide arrancar las siete fuentes, también `migrate`. La rotación debe mantener `{"DD_API_KEY": …}`, y conviene una alarma de tareas que no arrancan;
+- un secreto de Datadog que falte o no sea JSON impide arrancar las siete fuentes, también `migrate`. La rotación debe mantener `{"DD_API_KEY": …}`. **La alarma de tareas que no arrancan está hecha (2026-12-09):** `30-observability/task_launch.tf`, una regla de EventBridge sobre `TaskFailedToStart` que publica en el tema de alertas;
 - el estado de `50-datadog` guarda tres claves. Conviene una clave de aplicación con permisos acotados, y Firehose con su propio secreto `{"api_key": …}`;
 - ~~la imagen del enrutador está fijada por etiqueta, no por digest~~: fijada por digest el 2026-12-09;
-- la lista de etiquetas permitidas no se aplica a las métricas automáticas de FastAPI y SQLAlchemy: falta una `View` del SDK.
+- ~~la lista de etiquetas permitidas no se aplica a las métricas automáticas de FastAPI y SQLAlchemy~~: `otel_metrics.metric_views()` la hace cumplir desde el 2026-12-09.
 
 ## Dependencias
 

@@ -56,6 +56,24 @@ ALLOWED_LABELS: frozenset[str] = frozenset(
     {"channel", "stage", "provider", "type", "model", "code", "surface", "degraded", "stream"}
 )
 
+#: Las etiquetas de las métricas automáticas (FastAPI, SQLAlchemy) que pueden
+#: salir además de ``ALLOWED_LABELS``. ``http.host`` y ``http.target`` no: el
+#: primero lo manda el cliente y el segundo puede llevar un identificador.
+INSTRUMENTATION_LABELS: frozenset[str] = frozenset({"http.method", "http.status_code", "state"})
+
+
+def metric_views() -> list[Any]:
+    """Una vista para todo instrumento: solo salen las etiquetas permitidas.
+
+    Las métricas propias ya solo usan ``ALLOWED_LABELS``; la vista lo hace
+    cumplir también a las de las instrumentaciones (revisión de seguridad del
+    2026-12-09). ADOT solo declara ``stream``, ``provider`` y ``stage``.
+    """
+    from opentelemetry.sdk.metrics.view import View
+
+    return [View(instrument_name="*", attribute_keys=set(ALLOWED_LABELS | INSTRUMENTATION_LABELS))]
+
+
 #: La entrada de métricas OTLP de Datadog EU1 (research R16).
 DATADOG_OTLP_METRICS_ENDPOINT = "https://otlp.datadoghq.eu/v1/metrics"
 
@@ -236,7 +254,9 @@ def install_metrics(service_name: str, *, extra_reader: Any | None = None) -> No
 
             readers.append(PeriodicExportingMetricReader(OTLPMetricExporter()))
         global _provider
-        _provider = MeterProvider(resource=build_resource(service_name), metric_readers=readers)
+        _provider = MeterProvider(
+            resource=build_resource(service_name), metric_readers=readers, views=metric_views()
+        )
         # Best-effort global registration; the SDK only honours the FIRST
         # call per process, which is why ``_meter`` below resolves through
         # the module's own reference instead of the global API — reinstalls

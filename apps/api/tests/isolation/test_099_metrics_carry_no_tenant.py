@@ -153,3 +153,39 @@ def test_export_warnings_leave_once_every_five_minutes() -> None:
     assert gate.filter(record) is False
     clock[0] += 2
     assert gate.filter(record) is True
+
+
+def test_automatic_metrics_keep_only_allowed_labels() -> None:
+    """Las métricas de FastAPI y SQLAlchemy no pasan por ``ALLOWED_LABELS``: la
+    vista del SDK quita lo demás, como ``http.host``, que manda el cliente
+    (revisión de seguridad del 2026-12-09)."""
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+
+    from nexus_api.core import otel_metrics
+
+    reader = InMemoryMetricReader()
+    provider = MeterProvider(metric_readers=[reader], views=otel_metrics.metric_views())
+    counter = provider.get_meter("opentelemetry.instrumentation.fastapi").create_counter(
+        "http.server.active_requests"
+    )
+    counter.add(
+        1,
+        {
+            "http.method": "GET",
+            "http.status_code": 200,
+            "http.host": "evil.example",
+            "http.target": "/v1/tenants/t-123",
+            "tenant_id": "t-123",
+        },
+    )
+    data = reader.get_metrics_data()
+    assert data is not None
+    points = [
+        dict(point.attributes or {})
+        for resource in data.resource_metrics
+        for scope in resource.scope_metrics
+        for metric in scope.metrics
+        for point in metric.data.data_points
+    ]
+    assert points == [{"http.method": "GET", "http.status_code": 200}]

@@ -23,7 +23,8 @@ publican en CloudWatch (`Nexus/Scaling`, `nexus_api/core/scaling_metrics.py`).
 - **Una URL firmada o una credencial.** `strip_url_secrets` las quita
   ([`docs/logs.md`](logs.md), «Las URL»).
 - **Una etiqueta de métrica por negocio, usuario o tarea.** Solo las de
-  `otel_metrics.ALLOWED_LABELS`. Lo vigila
+  `otel_metrics.ALLOWED_LABELS`, más tres de las métricas automáticas
+  (`INSTRUMENTATION_LABELS`); la vista del SDK quita las demás. Lo vigila
   `tests/isolation/test_099_metrics_carry_no_tenant.py`.
 - **Los parámetros de las consultas de Aurora.** `log_parameter_max_length = 0`
   y `log_error_verbosity = terse`, en el grupo de parámetros del clúster.
@@ -36,6 +37,8 @@ En Secrets Manager, creadas a mano en el paso 0 y nunca leídas por una persona:
 |---|---|---|
 | `nexus/staging/datadog`, `nexus/prod/datadog` | `DD_API_KEY` | El enrutador y la app, como secreto de ECS (`valueFrom …:DD_API_KEY::`) |
 | `nexus/shared/datadog-terraform` | `DD_APP_KEY` | El proveedor de Terraform de `50-datadog` |
+
+Un secreto que falte o no sea JSON impide arrancar las tareas (ECS resuelve los secretos antes de arrancar): una regla de `30-observability` (`task_launch.tf`) avisa por el tema de alertas de cada tarea con `TaskFailedToStart`.
 
 `50-datadog` importa los tres (el secreto, no su versión). Para rotar una clave
 se crea una versión nueva en Secrets Manager y se fuerza un despliegue: las
