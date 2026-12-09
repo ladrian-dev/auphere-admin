@@ -308,4 +308,30 @@ Está en `data-model.md` §5:
 - **Los correos de usuarios de la consola y del panel.** Son personas, pero no
   clientes finales.
 
-La segunda red será el Sensitive Data Scanner de Datadog (spec A2 de ADR-051).
+La segunda red es el Sensitive Data Scanner de Datadog (spec 099): tapa en
+Datadog teléfonos, correos, IBAN, tarjetas, DNI y claves que se cuelen. En
+CloudWatch no hay segunda red.
+
+## Las URL
+
+Desde la spec 099, el paso `strip_url_secrets` (detrás de `coerce_values`)
+quita de **toda** URL las credenciales (`usuario:clave@`), la consulta y el
+fragmento, y deja `?…`: una URL de un medio de Meta lleva la firma en la
+consulta y abre el fichero del cliente final. Vale para cualquier campo, también
+`event`, `error.message` y `error.stack`. Si un log necesita citar una URL
+a propósito, `log_pipeline.redact_url(url)` hace lo mismo en origen.
+
+Tampoco salen líneas sueltas: los avisos de `warnings` entran por el logger
+`py.warnings`, LiteLLM no escribe su aviso de depuración, Alembic usa la cadena
+y la tarea de migración escribe JSON (`log_event` en `release.sh`). Un `print`
+en código que corre en las imágenes es un fallo: llega a Datadog sin servicio,
+nivel ni versión.
+
+## Dónde se leen
+
+Hasta la spec 099, solo en CloudWatch (`/nexus/<entorno>/<servicio>`). Con el
+enrutador de logs encendido (`log_router_enabled`, `20-services`), cada línea va
+a **dos** sitios: a CloudWatch, idéntica a la de antes (los filtros de métricas
+de las alarmas siguen casando), y a Datadog EU1, con `service`, `env` y
+`version`. Cómo se enciende, qué se guarda y cómo se apaga:
+[`docs/datadog.md`](datadog.md).
