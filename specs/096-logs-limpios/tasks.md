@@ -526,7 +526,32 @@ T049–T053 van en serie y sin `[P]`: todas tocan `bootstrap.py` o su contrato d
 **Objetivo**: sin líneas de conexión ni estadísticas; los fallos de login se
 siguen viendo. El cambio ya está hecho y aplicado en staging (T013, T014).
 
-- [ ] T054 [US6] Comprobación en staging tras T014: líneas de `/nexus/staging/pgbouncer` en una hora, antes y después (baja ≥ 95 %, CE-007). Una conexión con contraseña equivocada contra pgbouncer deja su línea. Solo se puede medir en staging: en local no hay pgbouncer. Antes de fusionar, lo que se prueba es la configuración (T007), y se acepta así (`quickstart.md` §3). _Requisitos: 6.1, 6.2, 6.3_
+- [X] T054 [US6] Comprobación en staging tras T014: líneas de `/nexus/staging/pgbouncer` en una hora, antes y después (baja ≥ 95 %, CE-007). Una conexión con contraseña equivocada contra pgbouncer deja su línea. Solo se puede medir en staging: en local no hay pgbouncer. Antes de fusionar, lo que se prueba es la configuración (T007), y se acepta así (`quickstart.md` §3). _Requisitos: 6.1, 6.2, 6.3_
+
+  **Hecho (2026-12-09).** Staging corre `nexus-staging-pgbouncer:5` desde el 2026-12-07 a las 22:57 UTC, con las tres variables a `"0"`. La configuración llegó con el `apply` de T014; no espera a la fusión.
+
+  | Ventana (UTC) | Líneas | De ellas, `pooler error` |
+  |---|---|---|
+  | 2026-12-01 07:00 → 2026-12-02 07:00 (antes) | 17.934 | 0 |
+  | 2026-12-08 07:00 → 2026-12-09 07:00 (después) | 138 | 138 |
+
+  - **CE-007: baja del 99,2 % en 24 h.** Hora a hora contra la misma hora de la semana anterior, la peor completa es la de las 04:00 del 2026-12-09: 26 frente a 639, un 95,9 %. La de las 07:00, aún abierta a las 07:56, llevaba 34 frente a 643 (94,7 %), todas `client_login_timeout`.
+  - **Antes**, una hora típica (2026-12-02, 07:00) tenía 643 líneas:
+
+    | Clase | Líneas | Variable |
+    |---|---|---|
+    | `closing because` | 286 | `LOG_DISCONNECTIONS` |
+    | `login attempt` | 275 | `LOG_CONNECTIONS` |
+    | `stats:` | 60 | `LOG_STATS` |
+    | `new connection to server` y `SSL established` del tramo hacia Aurora | 22 | `LOG_CONNECTIONS` |
+
+    Todas desaparecen.
+  - **Lo que queda** son avisos `pooler error: client_login_timeout`, que ya salían antes del cambio (129 el 2026-12-03 y 27 el 2026-12-04). Son errores del pooler y deben seguir, por el 6.3. Si una de sus ráfagas cae en una hora concreta, esa hora puede quedar cerca del 95 %; por eso la cifra de referencia es la de 24 h.
+  - **6.3, el login fallido.** A las 07:55:08 UTC, un `asyncpg.connect` desde la tarea de la API por ECS exec, con usuario `nexus` y una contraseña inventada, contra `pgbouncer.nexus-staging.internal:5432`.
+    - El cliente recibe `password authentication failed`.
+    - pgbouncer escribe `WARNING C-…: nexus/nexus@<ip>:<puerto> pooler error: password authentication failed` a las 07:55:10.
+    - En staging nada vigila esa línea: `db_auth_failures` solo existe en prod y no lee el grupo de pgbouncer.
+  - **Hallazgo, fuera de esta spec.** 165 de los `client_login_timeout` del 2026-12-08 y el 2026-12-09 llevan `(nodb)/(nouser)` y vienen de la IP de la tarea viva del scheduler de staging. Esa tarea corre todavía la imagen de `develop`: abre conexiones que no llegan a autenticarse en 60 s.
 
 **Checkpoint**: CE-007 medido.
 
