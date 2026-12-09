@@ -154,6 +154,8 @@ async def apply_choice(
             # En Aforo no hay profesionales ni panel para soltarlas: nadie podría desconectarlas.
             for row in await calendar_sync.staff_calendars(session):
                 await calendar_sync.disconnect(session, row.staff_id, now=now)
+        # Spec 100 (7.3): the centre's calendar stays, in either mode; from the next pass
+        # its events carry the new mode's title. Nothing here touches it.
         apply_defaults(settings, choice.mode, choice.capacity_kind)
         settings.version += 1
         settings.updated_by = actor

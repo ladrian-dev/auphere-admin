@@ -165,6 +165,9 @@ class SettingsOut(BaseModel):
     #: elige sus avisos con ``confirmation.when`` (5.13).
     notices: NoticesSettings | None = None
     version: int
+    #: Spec 100 (9.1): el calendario del centro, en los dos modos. En la consola del
+    #: partner ``calendar_name`` va nulo (097, 11.3).
+    center_calendar: CalendarStatus = Field(default_factory=lambda: CalendarStatus(status="none"))
 
     # Sin anotación de vuelta a propósito: así el esquema de serialización (el
     # OpenAPI que genera los tipos de la app) sigue siendo el de los campos. No
@@ -729,6 +732,19 @@ class CalendarItemOut(BaseModel):
 
 class StaffCalendarsOut(BaseModel):
     calendars: list[CalendarItemOut]
+
+
+class CenterCalendarsOut(BaseModel):
+    """Spec 100 (5.3, 6.1): los calendarios de la cuenta del centro en los que se puede
+    escribir; ``used_by``, el profesional que ya lo usa."""
+
+    items: list[CalendarItemOut]
+
+
+class CenterCalendarIn(_In):
+    """``null`` desconecta el calendario del centro."""
+
+    calendar_id: str | None = Field(default=None, max_length=255)
 
 
 class CalendarConnectIn(_In):

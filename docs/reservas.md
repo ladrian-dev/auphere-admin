@@ -863,6 +863,56 @@ vacío. Si al crear un evento la respuesta no trae su id, se guarda `?` para no 
 a crearlo, lo dice `.event_without_id`, y la lectura siguiente lo adopta por su marca. El SDK va sin
 reintentos: tras un timeout, repetir una escritura la hace dos veces.
 
+### El calendario del centro (spec 100)
+
+Un Google del negocio con **todas** las reservas vivas (pendientes y confirmadas) de los próximos
+60 días, de cualquier profesional y en los dos modos. Uno por cliente. **Solo refleja**: lo que
+alguien apunte a mano ahí no bloquea nada en Reservas. Complementa el calendario de cada
+profesional, no lo sustituye.
+
+- **Título**, en español: «Corte · Ana (con Marta)» en servicios y «4 personas · Ana» en aforo, con
+  «Por confirmar · » delante si está pendiente. Sin teléfono, correo, notas ni asistentes, y sin
+  avisar a nadie (`send_updates: none`). Va en la zona del negocio. Manda el modo del cliente: al
+  cambiar de modo, la pasada reescribe los títulos.
+- **Marca** `auphere:centro:<id>`, distinta de la de los profesionales (`auphere:reserva:`). La
+  lectura de los profesionales y la del Google del negocio antiguo (023) la ignoran.
+- **Identidad de Composio** `tenant_<slug>_center`, con la misma configuración de Google Calendar.
+  No coincide con `tenant_<slug>` ni con `tenant_<slug>_staff_<id>`.
+- **Tablas:** `reservation_center_calendar` (una fila por cliente) y `reservation_center_events`
+  (la referencia de cada evento, con su huella: un hash del calendario, la hora y el título, sin
+  guardar el texto). Las dos van por tenant, con RLS forzada y FK compuesta. La pasada nunca
+  escribe en `reservations`.
+- **Exclusividad:** un calendario no puede ser a la vez el del centro y el de un profesional.
+  Lo impide la base con un disparador y un candado por cliente, y la API responde 409
+  `calendar_in_use`.
+- **En la pasada** del mismo cron, después de los profesionales y en un *savepoint*: primero
+  quita lo que ya no está como debe, luego lee el calendario (solo los eventos con su marca) y
+  repara (adopta lo suyo, quita duplicados y lo movido o borrado a mano), y al final escribe lo
+  que falta, con un máximo de 100 escrituras. Tiene **90 s** de reloj, y cada llamada a Google se
+  corta con lo que queda de ellos. Así una cuenta colgada no tumba la pasada de los profesionales.
+  Si no termina, `last_error` es `slow` y la pasada siguiente sigue. Un borrado que falla se
+  reintenta en la siguiente y no frena a los demás.
+- **Lo que pasó o está en curso se queda:** una cita pasada, «Llegó» o «Hecha» conserva su
+  evento. «Cancelada» y «No se presentó» lo borran.
+- **Conectar:** con un enlace de 7 días y un solo uso (canal `calendar_center` de
+  `channel_signup_links`, uno vivo por cliente) que manda el partner o el cliente, o con «Ir a
+  Google» desde la consola del cliente. El principal **no se elige solo**: quien conecta elige el
+  calendario, y se recomienda uno solo para las citas.
+- **Ciclo de vida:**
+  - desconectar deja de escribir al momento; la pasada siguiente borra los eventos por venir y
+    revoca. Si ya no puede borrarlos (permiso perdido, o una hora intentándolo), revoca igual;
+  - cambiar de modo y apagar el módulo no lo tocan;
+  - borrar el cliente lo revoca;
+  - un permiso perdido deja la fila en `needs_reauth` y para la escritura.
+- **Auditoría:** `reservations.center_calendar_link_created`, `_link_revoked`, `_link_used`,
+  `_link_closed`, `_connected`, `_chosen` y `_disconnected`. Ninguna lleva la conexión ni la
+  identidad.
+- **El partner** manda el enlace, lo anula, comprueba y desconecta. No ve la lista de
+  calendarios ni el nombre del elegido (097, 11.3), pero sí la cuenta.
+
+**No se ha probado contra Google real.** La forma de `GOOGLECALENDAR_CREATE_EVENT` con
+`timezone` distinto de UTC está sacada del catálogo y de la de «Ocupado»; verificarla en staging.
+
 ## Los datos que dejan reservar
 
 Lo que falla aquí no da un error: da un cliente al que el agente no sabe atender. Por eso se avisa

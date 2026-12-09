@@ -33,6 +33,7 @@ from nexus_api.api.console.lite.reservas_schemas import (
     BlockIn,
     BlockListOut,
     CalendarShareOut,
+    CalendarStatus,
     SettingsOut,
     SettingsPatchIn,
     StaffIn,
@@ -86,7 +87,13 @@ def _version(if_match: str | None) -> int:
 
 @router.get("/settings", response_model=SettingsOut)
 async def read_settings(scope: ClientScope = Depends(READ)) -> SettingsOut:
-    return await configure.settings_out(scope.session, await _ctx(scope))
+    return _partner_view(await configure.settings_out(scope.session, await _ctx(scope)))
+
+
+def _partner_view(out: SettingsOut) -> SettingsOut:
+    """Spec 100 (9.2): the partner sees the centre's state and account, never its calendar."""
+    out.center_calendar.calendar_name = None
+    return out
 
 
 @router.patch(
@@ -104,7 +111,9 @@ async def patch_settings(
 ) -> SettingsOut:
     expected = _version(if_match)
     ctx = await _ctx(scope)
-    return await configure.patch_settings(scope.session, ctx, _who(scope), body, expected=expected)
+    return _partner_view(
+        await configure.patch_settings(scope.session, ctx, _who(scope), body, expected=expected)
+    )
 
 
 # ── equipo ──────────────────────────────────────────────────────────────────
@@ -203,6 +212,52 @@ async def refresh_staff_calendar(
     seconds. The state and the account, never the account's calendars."""
     ctx = await _ctx(scope)
     return await configure.refresh(scope.session, redis, ctx, staff_id)
+
+
+# ── el calendario del centro (spec 100) ─────────────────────────────────────
+#
+# Like a professional's: the link, void it, disconnect and look. Never the list nor
+# the choice (6.4), and never the calendar's name (097, 11.3).
+
+
+@router.post(
+    "/center-calendar/link",
+    response_model=CalendarShareOut,
+    status_code=201,
+    responses={
+        409: {
+            "description": "calendar_already_connected, calendar_disconnecting or "
+            "calendar_unavailable"
+        }
+    },
+)
+async def link_center_calendar(scope: ClientScope = Depends(WRITE)) -> CalendarShareOut:
+    """«Enviar enlace» for the all-bookings calendar (4.1, 4.2)."""
+    ctx = await _ctx(scope)
+    return await configure.center_link(scope.session, ctx, _who(scope))
+
+
+@router.delete("/center-calendar/link", status_code=204)
+async def revoke_center_calendar_link(scope: ClientScope = Depends(WRITE)) -> Response:
+    ctx = await _ctx(scope)
+    await configure.center_revoke_link(scope.session, ctx, _who(scope))
+    return Response(status_code=204)
+
+
+@router.delete("/center-calendar", status_code=204)
+async def disconnect_center_calendar(scope: ClientScope = Depends(WRITE)) -> Response:
+    """7.1; 404 when there is no all-bookings calendar."""
+    ctx = await _ctx(scope)
+    await configure.center_disconnect(scope.session, ctx, _who(scope), must_exist=True)
+    return Response(status_code=204)
+
+
+@router.post("/center-calendar/refresh", response_model=CalendarStatus)
+async def refresh_center_calendar(
+    scope: ClientScope = Depends(WRITE), redis: Redis = Depends(get_redis)
+) -> CalendarStatus:
+    ctx = await _ctx(scope)
+    return await configure.center_refresh(scope.session, redis, ctx, with_calendar_name=False)
 
 
 # ── modo mesas: bloqueos ────────────────────────────────────────────────────

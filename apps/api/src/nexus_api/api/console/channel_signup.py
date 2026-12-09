@@ -54,19 +54,21 @@ from nexus_api.db.models import ChannelSignupLink, Partner, ReservationStaff, Te
 from nexus_api.services import meta_social_service
 from nexus_api.services.channel_signup_links import (
     CALENDAR,
+    CALENDAR_CENTER,
     META_SOCIAL_CHANNELS,
     SocialLinkOutcome,
     announce_connected,
     complete_meta_social_with_link,
     connect_meta_social_with_link,
     connect_with_link,
+    consume_center_link,
     consume_staff_link,
     find_link,
     hash_token,
     link_state,
     require_valid,
 )
-from nexus_api.services.reservations import configure
+from nexus_api.services.reservations import center_calendar, configure
 from nexus_api.services.reservations.calendar import staff_calendar_status
 from nexus_api.services.reservations.calendar_sync import staff_calendar
 
@@ -178,6 +180,8 @@ async def link_info(
         state = link_state(link)
         if link is not None and link.channel == CALENDAR and state in ("valid", "used"):
             return await _calendar_info(link, state)
+        if link is not None and link.channel == CALENDAR_CENTER and state in ("valid", "used"):
+            return await _center_info(link, state)
         if state != "valid" or link is None:
             # The page says why; it never says whose link it was.
             return LinkInfoOut(state=state)
@@ -333,12 +337,15 @@ async def _calendar_info(link: ChannelSignupLink, state: str) -> LinkInfoOut:
         )
 
 
-async def _calendar_link(token: str, redis: Redis) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+async def _calendar_link(token: str, redis: Redis) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID | None]:
     """``(tenant, link, staff)`` of a valid calendar link, or the link's 404/410: nothing
-    reaches the provider with a link that is not valid (13.3)."""
+    reaches the provider with a link that is not valid (13.3). Spec 100: the centre's
+    link has no professional, ``None``."""
     await _limit(redis, token)
     async with get_sessionmaker()() as s, s.begin():
         link = require_valid(await find_link(s, token))
+        if link.channel == CALENDAR_CENTER:
+            return link.tenant_id, link.id, None
         if link.channel != CALENDAR or link.staff_id is None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail={"code": "link_channel_mismatch"}
@@ -369,9 +376,14 @@ async def calendar_start(
     async with get_sessionmaker()() as s, tenant_scoped_session(s, tenant_id):
         require_valid(await _locked(s, link_id))
         ctx = await configure.load(s, tenant_id)
-        redirect_url = await configure.connect(
-            s, ctx, f"link:{link_id}", staff_id, callback_url=back
-        )
+        if staff_id is None:
+            redirect_url = await configure.center_connect(
+                s, ctx, f"link:{link_id}", callback_url=back
+            )
+        else:
+            redirect_url = await configure.connect(
+                s, ctx, f"link:{link_id}", staff_id, callback_url=back
+            )
     return CalendarStartOut(redirect_url=redirect_url)
 
 
@@ -384,6 +396,8 @@ async def calendar_refresh(
     """Back from Google: the professional's pass, now, and how it stands. Connected, the
     link is used; with no calendar to use yet, that account's calendars to pick one."""
     tenant_id, link_id, staff_id = await _calendar_link(token, redis)
+    if staff_id is None:
+        return await _center_refresh(tenant_id, link_id)
     async with get_sessionmaker()() as s, tenant_scoped_session(s, tenant_id):
         require_valid(await _locked(s, link_id))
         ctx = await configure.load(s, tenant_id)
@@ -409,6 +423,8 @@ async def calendar_choose(
     for the account this link brought (T045, decision 4): any other is chosen by
     the client, never through a link the partner may hold."""
     tenant_id, link_id, staff_id = await _calendar_link(token, redis)
+    if staff_id is None:
+        return await _center_choose(tenant_id, link_id, body.calendar_id)
     async with get_sessionmaker()() as s, tenant_scoped_session(s, tenant_id):
         require_valid(await _locked(s, link_id))
         row = await staff_calendar(s, staff_id)
@@ -422,6 +438,77 @@ async def calendar_choose(
         now = await _calendar_now(s, staff_id, link_id)
         await _use(s, tenant_id, staff_id, now)
     return now
+
+
+# ── Spec 100: the all-bookings calendar ──────────────────────────────────────
+
+
+async def _center_now(s: AsyncSession, link_id: uuid.UUID) -> LinkCalendarOut:
+    """How the centre stands, **as this link sees it** (097, T045): another connection
+    without a calendar reads as nothing; connected, without its account. The one this
+    link started shows the account that came in, also while choosing (5.3)."""
+    row = await center_calendar.center_row(s)
+    found = center_calendar.center_status(row, None, with_calendar_name=True)
+    status_ = str(found["status"])
+    if row is None or status_ not in ("needs_calendar", "connected"):
+        return LinkCalendarOut(status=status_)
+    if row.started_by != f"link:{link_id}":
+        return LinkCalendarOut(status="none" if status_ == "needs_calendar" else "connected")
+    return LinkCalendarOut(
+        status=status_,
+        account=found.get("account"),
+        calendar_name=found.get("calendar_name") if status_ == "connected" else None,
+    )
+
+
+async def _center_info(link: ChannelSignupLink, state: str) -> LinkInfoOut:
+    """Like ``_calendar_info``, without a professional: the business and how it stands;
+    used, only how it was left."""
+    tenant_id = link.tenant_id
+    async with get_sessionmaker()() as s, tenant_scoped_session(s, tenant_id):
+        calendar = await _center_now(s, link.id)
+        if state == "used":
+            return LinkInfoOut(state=state, channel=CALENDAR_CENTER, calendar=calendar)
+        tenant = await s.get(Tenant, tenant_id)
+        return LinkInfoOut(
+            state=state,
+            business_name=tenant.name if tenant else None,
+            channel=CALENDAR_CENTER,
+            mode=link.mode,
+            expires_at=link.expires_at,
+            calendar=calendar,
+        )
+
+
+async def _center_refresh(tenant_id: uuid.UUID, link_id: uuid.UUID) -> CalendarRefreshOut:
+    """Back from Google: the centre's part of the pass, now. Choosing is the owner's,
+    never the primary by itself (5.3): the calendars of the connection this link started,
+    each with the professional that uses it."""
+    async with get_sessionmaker()() as s, tenant_scoped_session(s, tenant_id):
+        require_valid(await _locked(s, link_id))
+        ctx = await configure.load(s, tenant_id)
+        await configure.center_sync(s, ctx, timeout=configure.REFRESH_TIMEOUT_SECONDS)
+        now = await _center_now(s, link_id)
+        if now.status == "connected":
+            await consume_center_link(s, tenant_id=tenant_id, account=now.account)
+        calendars = (
+            (await configure.center_options(s, ctx)).items
+            if now.status == "needs_calendar"
+            else None
+        )
+    return CalendarRefreshOut(**now.model_dump(), calendars=calendars)
+
+
+async def _center_choose(
+    tenant_id: uuid.UUID, link_id: uuid.UUID, calendar_id: str
+) -> LinkCalendarOut:
+    async with get_sessionmaker()() as s, tenant_scoped_session(s, tenant_id):
+        require_valid(await _locked(s, link_id))
+        ctx = await configure.load(s, tenant_id)
+        await configure.center_choose(
+            s, ctx, f"link:{link_id}", calendar_id, started_by=f"link:{link_id}"
+        )
+        return await _center_now(s, link_id)
 
 
 # ── Spec 085: Instagram and Messenger ────────────────────────────────────────

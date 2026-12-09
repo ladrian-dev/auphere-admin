@@ -31,6 +31,8 @@ from nexus_api.api.console.lite.reservas_schemas import (
     BlockListOut,
     BlockOut,
     CalendarShareOut,
+    CalendarStatus,
+    CenterCalendarsOut,
     SettingsOut,
     SettingsPatchIn,
     StaffCalendarsOut,
@@ -62,7 +64,7 @@ from nexus_api.services.business_hours import (
     week_label,
     week_of,
 )
-from nexus_api.services.reservations import calendar_sync
+from nexus_api.services.reservations import calendar_sync, center_calendar
 from nexus_api.services.reservations.calendar import staff_calendar_status
 from nexus_api.services.reservations.core import Actor, Ctx, load_ctx, staff_warnings
 from nexus_api.services.reservations.settings import (
@@ -282,6 +284,7 @@ async def settings_out(session: AsyncSession, ctx: Ctx) -> SettingsOut:
             if s.mode == "services"
             else None,
             "version": s.version,
+            "center_calendar": await center_status(session, ctx),
         }
     )
 
@@ -669,6 +672,151 @@ async def calendar_disconnect(
     if must_exist and not had:
         raise HTTPException(status_code=404, detail="Not found")
     return staff_out(ctx, member, await calendars(session, ctx))
+
+
+# ── el calendario del centro (spec 100) ─────────────────────────────────────
+#
+# One per client, in both modes: no ``need("services")``. The partner sends the link,
+# voids it, disconnects and looks; it never lists nor chooses (6.4, 097 11.3).
+
+
+def center_refresh_key(tenant_id: uuid.UUID) -> str:
+    return f"reservas:center:refresh:{tenant_id}"
+
+
+async def center_status(
+    session: AsyncSession, ctx: Ctx, *, with_calendar_name: bool = True
+) -> dict[str, Any]:
+    """Its row on screen (9.1), with its live link."""
+    return center_calendar.center_status(
+        await center_calendar.center_row(session),
+        await signup_links.live_center_link(session, ctx.tenant_id),
+        with_calendar_name=with_calendar_name,
+    )
+
+
+async def center_out(
+    session: AsyncSession, ctx: Ctx, *, with_calendar_name: bool = True
+) -> CalendarStatus:
+    return CalendarStatus.model_validate(
+        await center_status(session, ctx, with_calendar_name=with_calendar_name)
+    )
+
+
+def _center_audit(
+    session: AsyncSession, ctx: Ctx, who: Who | str, action: str, after: dict[str, Any]
+) -> None:
+    """9.4: who did it; never the provider's identity nor the connection."""
+    _audit(session, ctx, who, action, f"reservation_center_calendar:{ctx.tenant_id}", after)
+
+
+async def center_link(session: AsyncSession, ctx: Ctx, who: Who) -> CalendarShareOut:
+    """The 7-day, one-use link to send to the owner (4.1, 4.2). Not with a connection
+    that works (4.4) nor without the provider configured (4.7)."""
+    row = await center_calendar.center_row(session)
+    if row is not None and row.status == calendar_sync.DISCONNECTING:
+        raise HTTPException(status_code=409, detail={"code": "calendar_disconnecting"})
+    if await center_calendar.center_works(session, row):
+        raise HTTPException(status_code=409, detail={"code": "calendar_already_connected"})
+    if not await calendar_sync.default_gateway().configured():
+        raise HTTPException(status_code=409, detail={"code": "calendar_unavailable"})
+    minted = await signup_links.mint_center_link(session, tenant_id=ctx.tenant_id, actor=who.audit)
+    return CalendarShareOut(url=minted.url, expires_at=minted.link.expires_at)
+
+
+async def center_revoke_link(session: AsyncSession, ctx: Ctx, who: Who) -> None:
+    """«Anular». With no live link, nothing."""
+    await signup_links.revoke_center_links(session, tenant_id=ctx.tenant_id, actor=who.audit)
+
+
+async def center_connect(
+    session: AsyncSession, ctx: Ctx, who: Who | str, *, callback_url: str
+) -> str:
+    """The provider's authorization for the centre, with its own identity (4.6). Asked by
+    «Ir a Google» in the client's console and by «Conectar con Google» on the link page."""
+    try:
+        return await center_calendar.start_center(
+            session,
+            ctx,
+            calendar_sync.default_gateway(),
+            callback_url=callback_url,
+            now=_now(),
+            started_by=who.audit if isinstance(who, Who) else who,
+        )
+    except calendar_sync.CalendarError as exc:
+        raise calendar_error(exc) from None
+
+
+async def center_sync(session: AsyncSession, ctx: Ctx, *, timeout: float) -> None:
+    """The centre's part of the pass, small: settle, look and write a few."""
+    try:
+        await asyncio.wait_for(
+            center_calendar.refresh_center(
+                session, ctx, calendar_sync.default_gateway(), now=_now()
+            ),
+            timeout=timeout,
+        )
+    except TimeoutError:
+        raise calendar_error(calendar_sync.CalendarError(409, "calendar_unavailable")) from None
+
+
+async def center_refresh(
+    session: AsyncSession,
+    redis: Redis,
+    ctx: Ctx,
+    *,
+    with_calendar_name: bool = True,
+    timeout: float = REFRESH_TIMEOUT_SECONDS,
+) -> CalendarStatus:
+    """«Comprobar»: at most one look every few seconds."""
+    if await redis.set(center_refresh_key(ctx.tenant_id), "1", nx=True, ex=REFRESH_EVERY_SECONDS):
+        await center_sync(session, ctx, timeout=timeout)
+    return await center_out(session, ctx, with_calendar_name=with_calendar_name)
+
+
+async def center_options(session: AsyncSession, ctx: Ctx) -> CenterCalendarsOut:
+    """The account's calendars, for the client's console only (6.4)."""
+    try:
+        items = await center_calendar.center_calendars(session, calendar_sync.default_gateway())
+    except calendar_sync.CalendarError as exc:
+        raise calendar_error(exc) from None
+    return CenterCalendarsOut.model_validate({"items": items})
+
+
+async def center_choose(
+    session: AsyncSession,
+    ctx: Ctx,
+    who: Who | str,
+    calendar_id: str,
+    *,
+    started_by: str | None = None,
+) -> CalendarStatus:
+    """Choose the centre's calendar (5.4, 6.1, 6.2, 6.5)."""
+    try:
+        await center_calendar.choose_center(
+            session, ctx, calendar_sync.default_gateway(), calendar_id, started_by=started_by
+        )
+    except calendar_sync.CalendarError as exc:
+        raise calendar_error(exc) from None
+    _center_audit(session, ctx, who, "reservations.center_calendar_chosen", {})
+    return await center_out(session, ctx)
+
+
+async def center_disconnect(
+    session: AsyncSession, ctx: Ctx, who: Who, *, must_exist: bool = False
+) -> CalendarStatus:
+    """Stop writing now; the next pass removes what is to come and revokes (7.1).
+    ``must_exist``: without a centre, 404 (the partner)."""
+    row = await center_calendar.center_row(session)
+    if row is None or row.status == calendar_sync.DISCONNECTING:
+        if must_exist:
+            raise HTTPException(status_code=404, detail="Not found")
+        return await center_out(session, ctx)
+    await center_calendar.disconnect_center(session)
+    _center_audit(
+        session, ctx, who, "reservations.center_calendar_disconnected", {"account": row.account}
+    )
+    return await center_out(session, ctx)
 
 
 # ── bloqueos (Aforo) ────────────────────────────────────────────────────────

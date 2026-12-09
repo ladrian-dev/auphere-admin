@@ -712,6 +712,12 @@ cliente en un modo, para que su consola y su agente trabajen de esa forma.
 > profesional conecta la suya (requisito 12). R10.5 pasa de ser el modo con el que
 > nace la herramienta a una garantía en cada capa (requisito 11).
 
+> **Enmienda del 2026-12-09 ([spec 100](../100-calendario-del-centro/spec.md), requisito 2).**
+> R10.3 sigue igual para el calendario de cada profesional: «Ocupado», sin cliente ni servicio. El
+> **calendario del centro**, uno por negocio, lleva en cambio el servicio, el nombre del cliente y
+> el profesional («Corte · Ana (con Marta)»; en aforo, «4 personas · Ana»), nunca el teléfono ni
+> las notas. Lo pidió Luis el 2026-12-09.
+
 ### Requisito 11 — Reservas es la única agenda (enmienda del 2026-11-04)
 
 **Historia de usuario:** Como negocio, quiero que toda cita que tome el agente esté
@@ -849,6 +855,18 @@ ocupadas cuenten, sin que se mezclen.
     de su evento DEBE soltarse para escribir el nuevo: lo de uno NO DEBE tocar a los demás. IF el
     fallo al borrar es otro THEN DEBE esperarse, para no duplicar, y no más de una hora en una reserva
     viva. Lo que quede atrás DEBE reconocerse por su marca y quitarse (13.6).
+
+> **Enmienda del 2026-12-09 ([spec 100](../100-calendario-del-centro/spec.md), requisitos 4, 7 y 8).**
+> El calendario del centro convive con los de los profesionales:
+> - **12.4:** un calendario no puede ser a la vez el del centro y el de un profesional, en ninguno
+>   de los dos sentidos. Lo impide la base (un disparador con candado por cliente) y la respuesta
+>   es 409 `calendar_in_use`, con `used_by: "center"` cuando es del centro.
+> - **12.8:** al borrar el cliente se revocan también la conexión del centro y la anterior.
+> - **12.13:** la lectura del Google del negocio antiguo ignora los eventos con la marca del centro
+>   (`auphere:centro:<id>`), igual que los suyos; y `_settle_marked` de los profesionales no los
+>   toca.
+> - **12.15:** dejar Servicios desconecta a los profesionales, no al centro: el centro sigue en
+>   aforo, con el título del modo nuevo. Con el módulo apagado también sigue escribiendo.
 
 ### Requisito 13 — Lo que cambia en Google vuelve bien (enmienda del 2026-11-04)
 

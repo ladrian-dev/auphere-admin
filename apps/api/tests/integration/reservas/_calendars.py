@@ -53,4 +53,32 @@ async def set_state(tenant_id: uuid.UUID, staff_id: uuid.UUID, **values: object)
         )
 
 
-__all__ = ["connected", "set_state"]
+async def center_connected(
+    tenant_id: uuid.UUID,
+    *,
+    calendar_id: str | None = "centro@group.calendar.google.com",
+    account: str | None = "negocio@gmail.com",
+    status: str = "connected",
+    connection_id: str = "ca_centro",
+) -> None:
+    """Spec 100: el calendario del centro, como lo deja una autorización terminada."""
+    sm = get_sessionmaker()
+    async with sm() as session, tenant_scoped_session(session, tenant_id):
+        await session.execute(
+            sa.text(
+                "INSERT INTO reservation_center_calendar (tenant_id, calendar_id, calendar_name, "
+                "connection_id, connection_user_id, connection_status, account_label) "
+                "VALUES (:t, :c, :c, :ca, :u, :st, :a)"
+            ),
+            {
+                "t": tenant_id,
+                "c": calendar_id,
+                "ca": connection_id,
+                "u": "tenant_x_center",
+                "st": status,
+                "a": account,
+            },
+        )
+
+
+__all__ = ["center_connected", "connected", "set_state"]
