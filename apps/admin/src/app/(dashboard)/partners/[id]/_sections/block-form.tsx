@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { Button } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { blockPartnerLlm } from "../../actions";
 
@@ -32,7 +33,7 @@ export function BlockLlmForm({
     }
     setBusy(true);
     try {
-      const result = await blockPartnerLlm(partnerId, next);
+      const result = await settleAction(blockPartnerLlm(partnerId, next));
       if (!result.ok) {
         toast.error(`No se pudo ${label}`, { description: result.error });
         return;

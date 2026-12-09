@@ -26,6 +26,7 @@ import {
 import type { AgentConfig, ToolWithInstallStatus } from "@/lib/backend";
 import { fullDateTime } from "@/lib/format";
 import { reasonError } from "@/lib/levers";
+import { settleAction } from "@/lib/settle-action";
 
 import { promoteAgentConfigAction, rollbackAgentConfigAction } from "./actions";
 import { AgentEditor, type StageAction } from "./editor";
@@ -180,7 +181,7 @@ export function AgentVersions({
         confirmDisabled={reasonError(promoteReason) !== null}
         onConfirm={async () => {
           if (!publishing) return;
-          const res = await promoteAgentConfigAction(tenantId, publishing.version, promoteReason);
+          const res = await settleAction(promoteAgentConfigAction(tenantId, publishing.version, promoteReason));
           if (!res.ok) return void toast.error("No se pudo publicar", { description: res.error });
           toast.success(`Versión ${publishing.version} publicada`);
           setPublishing(null);
@@ -207,7 +208,7 @@ export function AgentVersions({
         cancelLabel="Cancelar"
         onConfirm={async () => {
           if (!rollingBack) return;
-          const res = await rollbackAgentConfigAction(tenantId, rollingBack.version);
+          const res = await settleAction(rollbackAgentConfigAction(tenantId, rollingBack.version));
           if (!res.ok) return void toast.error("No se pudo revertir", { description: res.error });
           toast.success(`Revertido a la versión ${rollingBack.version}`);
           setRollingBack(null);

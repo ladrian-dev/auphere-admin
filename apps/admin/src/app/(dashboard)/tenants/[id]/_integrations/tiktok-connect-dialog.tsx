@@ -35,6 +35,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { tiktokAuthorizeUrlAction } from "./setup-actions";
 
@@ -50,7 +51,7 @@ export function TikTokConnectDialog({ tenantId, alreadyConnected = false }: Prop
   async function startAuthorization() {
     setBusy(true);
     try {
-      const result = await tiktokAuthorizeUrlAction(tenantId);
+      const result = await settleAction(tiktokAuthorizeUrlAction(tenantId));
       if (!result.ok) {
         toast.error("No se pudo iniciar la autorización", {
           description: result.error,

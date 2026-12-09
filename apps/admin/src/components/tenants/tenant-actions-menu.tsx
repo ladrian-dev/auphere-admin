@@ -49,6 +49,7 @@ import {
   setSendOnlyAction,
   setTenantPausedAction,
 } from "@/app/(dashboard)/tenants/actions";
+import { settleAction } from "@/lib/settle-action";
 
 type Variant = "icon" | "labelled";
 
@@ -84,7 +85,7 @@ export function TenantActionsMenu({
   async function onSendOnly() {
     setSendOnlyError(null);
     const next = !sendOnly;
-    const res = await setSendOnlyAction(tenantId, next);
+    const res = await settleAction(setSendOnlyAction(tenantId, next));
     if (!res.ok) {
       setSendOnlyError(res.error);
       return;
@@ -107,9 +108,9 @@ export function TenantActionsMenu({
       // Spec 079 (2.4): archiving is its own action, with its own permission.
       const res =
         next === "archived"
-          ? await archiveTenantAction(tenantId)
+          ? await settleAction(archiveTenantAction(tenantId))
           : next === "active" || next === "paused"
-            ? await setTenantPausedAction(tenantId, next)
+            ? await settleAction(setTenantPausedAction(tenantId, next))
             : ({ ok: false, error: `estado no admitido: ${next}` } as const);
       if (!res.ok) {
         toast.error(`No se pudo actualizar: ${res.error}`);
@@ -148,7 +149,7 @@ export function TenantActionsMenu({
   }
   function onDelete() {
     start(async () => {
-      const res = await deleteTenantAction(tenantId);
+      const res = await settleAction(deleteTenantAction(tenantId));
       if (!res.ok) {
         toast.error(`No se pudo eliminar: ${res.error}`);
         return;

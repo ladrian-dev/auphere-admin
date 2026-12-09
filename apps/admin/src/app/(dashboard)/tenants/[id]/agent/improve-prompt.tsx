@@ -38,6 +38,7 @@ import {
   Textarea,
 } from "@nexus/ui";
 import type { ImprovePromptMode, ImprovePromptOut } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { improveAgentPromptAction } from "./actions";
 
@@ -77,11 +78,11 @@ export function ImprovePromptButton({
       return;
     }
     start(async () => {
-      const res = await improveAgentPromptAction(tenantId, {
+      const res = await settleAction(improveAgentPromptAction(tenantId, {
         prompt: currentPrompt,
         mode,
         feedback: feedback.trim() || null,
-      });
+      }));
       if (!res.ok) {
         toast.error(`No se pudo mejorar: ${res.error}`);
         return;

@@ -32,6 +32,7 @@ import {
   type BusinessHoursValue,
 } from "@/components/forms/business-hours-picker";
 import type { MembershipPayer } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { checkSlugAction, createTenantAction, finishSendOnlySetupAction } from "./actions";
 import { DIRECT, sendOnlyPlan } from "./send-only-plan";
@@ -236,8 +237,9 @@ export function NewTenantWizard({
     }
     setSlugStatus({ kind: "checking" });
     const handle = setTimeout(async () => {
-      const result = await checkSlugAction(slugValue);
-      setSlugStatus({ kind: result.available ? "available" : "taken" });
+      // Unanswered, nothing is known: no mark either way (creating it would say so).
+      const result = await settleAction(checkSlugAction(slugValue), () => null);
+      setSlugStatus(result === null ? { kind: "idle" } : { kind: result.available ? "available" : "taken" });
     }, 400);
     return () => clearTimeout(handle);
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -274,7 +276,7 @@ export function NewTenantWizard({
     setSendErrors({});
     setSubmitting(true);
     try {
-      const result = await createTenantAction({
+      const result = await settleAction(createTenantAction({
         slug: values.slug,
         name: values.name,
         plan: values.plan,
@@ -287,7 +289,7 @@ export function NewTenantWizard({
           values.cost_alert_threshold_usd_per_day,
         // Only a send-only client sends the flag: «Con agente» stays as today.
         ...(isSend ? { send_only: true } : {}),
-      });
+      }), (failure) => ({ kind: "error" as const, message: failure.error }));
       if (result.kind === "error") {
         toast.error("No se pudo crear el tenant", {
           description: result.message,
@@ -297,12 +299,9 @@ export function NewTenantWizard({
       if (plan?.ok) {
         // The client exists now: whatever fails next is said and finished
         // from its page, never by creating it again (the slug is taken).
-        let notSaved: string[];
-        try {
-          ({ notSaved } = await finishSendOnlySetupAction(result.tenantId, plan.followUp));
-        } catch {
-          notSaved = ["el partner ni la membresía (la API no respondió)"];
-        }
+        const { notSaved } = await settleAction(finishSendOnlySetupAction(result.tenantId, plan.followUp), () => ({
+          notSaved: ["el partner ni la membresía (la API no respondió)"],
+        }));
         if (notSaved.length > 0) {
           // Stays until closed: it names what the operator still has to do,
           // on the page where it is done.

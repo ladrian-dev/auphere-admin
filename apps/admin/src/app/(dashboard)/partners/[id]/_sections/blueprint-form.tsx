@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@nexus/ui";
 import type { PartnerOut, SeedTemplate } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { updatePartnerAction } from "../../actions";
 
@@ -67,12 +68,12 @@ export function BlueprintForm({
   async function onSubmit(values: FormValues) {
     setSubmitting(true);
     try {
-      const result = await updatePartnerAction(partner.id, {
+      const result = await settleAction(updatePartnerAction(partner.id, {
         default_seed_template:
           values.default_seed_template === NONE ? "" : values.default_seed_template,
         default_connector_slug: values.default_connector_slug,
         auto_activate: values.auto_activate,
-      });
+      }));
       if (!result.ok) {
         toast.error("No se pudo guardar el blueprint", {
           description: result.error,

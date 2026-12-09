@@ -30,6 +30,7 @@ import {
   Input,
 } from "@nexus/ui";
 import type { PromptSnippet, PromptSnippetCategory } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { listPromptLibraryAction } from "./actions";
 
@@ -62,9 +63,9 @@ export function InsertPatternButton({
     setOpen(next);
     if (next && snippets === null) {
       start(async () => {
-        const res = await listPromptLibraryAction({
+        const res = await settleAction(listPromptLibraryAction({
           vertical: vertical ?? undefined,
-        });
+        }));
         if (!res.ok) {
           toast.error(`No se pudieron cargar patrones: ${res.error}`);
           setSnippets([]);

@@ -26,6 +26,7 @@ import {
   Input,
 } from "@nexus/ui";
 import type { TenantAgent } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { createTenantAgentAction } from "./actions";
 
@@ -68,7 +69,7 @@ export function AgentPicker({
   }
 
   async function onSubmit(values: FormValues) {
-    const result = await createTenantAgentAction(tenantId, values.name);
+    const result = await settleAction(createTenantAgentAction(tenantId, values.name));
     if (!result.ok) {
       // The form keeps what was typed: only the reason changes.
       if (result.error === "name_taken") {

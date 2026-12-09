@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { Button } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { resendSignupAction } from "./actions";
 
@@ -35,7 +36,7 @@ export function ResendButton({ signupId, enabled }: { signupId: string; enabled:
         disabled={pending}
         onClick={() =>
           start(async () => {
-            const r = await resendSignupAction(signupId);
+            const r = await settleAction(resendSignupAction(signupId));
             setMsg(r.ok ? "Enlace nuevo enviado" : r.error);
           })
         }

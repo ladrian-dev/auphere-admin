@@ -8,6 +8,7 @@ import { Button, ConfirmDialog, Input, Label } from "@nexus/ui";
 
 import { formatCents } from "@/lib/format";
 import { parseUsdToCents } from "@/lib/money";
+import { settleAction } from "@/lib/settle-action";
 
 import { rechargePartnerWallet } from "../../actions";
 
@@ -35,7 +36,7 @@ export function RechargeWalletForm({ partnerId, purchasedCents }: { partnerId: s
     key.current ??= crypto.randomUUID();
     setBusy(true);
     try {
-      const result = await rechargePartnerWallet(partnerId, amount, key.current);
+      const result = await settleAction(rechargePartnerWallet(partnerId, amount, key.current));
       if (!result.ok) {
         // Same key on the next try: if the first one did land, it is not
         // credited twice.

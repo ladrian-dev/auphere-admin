@@ -23,6 +23,7 @@ import {
 } from "@/app/(dashboard)/connectors/access-actions";
 import { AccessChangeDialog } from "@/components/connectors/access-change-dialog";
 import type { ConnectorAccess, PartnerConnectorState } from "@/lib/backend-connector-access";
+import { settleAction } from "@/lib/settle-action";
 
 type Change =
   | { kind: "default"; enabled: boolean }
@@ -262,8 +263,8 @@ export function ConnectorAccessPanel({
         returnFocus={() => opener.current}
         submit={(reason, confirm) =>
           change!.kind === "default"
-            ? setConnectorDefaultAction(slug, { enabled: change!.enabled, reason, confirm })
-            : setConnectorPartnerStateAction(slug, change!.partnerId, { state: change!.state, reason, confirm })
+            ? settleAction(setConnectorDefaultAction(slug, { enabled: change!.enabled, reason, confirm }))
+            : settleAction(setConnectorPartnerStateAction(slug, change!.partnerId, { state: change!.state, reason, confirm }))
         }
         onDone={() => {
           setChange(null);

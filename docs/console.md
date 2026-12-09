@@ -1025,8 +1025,10 @@ cada cosa.
     alta) pasan un segundo argumento que dice qué es para ellas no tener
     respuesta.
   - **Toda llamada a una acción desde el navegador va envuelta.** La regla de
-    lint `console/settle-server-actions` (`eslint/settle-server-actions.mjs`) lo
-    pide. Una acción es lo que se importa de un módulo `"use server"`, llamada
+    lint `nexus-ui/settle-server-actions` lo pide. Vive en `@nexus/ui/eslint`
+    (`packages/ui/eslint/settle-server-actions.js`) desde el 2026-12-09, porque
+    el panel la usa igual (`docs/admin.md`). Cada aplicación la enciende con su
+    `srcDir`. Una acción es lo que se importa de un módulo `"use server"`, llamada
     directamente, por un espacio de nombres o con `(inyectada ?? acción)(…)`.
     Tiene corrector: con `eslint --fix` envolvió las 359 llamadas que había.
   - Lo que la regla no ve se envuelve a mano: una acción que llega por props

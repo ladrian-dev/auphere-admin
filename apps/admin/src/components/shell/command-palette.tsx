@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 
 import { Button, CommandPalette, ShortcutKbd, filterCommandItems, type CommandItem } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { allNavItems } from "./nav";
 import { loadSearchIndexAction, type SearchIndex } from "./search-actions";
@@ -25,14 +26,15 @@ export function AdminCommandPalette() {
     if (requested.current) return;
     requested.current = true;
     setLoading(true);
-    loadSearchIndexAction()
+    settleAction(loadSearchIndexAction(), () => null)
       .then((res) => {
+        if (res === null) {
+          requested.current = false;
+          setError("No se pudo cargar la búsqueda. Las vistas siguen disponibles.");
+          return;
+        }
         setIndex(res.index);
         setError(res.partial ? "Parte de la búsqueda no respondió; lo que ves es lo que sí cargó." : null);
-      })
-      .catch(() => {
-        requested.current = false;
-        setError("No se pudo cargar la búsqueda. Las vistas siguen disponibles.");
       })
       .finally(() => setLoading(false));
   }, []);

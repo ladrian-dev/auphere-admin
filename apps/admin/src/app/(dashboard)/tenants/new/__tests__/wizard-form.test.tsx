@@ -15,7 +15,11 @@ vi.mock("../actions", () => ({
   checkSlugAction: () => Promise.resolve({ available: true }),
   finishSendOnlySetupAction: (...a: unknown[]) => finish(...a),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace, back: vi.fn(), refresh }) }));
+// The rest of the module stays real: `settleAction` asks it what a rejection was.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ replace, back: vi.fn(), refresh }),
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const partners = [{ id: "p1", name: "Agencia Sur" }];

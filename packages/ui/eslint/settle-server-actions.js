@@ -1,6 +1,7 @@
 /**
- * console/settle-server-actions — a Server Action called from the browser goes
- * through `settleAction(...)` (AU-5, 2026-12-08).
+ * nexus-ui/settle-server-actions — a Server Action called from the browser goes
+ * through `settleAction(...)` (AU-5, 2026-12-08; shared with the operator panel
+ * on 2026-12-09, bug panel-sin-settle-action).
  *
  * `run()` keeps what fails inside the action, on the server, as `{ ok: false }`.
  * What fails before it gets there (no network, an error page from the edge, a
@@ -16,16 +17,18 @@
  * action>`, `useActionState`, a prop); whoever receives it and calls it wraps
  * it by hand.
  *
- * The fix wraps the call and adds the import. Plain JS, like `@nexus/ui/eslint`,
- * so `eslint.config.mjs` loads it as is.
+ * The fix wraps the call and adds `import { settleAction } from
+ * "@/lib/settle-action"`: each Next app keeps its own `settleAction`, because
+ * what a failure looks like is the app's (`docs/console.md`, `docs/admin.md`).
+ *
+ * Option `srcDir` (required): the absolute path the app's `@/` alias points
+ * at, so `@/app/…/actions` can be read to see whether it is `"use server"`.
+ * Not in `recommended`: only the Next apps have Server Actions.
  */
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const CONSOLE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SRC = path.join(CONSOLE_ROOT, "src");
 const CANDIDATES = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"];
 const SETTLE = "settleAction";
 const SETTLE_IMPORT = `import { ${SETTLE} } from "@/lib/settle-action";`;
@@ -50,9 +53,9 @@ function isServerModule(file) {
 }
 
 /** The `"use server"` module `source` points at, seen from `filename`, or null. */
-function serverModule(source, filename) {
+function serverModule(source, filename, srcDir) {
   let base;
-  if (source.startsWith("@/")) base = path.join(SRC, source.slice(2));
+  if (source.startsWith("@/")) base = path.join(srcDir, source.slice(2));
   else if (source.startsWith("./") || source.startsWith("../")) base = path.resolve(path.dirname(filename), source);
   else return null;
   for (const ext of CANDIDATES) {
@@ -85,7 +88,14 @@ const settleServerActions = {
     type: "problem",
     fixable: "code",
     docs: { description: "Call Server Actions from the browser through settleAction()" },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: { srcDir: { type: "string" } },
+        required: ["srcDir"],
+        additionalProperties: false,
+      },
+    ],
     messages: {
       unsettled:
         "Call the Server Action `{{name}}` through settleAction(…): from the browser it can reject before it reaches the server, and the caller's !res.ok branch never runs (AU-5).",
@@ -94,6 +104,8 @@ const settleServerActions = {
   create(context) {
     const sourceCode = context.sourceCode;
     const filename = context.filename;
+    const srcDir = context.options[0]?.srcDir;
+    if (!srcDir) throw new Error("nexus-ui/settle-server-actions needs { srcDir }: the folder the app's @/ alias points at");
     return {
       Program(program) {
         if (hasDirective(program, "use server")) return;
@@ -124,7 +136,7 @@ const settleServerActions = {
 
         for (const decl of imports) {
           if (decl.importKind === "type") continue;
-          if (!serverModule(String(decl.source.value), filename)) continue;
+          if (!serverModule(String(decl.source.value), filename, srcDir)) continue;
           for (const spec of decl.specifiers) {
             if (spec.type === "ImportSpecifier" && spec.importKind === "type") continue;
             for (const variable of sourceCode.getDeclaredVariables(spec)) {
@@ -157,9 +169,4 @@ const settleServerActions = {
   },
 };
 
-const plugin = {
-  meta: { name: "console-eslint", version: "0.1.0" },
-  rules: { "settle-server-actions": settleServerActions },
-};
-
-export default plugin;
+export default settleServerActions;

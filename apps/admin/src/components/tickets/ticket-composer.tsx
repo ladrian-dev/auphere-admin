@@ -9,6 +9,7 @@ import { ImageTooLarge, normalizeImage } from "@nexus/ui/lib/normalize-image";
 
 import { addTicketNoteAction, replyTicketAction } from "@/app/(dashboard)/tickets/actions";
 import { BODY_MAX, IMAGE_TYPES, MAX_IMAGES } from "@/lib/tickets";
+import { settleAction } from "@/lib/settle-action";
 
 type Mode = "reply" | "note";
 
@@ -149,12 +150,12 @@ export function TicketComposer({ ticketRef, canReply }: { ticketRef: string; can
     try {
       const result =
         active === "reply"
-          ? await replyTicketAction(
+          ? await settleAction(replyTicketAction(
               ticketRef,
               text,
               images.flatMap((i) => (i.id ? [i.id] : [])),
-            )
-          : await addTicketNoteAction(ticketRef, text);
+            ))
+          : await settleAction(addTicketNoteAction(ticketRef, text));
       if (!result.ok) {
         setFailure(result.error);
         return;

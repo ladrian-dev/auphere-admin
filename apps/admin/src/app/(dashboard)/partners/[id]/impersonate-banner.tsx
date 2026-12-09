@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle, Button } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { revokeImpersonationAction } from "../actions";
 
@@ -25,7 +26,7 @@ export function ImpersonateBannerView({
   async function onRevoke() {
     setBusy(true);
     try {
-      const result = await revokeImpersonationAction(sessionId);
+      const result = await settleAction(revokeImpersonationAction(sessionId));
       if (!result.ok) {
         toast.error("No se pudo cerrar la impersonación", {
           description: result.error,

@@ -19,6 +19,7 @@ import {
   slaLine,
   statusWord,
 } from "@/lib/tickets";
+import { settleAction } from "@/lib/settle-action";
 
 import { PriorityBars, TicketStatus as StatusPill } from "./ticket-bits";
 
@@ -72,7 +73,7 @@ export function TicketProperties({ ticket, operators, canOperate, now }: Props) 
     setError(null);
     setPending(true);
     try {
-      const result = await patchTicketAction(ticket.ticket_ref, changes);
+      const result = await settleAction(patchTicketAction(ticket.ticket_ref, changes));
       if (!result.ok) {
         setValues(before);
         setError(result.error);
@@ -406,7 +407,7 @@ function ShippedLink({ ticketRef, initial, canOperate }: { ticketRef: string; in
     }
     setBusy(true);
     try {
-      const result = await patchTicketAction(ticketRef, { shipped_url: url || null });
+      const result = await settleAction(patchTicketAction(ticketRef, { shipped_url: url || null }));
       if (!result.ok) setError(result.error);
       else router.refresh();
     } finally {

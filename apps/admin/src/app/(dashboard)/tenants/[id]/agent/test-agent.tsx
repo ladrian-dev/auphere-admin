@@ -41,6 +41,7 @@ import type {
   TestAgentHistoryMessage,
   TestTurnOut,
 } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { testAgentTurnAction } from "./actions";
 
@@ -85,10 +86,10 @@ export function TestAgentButton({ tenantId }: { tenantId: string }) {
     ]);
     setDraft("");
     start(async () => {
-      const res = await testAgentTurnAction(tenantId, {
+      const res = await settleAction(testAgentTurnAction(tenantId, {
         user_message: message,
         history,
-      });
+      }));
       if (!res.ok) {
         toast.error(`No se pudo correr la prueba: ${res.error}`);
         // Restore the draft so the operator doesn't lose what they typed.

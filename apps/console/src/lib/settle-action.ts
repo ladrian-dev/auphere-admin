@@ -35,7 +35,7 @@ function unsettled(err: unknown): UnsettledCall {
 
 /**
  * A Server Action called from the browser, as a result that never throws
- * (AU-5, 2026-12-08). The lint rule `console/settle-server-actions` asks for it
+ * (AU-5, 2026-12-08). The lint rule `nexus-ui/settle-server-actions` asks for it
  * on every call.
  *
  * `run()` (`lib/actions.ts`) keeps what fails inside the action on the server

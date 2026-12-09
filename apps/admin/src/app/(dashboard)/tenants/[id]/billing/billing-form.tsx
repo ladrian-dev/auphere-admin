@@ -14,6 +14,7 @@ import type {
 import { FOCUS_RING } from "@/lib/focus-ring";
 import { blockerText, closedParts, partnerLabels, repairText, slugifyRef } from "@/lib/partner-move";
 import { cn } from "@/lib/utils";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   createBillingPlanAction,
@@ -128,7 +129,7 @@ export function BillingForm({
       };
       const typedRef = ref.trim();
       if (assignTarget && typedRef && typedRef !== proposal) body.external_client_ref = typedRef;
-      const result = await updateTenantBillingAction(tenantId, body);
+      const result = await settleAction(updateTenantBillingAction(tenantId, body));
       if (!result.ok) {
         // The API refuses an assignment with `move_blocked` and its reasons: the field says
         // its own, named, and the notice the rest.
@@ -182,11 +183,11 @@ export function BillingForm({
     }
     setCreatingPlan(true);
     try {
-      const result = await createBillingPlanAction({
+      const result = await settleAction(createBillingPlanAction({
         code: planCode.trim(),
         name: planName.trim(),
         monthly_amount_cents: cents,
-      });
+      }));
       if (!result.ok) {
         toast.error("No se pudo crear el plan", { description: result.error });
         return;

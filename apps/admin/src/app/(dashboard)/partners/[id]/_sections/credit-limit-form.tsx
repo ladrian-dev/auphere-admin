@@ -8,6 +8,7 @@ import { Button, ConfirmDialog, Input, Label } from "@nexus/ui";
 
 import { formatCents } from "@/lib/format";
 import { parseUsdToCents } from "@/lib/money";
+import { settleAction } from "@/lib/settle-action";
 
 import { setPartnerCreditLimitAction } from "../../actions";
 
@@ -65,7 +66,7 @@ export function CreditLimitForm({
         onConfirm={() =>
           new Promise<void>((resolve) =>
             start(async () => {
-              const r = await setPartnerCreditLimitAction(partnerId, cents ?? 0);
+              const r = await settleAction(setPartnerCreditLimitAction(partnerId, cents ?? 0));
               if (r.ok) {
                 toast.success("Línea de crédito guardada.");
                 setConfirm(false);

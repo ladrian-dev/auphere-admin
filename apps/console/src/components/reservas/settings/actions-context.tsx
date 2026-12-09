@@ -42,7 +42,7 @@ type Act<I, T> = (input: I) => Promise<SettingsResult<T>>;
  * «Elegir calendario» (decision 4, spec 9.3).
  *
  * These are Server Actions handed over as values: the lint rule
- * `console/settle-server-actions` cannot see them, so each piece wraps every
+ * `nexus-ui/settle-server-actions` cannot see them, so each piece wraps every
  * call in `settleAction` where it makes it.
  */
 export type ReservasSettingsActions = {

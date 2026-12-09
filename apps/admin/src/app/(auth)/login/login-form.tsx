@@ -6,9 +6,16 @@ import { useFormStatus } from "react-dom";
 
 import { Button, Input, Label } from "@nexus/ui";
 
+import { settleAction } from "@/lib/settle-action";
+
 import { loginAction, type LoginState } from "./actions";
 
 const INITIAL: LoginState = { error: null };
+
+/** The action as the form calls it: a call the server never answered is an error, not a hung form. */
+function signIn(prev: LoginState, formData: FormData): Promise<LoginState> {
+  return settleAction(loginAction(prev, formData), (failure) => ({ error: failure.error }));
+}
 
 function SubmitButton() {
   // ``useFormStatus`` tiene que leerse DENTRO del <form>, por eso es un
@@ -23,7 +30,7 @@ function SubmitButton() {
 
 export function LoginForm({ redirectTo }: { redirectTo: string }) {
   const router = useRouter();
-  const [state, formAction] = useActionState(loginAction, INITIAL);
+  const [state, formAction] = useActionState(signIn, INITIAL);
   // El correo es CONTROLADO y la contraseña no, a propósito. Una acción de
   // servidor hace ``form.reset()`` al terminar, que vacía los campos no
   // controlados: dejar el correo así obligaría a reescribirlo en cada

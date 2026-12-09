@@ -7,6 +7,7 @@ import { Button } from "@nexus/ui";
 
 import type { SignupLink } from "@/lib/backend";
 import { fullDateTime } from "@/lib/format";
+import { settleAction } from "@/lib/settle-action";
 
 import { revokeSignupLinkAction } from "./actions";
 
@@ -30,7 +31,7 @@ export function PendingLinks({ tenantId, links }: { tenantId: string; links: Sig
               disabled={pending}
               onClick={() =>
                 start(async () => {
-                  const r = await revokeSignupLinkAction(tenantId, l.id);
+                  const r = await settleAction(revokeSignupLinkAction(tenantId, l.id));
                   if (r.ok) toast.success("Enlace anulado.");
                   else toast.error("No se pudo anular", { description: r.error });
                 })

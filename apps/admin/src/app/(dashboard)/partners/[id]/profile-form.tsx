@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button, Input, Label } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { updatePartnerAction } from "../actions";
 
@@ -32,7 +33,7 @@ export function ProfileForm({ partnerId, initial }: { partnerId: string; initial
         e.preventDefault();
         if (!dirty) return;
         start(async () => {
-          const r = await updatePartnerAction(partnerId, changes);
+          const r = await settleAction(updatePartnerAction(partnerId, changes));
           if (r.ok) toast.success("Datos del partner guardados");
           else toast.error("No se pudieron guardar", { description: r.error });
         });

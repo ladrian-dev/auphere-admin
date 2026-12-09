@@ -34,6 +34,7 @@ import type {
   PartnerApiKeyType,
 } from "@/lib/backend";
 import { relativeTime } from "@/lib/format";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   createPartnerKeyAction,
@@ -195,13 +196,13 @@ function CreateKeyDialog({
 
   function onSubmit() {
     start(async () => {
-      const res = await createPartnerKeyAction(partnerId, {
+      const res = await settleAction(createPartnerKeyAction(partnerId, {
         type,
         scopes,
         expires_at: expiresAt
           ? new Date(`${expiresAt}T00:00:00Z`).toISOString()
           : null,
-      });
+      }));
       if (!res.ok) {
         toast.error("No se pudo crear la key", { description: res.error });
         return;
@@ -340,11 +341,11 @@ function KeyRowActions({
   function onRotate() {
     if (!graceValid) return;
     start(async () => {
-      const res = await rotatePartnerKeyAction(
+      const res = await settleAction(rotatePartnerKeyAction(
         partnerId,
         apiKey.id,
         graceParsed,
-      );
+      ));
       if (!res.ok) {
         toast.error("No se pudo rotar la key", { description: res.error });
         return;
@@ -360,7 +361,7 @@ function KeyRowActions({
 
   function onRevoke() {
     start(async () => {
-      const res = await revokePartnerKeyAction(partnerId, apiKey.id);
+      const res = await settleAction(revokePartnerKeyAction(partnerId, apiKey.id));
       if (!res.ok) {
         toast.error("No se pudo revocar la key", { description: res.error });
         return;

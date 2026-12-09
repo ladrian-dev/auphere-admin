@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Badge, Button, Input, NativeSelect } from "@nexus/ui";
 
 import type { ConnectorToolMode } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { deleteOverrideAction, putOverrideAction } from "../../_integrations/actions";
 
@@ -60,8 +61,8 @@ function ToolRow({ tenantId, tool }: { tenantId: string; tool: OverrideTool }) {
     start(async () => {
       const r =
         mode === DEFAULT
-          ? await deleteOverrideAction(tenantId, tool.name)
-          : await putOverrideAction(tenantId, tool.name, mode as ConnectorToolMode, reason.trim() || null);
+          ? await settleAction(deleteOverrideAction(tenantId, tool.name))
+          : await settleAction(putOverrideAction(tenantId, tool.name, mode as ConnectorToolMode, reason.trim() || null));
       if (r.ok) toast.success(mode === DEFAULT ? "Vuelve al comportamiento por defecto." : "Permiso guardado.");
       else toast.error("No se pudo guardar el permiso", { description: r.error });
     });

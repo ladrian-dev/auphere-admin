@@ -18,6 +18,7 @@ import {
 } from "@nexus/ui";
 import type { ClientMemberOut, ClientPhoneOut } from "@/lib/backend";
 import { relativeTime } from "@/lib/format";
+import { settleAction } from "@/lib/settle-action";
 
 import { closePhoneAction, listPhonesAction } from "./actions";
 import { PHONE_REASONS } from "./messages";
@@ -50,7 +51,7 @@ export function PhonesDialog({
 
   const fetchPhones = useCallback(
     () =>
-      listPhonesAction(tenantId, memberId).then((res) =>
+      settleAction(listPhonesAction(tenantId, memberId)).then((res) =>
         setLoad(res.ok ? { state: "ready", phones: res.data } : { state: "error", error: res.error }),
       ),
     [tenantId, memberId],
@@ -68,7 +69,7 @@ export function PhonesDialog({
   function close(phone: ClientPhoneOut) {
     setFailed(null);
     startTransition(async () => {
-      const res = await closePhoneAction(tenantId, memberId, phone.id);
+      const res = await settleAction(closePhoneAction(tenantId, memberId, phone.id));
       setConfirming(null);
       if (!res.ok) {
         setFailed(`No se pudo cerrar «${phone.display_name}»: ${res.error}`);

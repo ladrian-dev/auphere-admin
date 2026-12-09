@@ -17,6 +17,7 @@ import {
 } from "@nexus/ui";
 
 import { fullDateTime } from "@/lib/format";
+import { settleAction } from "@/lib/settle-action";
 
 import { createSignupLinkAction } from "../channels/actions";
 
@@ -130,7 +131,7 @@ export function SignupLinkDialog({
                   disabled={pending}
                   onClick={() =>
                     start(async () => {
-                      const r = await createSignupLinkAction(tenantId, mode);
+                      const r = await settleAction(createSignupLinkAction(tenantId, mode));
                       if (r.ok) setLink(r.data);
                       else toast.error("No se pudo crear el enlace", { description: r.error });
                     })

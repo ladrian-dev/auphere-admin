@@ -20,6 +20,7 @@ import {
 } from "@nexus/ui";
 import type { SovereignState } from "@/lib/backend-levers";
 import { REASON_MAX, reasonError } from "@/lib/levers";
+import { settleAction } from "@/lib/settle-action";
 
 import { setSovereignAction } from "./sovereign-actions";
 import { SOVEREIGN_ERRORS, SOVEREIGN_WHAT, sovereignCopy } from "./sovereign";
@@ -57,7 +58,7 @@ export function SovereignCard({ tenantId, clientName, state }: Props) {
     if (why || !state) return;
     setPending(true);
     try {
-      const result = await setSovereignAction(tenantId, { enabled: !state.enabled, reason: reason.trim() });
+      const result = await settleAction(setSovereignAction(tenantId, { enabled: !state.enabled, reason: reason.trim() }));
       if (!result.ok) {
         setFailure(result.error);
         return;

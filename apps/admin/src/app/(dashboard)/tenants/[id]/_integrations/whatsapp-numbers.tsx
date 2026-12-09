@@ -49,6 +49,7 @@ import {
   channelRole,
   type ChannelRole,
 } from "@/lib/channels";
+import { settleAction } from "@/lib/settle-action";
 
 import { updateChannelRoleAction } from "./actions";
 
@@ -193,7 +194,7 @@ function NumberRow({
     successMessage: string,
   ) {
     start(async () => {
-      const r = await updateChannelRoleAction(tenantId, channel.id, body);
+      const r = await settleAction(updateChannelRoleAction(tenantId, channel.id, body));
       if (r.ok) toast.success(successMessage);
       else toast.error(r.error);
     });
