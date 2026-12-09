@@ -280,7 +280,7 @@ async def account_facts(partner_id: uuid.UUID, now: datetime | None = None) -> A
             snapshot.purchased_remaining, await purchased_spent_since(partner_id, since)
         )
     except Exception as exc:  # el emisor tampoco avisa si no lo lee
-        log.warning("attention.account_notice_unreadable", error=type(exc).__name__)
+        log.warning("attention.account_notice_unreadable", error_kind=type(exc).__name__)
         notice = None
     return AccountFacts(
         available_micros=available,
@@ -323,21 +323,21 @@ async def _partner_part(
             build = await build_facts(partner_id)
             out.partner_read.add("build")
         except Exception as exc:
-            log.warning("attention.build_unreadable", error=type(exc).__name__)
+            log.warning("attention.build_unreadable", error_kind=type(exc).__name__)
             broken = True
     if gate is None or gate.account:
         try:
             account = await account_facts(partner_id, now)
             out.partner_read.add("account")
         except Exception as exc:
-            log.warning("attention.account_unreadable", error=type(exc).__name__)
+            log.warning("attention.account_unreadable", error_kind=type(exc).__name__)
             broken = True
     if gate is None or gate.billing:
         try:
             failed = await billing_failed(partner_id)
             out.partner_read.add("billing")
         except Exception as exc:
-            log.warning("attention.billing_unreadable", error=type(exc).__name__)
+            log.warning("attention.billing_unreadable", error_kind=type(exc).__name__)
             broken = True
     if broken:
         out.errors.append("partner")
@@ -367,7 +367,7 @@ async def _clients_part(
         out.details = await client_overview.read_clients((c.tenant_id, c.status) for c in live)
         bags = await client_overview.bags(partner_id, [(c.tenant_id, False) for c in live], now=now)
     except Exception as exc:
-        log.warning("attention.clients_unreadable", error=type(exc).__name__)
+        log.warning("attention.clients_unreadable", error_kind=type(exc).__name__)
         out.errors.append("clients")
         out.clients_failed = True
         out.all_refs = None
@@ -532,7 +532,7 @@ async def resolve_cleared_detached(
             return await _apply_cleared(session, partner_id, listed, refs=wanted, now=now)
     except Exception as exc:
         log.warning(
-            "attention.resolve_failed", partner_id=str(partner_id), error=type(exc).__name__
+            "attention.resolve_failed", partner_id=str(partner_id), error_kind=type(exc).__name__
         )
         return 0
 
@@ -549,7 +549,7 @@ async def resolve_cleared_for_tenant(tenant_id: uuid.UUID) -> int:
                 )
             ).first()
     except Exception as exc:
-        log.warning("attention.resolve_failed", error=type(exc).__name__)
+        log.warning("attention.resolve_failed", error_kind=type(exc).__name__)
         return 0
     if row is None:
         return 0

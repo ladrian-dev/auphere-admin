@@ -207,9 +207,7 @@ async def get_unit_prices(*, force: bool = False) -> dict[str, Decimal]:
             _unit_cached_at = time.monotonic()
             log.info("pricing.unit_prices_loaded", meters=len(_unit_cache))
         except Exception as exc:
-            log.error(
-                "pricing.unit_prices_load_failed", error=str(exc), stale=_unit_cache is not None
-            )
+            log.error("pricing.unit_prices_load_failed", error=exc, stale=_unit_cache is not None)
             if _unit_cache is None:
                 return {}
         return _unit_cache
@@ -325,7 +323,7 @@ def _warn_on_weight_drift(catalog: dict[str, ModelPrice], *, target: Decimal | N
             **({"target": target} if target is not None else {}),
         )
     except Exception as exc:  # pragma: no cover - una comprobación no rompe una carga
-        log.warning("pricing.weight_drift_check_failed", error=str(exc))
+        log.warning("pricing.weight_drift_check_failed", error=exc)
         return
     for drift in drifts:
         (log.error if drift.below_floor else log.warning)(
@@ -401,7 +399,7 @@ async def get_catalog(*, force: bool = False) -> dict[str, ModelPrice]:
             # valorando con tarifas de hace 6 minutos es mejor que dejar de
             # valorar. Sin catálogo previo, se devuelve vacío y las filas
             # entran sin precio — recuperables con el backfill.
-            log.error("pricing.catalog_load_failed", error=str(exc), stale=_cache is not None)
+            log.error("pricing.catalog_load_failed", error=exc, stale=_cache is not None)
             if _cache is None:
                 return {}
         return _cache

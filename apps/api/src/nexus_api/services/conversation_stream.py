@@ -66,5 +66,5 @@ async def publish_conversation_event(
             "conversation_stream.publish_failed",
             conversation_id=str(conversation_id),
             event_name=event,
-            error=str(exc),
+            error=exc,
         )

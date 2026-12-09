@@ -183,38 +183,49 @@ async def isolation_event_drainer(
     task in main). Each event opens a tenant-scoped session so RLS
     inserts succeed. Failures are logged and skipped — never blocking
     the producer.
+
+    Runs through ``run_periodic`` as ``isolation-event-drainer`` (spec 096,
+    research R15 note 3): a pass drains the queue batch by batch until it is
+    empty — no wait while there is work — and ``poll_seconds`` is the wait with
+    the queue empty. With ``stop`` set it ends after the batch in flight, as
+    before. The pass returns ``persisted`` and ``failed``.
     """
+    from nexus_api.core.logging_context import tenant_log_scope
+    from nexus_api.core.periodic import run_periodic
     from nexus_api.core.tenant_context import tenant_scoped_session
     from nexus_api.db.base import get_sessionmaker
     from nexus_api.db.models import IsolationEvent
 
     sm = sessionmaker_factory or get_sessionmaker()
-    log.info("isolation_event_drainer.start")
-    while not stop.is_set():
-        batch = _pop_batch(batch_size)
-        if not batch:
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=poll_seconds)
-            except TimeoutError:
-                continue
-            else:
+
+    async def one_pass() -> dict[str, int]:
+        counts = {"persisted": 0, "failed": 0}
+        while batch := _pop_batch(batch_size):
+            for event in batch:
+                # Spec 096 (2.3): cada evento, con su negocio en los logs.
+                with tenant_log_scope(event.get("tenant_id")):
+                    try:
+                        tenant_id = event["tenant_id"]
+                        async with sm() as session, tenant_scoped_session(session, tenant_id):
+                            row = IsolationEvent(
+                                tenant_id=tenant_id,
+                                metric=event["metric"],
+                                payload=event["payload"],
+                            )
+                            session.add(row)
+                            await session.commit()
+                    except Exception as exc:
+                        counts["failed"] += 1
+                        log.error(
+                            "isolation_events.persist_failed",
+                            error=exc,
+                            metric=event.get("metric"),
+                            tenant_id=str(event.get("tenant_id")),
+                        )
+                    else:
+                        counts["persisted"] += 1
+            if stop.is_set():
                 break
-        for event in batch:
-            try:
-                tenant_id = event["tenant_id"]
-                async with sm() as session, tenant_scoped_session(session, tenant_id):
-                    row = IsolationEvent(
-                        tenant_id=tenant_id,
-                        metric=event["metric"],
-                        payload=event["payload"],
-                    )
-                    session.add(row)
-                    await session.commit()
-            except Exception as exc:
-                log.error(
-                    "isolation_events.persist_failed",
-                    error=str(exc),
-                    metric=event.get("metric"),
-                    tenant_id=str(event.get("tenant_id")),
-                )
-    log.info("isolation_event_drainer.stopped")
+        return counts
+
+    await run_periodic("isolation-event-drainer", poll_seconds, stop, one_pass)

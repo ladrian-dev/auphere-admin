@@ -363,7 +363,7 @@ async def tenant_snapshots(
                         await session.execute(_daily_stmt(trend_start(now, zone), zone))
                     ).all()
             except Exception as exc:
-                log.warning("console_home.snapshot_failed", tenant_id=str(tid), error=str(exc))
+                log.warning("console_home.snapshot_failed", tenant_id=str(tid), error=exc)
                 result.failed.append(tid)
                 return
         result.snapshots[tid] = TenantSnapshot(

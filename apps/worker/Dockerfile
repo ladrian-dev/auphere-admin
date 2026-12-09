@@ -74,6 +74,11 @@ RUN python -m nexus_api.core.litellm_smoke
 # ──────────────────────────────────────────────────────────────────────
 FROM python:3.11-slim AS runtime
 
+# Spec 096 (criterio 5.1): el commit de la imagen, en la ``version`` de cada
+# línea de log. Los despliegues ya lo pasan (como a la de la API).
+ARG NEXUS_GIT_SHA=unknown
+ENV NEXUS_GIT_SHA=$NEXUS_GIT_SHA
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \

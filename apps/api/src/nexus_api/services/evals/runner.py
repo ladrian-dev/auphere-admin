@@ -171,7 +171,7 @@ async def _run_single_case(
             "evals.case.pipeline_failed",
             tenant_id=str(driver.tenant_id),
             case_id=str(case.id),
-            error=str(exc),
+            error=exc,
         )
         return (
             EvalCaseResultStatus.ERROR,

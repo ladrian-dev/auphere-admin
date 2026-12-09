@@ -403,7 +403,7 @@ async def _notify_waiting(mark: WaitingMark) -> None:
                 audience=NotificationAudience.CLIENT,
             )
     except Exception as exc:  # pragma: no cover - el aviso no puede tumbar el escalado
-        log.warning("inbox_lifecycle.notify_failed", error=str(exc))
+        log.warning("inbox_lifecycle.notify_failed", error=exc)
 
 
 async def mark_waiting_handled(
@@ -433,7 +433,7 @@ async def mark_waiting_handled(
         async with get_sessionmaker()() as own, own.begin():
             return await _handle_waiting(own, tenant_id, ids)
     except Exception as exc:  # pragma: no cover - el aviso no puede tumbar la transición
-        log.warning("inbox_lifecycle.handle_failed", error=str(exc))
+        log.warning("inbox_lifecycle.handle_failed", error=exc)
         return 0
 
 

@@ -1009,7 +1009,7 @@ async def announce(
                     )
     except Exception as exc:
         structlog.get_logger(__name__).warning(
-            "channel.announce_failed", tenant_id=str(tenant_id), kind=kind, error=str(exc)
+            "channel.announce_failed", tenant_id=str(tenant_id), kind=kind, error=exc
         )
 
 

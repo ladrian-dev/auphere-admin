@@ -37,7 +37,15 @@ DLQ_STREAM = "nexus:billing:events:dlq"
 
 
 class Skip(Exception):
-    """Nothing to do for this notice. Not an error — acknowledge and move on."""
+    """Nothing to do for this notice. Not an error — acknowledge and move on.
+
+    ``code`` is what the log carries (spec 096): the message may name a
+    session or a price, the code never does.
+    """
+
+    def __init__(self, message: str, *, code: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 async def _tier_for_price(session: Any, price_id: str | None) -> str | None:
@@ -68,7 +76,10 @@ async def apply_invoice_paid(session: Any, *, partner_id: uuid.UUID, invoice: An
 
     tier_code = await _tier_for_price(session, price_id if isinstance(price_id, str) else None)
     if tier_code is None:
-        raise Skip(f"la factura no apunta a ningún nivel conocido (price={price_id!r})")
+        raise Skip(
+            f"la factura no apunta a ningún nivel conocido (price={price_id!r})",
+            code="unknown_tier",
+        )
 
     await grant_tier(
         session,
@@ -121,19 +132,22 @@ async def apply_credit_purchase(session: Any, *, partner_id: uuid.UUID, checkout
     mode = str(field(checkout, "mode") or "")
     kind = str(field(field(checkout, "metadata"), "kind") or "")
     if mode != "payment" or kind != "credit":
-        raise Skip(f"la sesión no es una compra de crédito (mode={mode!r}, kind={kind!r})")
+        raise Skip(
+            f"la sesión no es una compra de crédito (mode={mode!r}, kind={kind!r})",
+            code="not_a_credit_purchase",
+        )
 
     payment_status = str(getattr(checkout, "payment_status", "") or "")
     if payment_status == "unpaid":
-        raise Skip("la sesión está completada pero el pago sigue pendiente")
+        raise Skip("la sesión está completada pero el pago sigue pendiente", code="payment_pending")
 
     session_id = str(getattr(checkout, "id", "") or "")
     if session_id and await already_fulfilled(session, session_id):
-        raise Skip(f"la compra {session_id} ya se acreditó")
+        raise Skip(f"la compra {session_id} ya se acreditó", code="already_credited")
 
     amount_total = int(getattr(checkout, "amount_total", 0) or 0)
     if amount_total <= 0:
-        raise Skip("importe no positivo")
+        raise Skip("importe no positivo", code="non_positive_amount")
 
     # Cents to quota units, at the sold rate. Kept as a single named step so
     # the conversion is greppable when the rate changes.
@@ -153,7 +167,7 @@ async def apply_credit_purchase(session: Any, *, partner_id: uuid.UUID, checkout
         idempotency_key=f"stripe_credit:{session_id or uuid.uuid4()}",
     )
     if result.duplicate:
-        raise Skip(f"la compra {session_id} ya se acreditó")
+        raise Skip(f"la compra {session_id} ya se acreditó", code="already_credited")
     log.info(
         "metering.credit_purchased",
         partner_id=str(partner_id),
@@ -354,7 +368,7 @@ async def drain_once(
                     log.info(
                         "metering.billing_event_skipped",
                         entry_id=entry_id,
-                        reason=str(skip),
+                        reason=skip.code,
                         event_type=fields.get("event_type", ""),
                     )
                     status = "ignored"
@@ -371,7 +385,7 @@ async def drain_once(
                 "metering.billing_event_dead_lettered",
                 entry_id=entry_id,
                 event_type=fields.get("event_type", ""),
-                error=str(exc)[:200],
+                error=exc,
             )
             await xadd_capped(
                 redis,
@@ -424,7 +438,7 @@ async def run_billing_event_consumer(
         # Sin claves del proveedor no hay nada que aplicar, y un bucle girando
         # en vacío solo ensucia los logs. Es el estado de un checkout de
         # desarrollo recién clonado, no una avería.
-        log.info("metering.billing_consumer_disabled", reason=str(exc)[:120])
+        log.info("metering.billing_consumer_disabled", error=exc)
         return
 
     session_factory = get_sessionmaker()
@@ -440,7 +454,7 @@ async def run_billing_event_consumer(
         except Exception as exc:
             # El bucle no muere: un aviso de cobro sin consumidor es la avería
             # que esta tarea existe para cerrar.
-            log.error("metering.billing_consumer_tick_failed", error=str(exc)[:200])
+            log.error("metering.billing_consumer_tick_failed", error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=1.0)
     log.info("metering.billing_consumer_stopped")

@@ -247,7 +247,7 @@ async def meta_connect_owned(
             attempt_register=body.attempt_register,
         )
     except RegisterPhoneError as exc:
-        log.warning("meta.connect_owned.register_phone_failed", reason=str(exc))
+        log.warning("meta.connect_owned.register_phone_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -256,7 +256,7 @@ async def meta_connect_owned(
             ),
         ) from exc
     except SubscribeWebhookError as exc:
-        log.warning("meta.connect_owned.subscribe_webhook_failed", reason=str(exc))
+        log.warning("meta.connect_owned.subscribe_webhook_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -269,8 +269,8 @@ async def meta_connect_owned(
         log.warning(
             "meta.connect_owned.api_error",
             status=exc.status_code,
-            code=exc.code,
-            reason=exc.message,
+            error_code=exc.code,
+            error=exc,
         )
         http_status = (
             status.HTTP_502_BAD_GATEWAY
@@ -416,8 +416,8 @@ async def meta_test_send(
         log.warning(
             "meta.test_send.api_error",
             status=exc.status_code,
-            code=exc.code,
-            reason=exc.message,
+            error_code=exc.code,
+            error=exc,
         )
         http_status = (
             status.HTTP_502_BAD_GATEWAY

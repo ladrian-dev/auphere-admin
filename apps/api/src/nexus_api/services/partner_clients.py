@@ -285,7 +285,7 @@ async def provision_partner_client(
                 log.warning(
                     "partner.promote_publish_failed",
                     tenant_id=str(mapping.tenant_id),
-                    error=str(exc),
+                    error=exc,
                 )
 
     whatsapp = await whatsapp_status(session, mapping.tenant_id)

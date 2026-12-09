@@ -64,7 +64,7 @@ async def billing_webhook(
             secret=settings.billing_webhook_secret,
         )
     except Exception as exc:
-        log.warning("metering.billing_signature_failed", reason=type(exc).__name__)
+        log.warning("metering.billing_signature_failed", error_kind=type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="invalid signature"
         ) from exc

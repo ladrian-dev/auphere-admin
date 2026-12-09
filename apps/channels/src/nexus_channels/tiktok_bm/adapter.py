@@ -197,8 +197,8 @@ class TikTokChannelAdapter:
                     "tiktok.send_image.caption_failed",
                     tenant_id=str(tenant_id),
                     channel_id=str(channel_id),
-                    code=exc.code,
-                    detail=exc.message,
+                    error_code=exc.code,
+                    error=exc,
                 )
         return result
 
@@ -385,9 +385,9 @@ class TikTokChannelAdapter:
             tenant_id=str(tenant_id),
             channel_id=str(channel_id),
             status=exc.status_code,
-            code=exc.code,
+            error_code=exc.code,
             request_id=exc.request_id,
-            detail=exc.message,
+            error=exc,
         )
 
 

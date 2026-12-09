@@ -420,7 +420,7 @@ async def start_run(
     try:
         await jobs_service.enqueue_job(redis, job)
     except Exception as exc:  # la fila es la verdad: caduca y se relanza
-        log.warning("console.tests.enqueue_failed", error=type(exc).__name__)
+        log.warning("console.tests.enqueue_failed", error_kind=type(exc).__name__)
     return out
 
 

@@ -25,6 +25,7 @@ from typing import Any
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.streams import xadd_capped
 from nexus_api.db.models import Channel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -102,29 +103,38 @@ async def drain_once(redis: Any, stream: str, handler: Handler, *, consumer_name
     for raw_id, raw_fields in entries:
         entry_id = raw_id.decode() if isinstance(raw_id, bytes) else str(raw_id)
         fields = decode(raw_fields)
-        try:
-            status = await handler(fields)
-            log.info("coexistence.applied", stream=stream, entry_id=entry_id, status=status)
-        except Exception as exc:
-            log.error(
-                "coexistence.dead_lettered",
-                stream=stream,
-                entry_id=entry_id,
-                tenant_id=fields.get("tenant_id"),
-                error=str(exc)[:200],
-            )
-            await xadd_capped(
-                redis,
-                f"{stream}:dlq",
-                {
-                    **fields,
-                    "dlq_source_stream": stream,
-                    "dlq_source_entry_id": entry_id,
-                    "dlq_error": str(exc)[:500],
-                },
-            )
-        await redis.xack(stream, GROUP, entry_id)
+        # Spec 096 (2.1): el negocio de la entrada, en toda línea que deje.
+        with tenant_log_scope(fields.get("tenant_id")):
+            await _apply(redis, stream, handler, entry_id=entry_id, fields=fields)
     return len(entries)
+
+
+async def _apply(
+    redis: Any, stream: str, handler: Handler, *, entry_id: str, fields: dict[str, str]
+) -> None:
+    """Un evento: aplicarlo (o mandarlo a su DLQ) y acusarlo."""
+    try:
+        status = await handler(fields)
+        log.info("coexistence.applied", stream=stream, entry_id=entry_id, status=status)
+    except Exception as exc:
+        log.error(
+            "coexistence.dead_lettered",
+            stream=stream,
+            entry_id=entry_id,
+            tenant_id=fields.get("tenant_id"),
+            error=exc,
+        )
+        await xadd_capped(
+            redis,
+            f"{stream}:dlq",
+            {
+                **fields,
+                "dlq_source_stream": stream,
+                "dlq_source_entry_id": entry_id,
+                "dlq_error": str(exc)[:500],
+            },
+        )
+    await redis.xack(stream, GROUP, entry_id)
 
 
 async def run_consumer(
@@ -148,7 +158,7 @@ async def run_consumer(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("coexistence.consumer_tick_failed", stream=stream, error=str(exc)[:200])
+            log.error("coexistence.consumer_tick_failed", stream=stream, error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=1.0)
     log.info("coexistence.consumer_stopped", stream=stream)

@@ -55,7 +55,7 @@ async def _check_backlog(
     try:
         summary = await redis.xpending(stream, group)
     except Exception as exc:
-        log.warning("claimer.xpending_failed", stream=stream, error=str(exc))
+        log.warning("claimer.xpending_failed", stream=stream, error=exc)
         return
     pending_count = int(summary.get("pending") or 0) if isinstance(summary, dict) else 0
     oldest_age_s = 0.0
@@ -121,7 +121,7 @@ async def run_stream_claimer(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("claimer.tick_failed", stream=stream_name, error=str(exc))
+                log.error("claimer.tick_failed", stream=stream_name, error=exc)
         if stop is None:
             await asyncio.sleep(interval_s)
         else:

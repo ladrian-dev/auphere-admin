@@ -26,14 +26,14 @@ futuras siguen recibiendo sus recordatorios. Sin el módulo solo se deja de
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -102,6 +102,22 @@ class Roster:
         return list(self._ids)
 
 
+def _counts(result: object, key: str) -> dict[str, int] | None:
+    """Lo que devuelve ``process`` en un negocio, como recuentos del cierre
+    (contrato ``events.md`` §4: enteros). Un ``Tick`` da los suyos; un entero,
+    ``key``; un diccionario, sus enteros; ``None``, nada."""
+    if isinstance(result, automation.Tick):
+        counts: dict[str, int] = result.as_log()
+        return counts
+    if isinstance(result, bool) or result is None:
+        return None
+    if isinstance(result, int):
+        return {key: result}
+    if isinstance(result, Mapping):
+        return {k: v for k, v in result.items() if isinstance(k, str) and isinstance(v, int)}
+    return None
+
+
 async def pass_over_tenants(
     sm: async_sessionmaker[AsyncSession],
     process: ProcessTenant,
@@ -109,24 +125,20 @@ async def pass_over_tenants(
     roster: Roster,
     name: str,
     now: datetime | None = None,
-) -> int:
-    """Una pasada: ``process`` en cada cliente, cada uno en su transacción. Un
-    cliente que falla no para a los demás."""
-    tenants = await roster.ids(sm)
-    for tenant_id in tenants:
+    key: str = "processed",
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
+    """Una pasada: ``process`` en cada cliente, cada uno en su transacción y
+    con su negocio en los logs. Un cliente que falla no para a los demás
+    (``<p>.tenant_failed``). Devuelve los recuentos de ``each_tenant``."""
+
+    async def one(tenant_id: uuid.UUID) -> dict[str, int] | None:
         at = now or datetime.now(UTC)
-        try:
-            async with sm() as session, tenant_scoped_session(session, tenant_id):
-                await process(session, tenant_id, at)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error(
-                f"{name}.tenant_failed",
-                tenant_id=str(tenant_id),
-                error=automation.error_text(exc),
-            )
-    return len(tenants)
+        async with sm() as session, tenant_scoped_session(session, tenant_id):
+            return _counts(await process(session, tenant_id, at), key)
+
+    out: dict[str, int] = await each_tenant(name, await roster.ids(sm), one, stop=stop)
+    return out
 
 
 async def run_for_reservation_tenants(
@@ -136,20 +148,16 @@ async def run_for_reservation_tenants(
     tick_seconds: float,
     process: ProcessTenant,
     roster: Roster,
+    key: str = "processed",
 ) -> None:
-    """El bucle común de los crons de Reservas: una pasada por ``tick_seconds``."""
-    log.info(f"{name}.start", tick_seconds=tick_seconds)
+    """El bucle común de los crons de Reservas: una pasada por ``tick_seconds``,
+    por ``run_periodic`` (spec 096). ``name`` es el de ``SCHEDULER_TASK_NAMES``."""
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await pass_over_tenants(sm, process, roster=roster, name=name)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error(f"{name}.tick_failed", error=automation.error_text(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info(f"{name}.stopped")
+
+    async def one_pass() -> dict[str, int]:
+        return await pass_over_tenants(sm, process, roster=roster, name=name, key=key, stop=stop)
+
+    await run_periodic(name, tick_seconds, stop, one_pass)
 
 
 # ── reservations-cron ───────────────────────────────────────────────────────
@@ -175,13 +183,13 @@ async def process_tenant(
     return result
 
 
-async def cron_pass(now: datetime | None = None) -> int:
+async def cron_pass(now: datetime | None = None) -> dict[str, int]:
     """Una pasada sobre todos los clientes con Reservas (la lista, fresca)."""
     return await pass_over_tenants(
         get_sessionmaker(),
         process_tenant,
         roster=Roster(ttl_seconds=0),
-        name="reservations_cron",
+        name="reservations-cron",
         now=now,
     )
 
@@ -190,7 +198,7 @@ async def run_reservations_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     await run_for_reservation_tenants(
-        name="reservations_cron",
+        name="reservations-cron",
         stop=stop,
         tick_seconds=tick_seconds,
         process=process_tenant,

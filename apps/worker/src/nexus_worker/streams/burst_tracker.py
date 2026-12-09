@@ -90,7 +90,7 @@ class WhatsAppBurstTracker:
             log.warning(
                 "burst_tracker.redis_failed",
                 tenant_id=str(tenant_id),
-                error=str(exc),
+                error=exc,
             )
             return False
 
@@ -134,7 +134,7 @@ class WhatsAppBurstTracker:
             log.error(
                 "burst_tracker.audit_failed",
                 tenant_id=str(tenant_id),
-                error=str(exc),
+                error=exc,
             )
             return False
 

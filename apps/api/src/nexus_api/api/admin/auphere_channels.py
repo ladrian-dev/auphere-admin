@@ -248,7 +248,7 @@ async def create_channel(
         )
         log.info(
             "auphere_channel.created",
-            phone=body.phone_e164,
+            channel_phone=body.phone_e164,
             display_name=body.display_name,
             is_default=body.is_default,
         )
@@ -389,7 +389,7 @@ async def deactivate_channel(
         log.info(
             "auphere_channel.deactivated",
             channel_id=str(channel_id),
-            phone=row.phone_e164,
+            channel_phone=row.phone_e164,
         )
         out = _to_out(row)
     # La caché de números del webhook se invalida DESPUÉS del commit:

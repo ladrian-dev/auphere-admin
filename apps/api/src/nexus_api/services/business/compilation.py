@@ -380,7 +380,7 @@ async def _publish(messages: Sequence[str]) -> None:
         for message in messages:
             await redis.publish(INVALIDATE_CHANNEL, message)
     except Exception as exc:  # stale-cache risk only: the prompt already committed
-        log.warning("compilation.invalidate_failed", error=str(exc))
+        log.warning("compilation.invalidate_failed", error=exc)
 
 
 async def drain_invalidations() -> None:

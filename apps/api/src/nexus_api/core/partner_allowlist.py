@@ -206,7 +206,7 @@ async def _reset_partner_choices(
                 "partner_allowlist.reset_choices_failed",
                 partner_id=str(partner_id),
                 tenant_id=str(tenant_id),
-                error=str(exc),
+                error=exc,
             )
     return resets
 

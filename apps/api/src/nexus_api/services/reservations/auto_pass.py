@@ -64,7 +64,6 @@ from nexus_api.services.builder.sectors import TEMPLATE_SECTOR
 from nexus_api.services.business.sector import sector_key
 from nexus_api.services.reservations import admin as reservations_admin
 from nexus_api.services.reservations import passing
-from nexus_api.services.reservations.automation import error_text
 
 log = structlog.get_logger(__name__)
 
@@ -313,14 +312,6 @@ class Summary:
         }
 
 
-def describe_error(exc: BaseException) -> str:
-    """The error for the log, without anybody's data (``error_text``), and the
-    one underneath when a later statement hid it (a failed transaction)."""
-    text = error_text(exc)
-    inner = exc.__cause__ or exc.__context__
-    return f"{text} <- {error_text(inner)}" if inner is not None else text
-
-
 async def _tell_partner(tenant_id: uuid.UUID, reasons: list[str]) -> None:
     """El partner no tiene panel de Reservas: se entera por sus avisos. ``announce`` no lanza,
     y el aviso se repite solo si cambia lo que falta."""
@@ -357,7 +348,7 @@ async def _note_failure(
         log.error(
             "reservations.auto_pass_note_failed",
             tenant_id=str(tenant_id),
-            error_type=type(note_exc).__name__,
+            error_kind=type(note_exc).__name__,
         )
     await _tell_partner(tenant_id, ["pass_failed"])
 
@@ -380,7 +371,10 @@ async def run(factory: async_sessionmaker[AsyncSession], *, now: datetime | None
             log.error(
                 "reservations.auto_pass_failed",
                 tenant_id=str(tenant_id),
-                error=describe_error(exc),
+                # Spec 096: la excepción, no su texto. La traza lleva también el
+                # error de debajo cuando una sentencia posterior lo tapó.
+                error=exc,
+                exc_info=True,
             )
             await _note_failure(factory, tenant_id, exc)
             continue
@@ -420,7 +414,6 @@ __all__ = [
     "NotReady",
     "Summary",
     "choose_mode",
-    "describe_error",
     "pass_one",
     "pass_tenant",
     "run",

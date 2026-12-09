@@ -269,7 +269,7 @@ async def read_clients(
                 log.warning(
                     "client_overview.read_failed",
                     tenant_id=str(tenant_id),
-                    error=type(exc).__name__,
+                    error_kind=type(exc).__name__,
                 )
 
     await asyncio.gather(*(_one(t, s) for t, s in tenants))
@@ -323,7 +323,7 @@ async def bags(
     try:
         burn = await credit_burn_by_day(partner_id, ids, since, include_outside=False)
     except Exception as exc:
-        log.warning("client_overview.burn_unreadable", error=type(exc).__name__)
+        log.warning("client_overview.burn_unreadable", error_kind=type(exc).__name__)
         burn = {}
     to_month_end = days_to_month_end(now)
     out: dict[uuid.UUID, BagBlock] = {}

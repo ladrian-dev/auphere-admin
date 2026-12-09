@@ -97,7 +97,7 @@ async def complete_meta_signup(
     try:
         result = await orchestrator.complete(payload)
     except TokenExchangeError as exc:
-        log.warning("meta.signup.code_exchange_failed", reason=str(exc))
+        log.warning("meta.signup.code_exchange_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -112,7 +112,7 @@ async def complete_meta_signup(
         # merece su código, para que la pantalla diga qué hacer en vez de un
         # mensaje genérico. Solo el rechazo del `register`: una WABA sin
         # números o un número sin teléfono visible siguen siendo 400.
-        log.warning("meta.signup.register_phone_refused", reason=str(exc))
+        log.warning("meta.signup.register_phone_refused", error=exc)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -124,7 +124,7 @@ async def complete_meta_signup(
             },
         ) from exc
     except RegisterPhoneError as exc:
-        log.warning("meta.signup.register_phone_failed", reason=str(exc))
+        log.warning("meta.signup.register_phone_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -134,7 +134,7 @@ async def complete_meta_signup(
             ),
         ) from exc
     except SubscribeWebhookError as exc:
-        log.warning("meta.signup.subscribe_webhook_failed", reason=str(exc))
+        log.warning("meta.signup.subscribe_webhook_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -146,8 +146,8 @@ async def complete_meta_signup(
         log.warning(
             "meta.signup.api_error",
             status=exc.status_code,
-            code=exc.code,
-            reason=exc.message,
+            error_code=exc.code,
+            error=exc,
         )
         http_status = (
             status.HTTP_502_BAD_GATEWAY

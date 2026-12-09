@@ -165,7 +165,7 @@ async def require_device(
         claims = verify_device_token(_bearer(authorization))
     except DeviceCredentialError as exc:
         # Se registra el intento (001-R6.4) sin filtrar el motivo al llamante.
-        log.warning("device_bridge.rejected", reason=str(exc))
+        log.warning("device_bridge.rejected", error=exc)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED) from exc
 
     async with session.begin():

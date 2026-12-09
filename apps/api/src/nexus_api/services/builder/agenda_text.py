@@ -287,7 +287,7 @@ async def write_agenda_text(
                     after = patched
                     summary = str(raw.get("summary") or "")[:300]
         except (PatchError, Exception) as exc:  # el modelo no respondió algo útil
-            log.info("builder.agenda_text.model_unusable", error=type(exc).__name__)
+            log.info("builder.agenda_text.model_unusable", error_kind=type(exc).__name__)
         fallback = after is None
     if after is None:
         candidate = fallback_doc(doc, enabled=enabled)

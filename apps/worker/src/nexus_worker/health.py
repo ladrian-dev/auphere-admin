@@ -69,11 +69,11 @@ async def run_heartbeat(
             except Exception as exc:
                 # Vivo pero sin publicar: la API lo leerá como «sin publicar» y
                 # no dejará retirar nada, que es lo seguro.
-                log.warning("heartbeat.payload_failed", service=service, error=str(exc))
+                log.warning("heartbeat.payload_failed", service=service, error=exc)
         try:
             await redis.setex(key, HEARTBEAT_TTL_S, value)
         except Exception as exc:
-            log.warning("heartbeat.write_failed", service=service, error=str(exc))
+            log.warning("heartbeat.write_failed", service=service, error=exc)
         if stop is None:
             await asyncio.sleep(interval_s)
         else:

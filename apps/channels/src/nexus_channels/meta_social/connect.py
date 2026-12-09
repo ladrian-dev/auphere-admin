@@ -495,8 +495,8 @@ class MetaSocialConnector:
             log.info(
                 "meta_social.subscribe.optional_refused",
                 fields=list(MESSENGER_OPTIONAL_FIELDS),
-                code=exc.code,
-                meta_message=exc.message[:200],
+                error_code=exc.code,
+                error=exc,
             )
             await self._client.subscribe(
                 object_id=object_id, access_token=token, fields=MESSENGER_FIELDS

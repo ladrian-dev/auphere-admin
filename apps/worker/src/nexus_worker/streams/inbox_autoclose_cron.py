@@ -23,13 +23,13 @@ vuelve a escribir, se reabre y el agente empieza de cero (requisito 4).
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Tenant, TenantStatus
@@ -58,26 +58,22 @@ async def active_tenant_ids(sm: async_sessionmaker[AsyncSession]) -> list[uuid.U
         )
 
 
-async def cron_pass(sm: Any, *, redis: Redis | None, now: datetime | None = None) -> int:
-    """Una pasada sobre todos los clientes. Devuelve cuántas conversaciones
-    cerró. Un cliente que falla no para a los demás."""
-    total = 0
-    for tenant_id in await active_tenant_ids(sm):
+async def _pass(
+    sm: Any,
+    *,
+    redis: Redis | None,
+    now: datetime | None = None,
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
+    """Una pasada sobre todos los clientes, cada uno con el suyo en los logs. Un
+    cliente que falla no para a los demás (``inbox_autoclose_cron.tenant_failed``)."""
+
+    async def one(tenant_id: uuid.UUID) -> dict[str, int]:
         at = now or datetime.now(UTC)
-        try:
-            async with sm() as session, tenant_scoped_session(session, tenant_id):
-                closed = await inbox_lifecycle.autoclose_tick(session, tenant_id, at)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error(
-                "inbox_autoclose_cron.tenant_failed",
-                tenant_id=str(tenant_id),
-                error=type(exc).__name__,
-            )
-            continue
+        async with sm() as session, tenant_scoped_session(session, tenant_id):
+            closed = await inbox_lifecycle.autoclose_tick(session, tenant_id, at)
         if not closed:
-            continue
+            return {"closed": 0}
         # Ya está confirmado: quien lo oiga leerá la conversación resuelta.
         log.info("inbox_autoclose_cron.tenant", tenant_id=str(tenant_id), closed=len(closed))
         for conversation_id in closed:
@@ -87,25 +83,27 @@ async def cron_pass(sm: Any, *, redis: Redis | None, now: datetime | None = None
                 event="conversation.updated",
                 conversation_id=conversation_id,
             )
-        total += len(closed)
-    return total
+        return {"closed": len(closed)}
+
+    out: dict[str, int] = await each_tenant(
+        "inbox-autoclose-cron", await active_tenant_ids(sm), one, stop=stop
+    )
+    return out
+
+
+async def cron_pass(sm: Any, *, redis: Redis | None, now: datetime | None = None) -> int:
+    """Una pasada sobre todos los clientes. Devuelve cuántas conversaciones
+    cerró. Un cliente que falla no para a los demás."""
+    return (await _pass(sm, redis=redis, now=now)).get("closed", 0)
 
 
 async def run_inbox_autoclose_cron(
     *, stop: asyncio.Event, redis: Redis | None = None, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
-    log.info("inbox_autoclose_cron.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await cron_pass(sm, redis=redis)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("inbox_autoclose_cron.tick_failed", error=type(exc).__name__)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("inbox_autoclose_cron.stopped")
+    await run_periodic(
+        "inbox-autoclose-cron", tick_seconds, stop, lambda: _pass(sm, redis=redis, stop=stop)
+    )
 
 
 __all__ = ["DEFAULT_TICK_SECONDS", "active_tenant_ids", "cron_pass", "run_inbox_autoclose_cron"]

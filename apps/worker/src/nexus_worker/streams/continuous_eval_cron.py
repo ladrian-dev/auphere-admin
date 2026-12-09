@@ -26,12 +26,12 @@ to ONE dataset per tenant per tick to keep cost predictable.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -59,40 +59,31 @@ async def run_continuous_eval_cron(
 ) -> None:
     """Background task. One pass per ``tick_seconds`` when ``enabled``.
 
-    When disabled the task still starts (so the worker wiring is
-    uniform) but every tick is a no-op — it just waits on ``stop``.
+    Apagada, escribe ``continuous_eval_cron.disabled`` y vuelve: no gira sin
+    hacer nada ni escribe un cierre vacío cada 6 h (spec 096, research R15,
+    nota 4).
     """
-    log.info("continuous_eval_cron.start", enabled=enabled, tick_seconds=tick_seconds)
+    if not enabled:
+        log.info("continuous_eval_cron.disabled")
+        return
     sm = get_sessionmaker()
-    while not stop.is_set():
-        if enabled:
-            try:
-                await _process(sm)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                log.error("continuous_eval_cron.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("continuous_eval_cron.stopped")
+    await run_periodic("continuous-eval-cron", tick_seconds, stop, lambda: _process(sm, stop))
 
 
-async def _process(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg]
+async def _process(
+    sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
     async with sm() as session:
         rows = await session.execute(
             sa.select(Tenant.id).where(Tenant.status == TenantStatus.ACTIVE)
         )
         tenant_ids = [r[0] for r in rows]
 
-    for tid in tenant_ids:
-        try:
-            await _run_for_tenant(sm, tid)
-        except Exception as exc:
-            log.error(
-                "continuous_eval_cron.tenant_failed",
-                tenant_id=str(tid),
-                error=str(exc),
-            )
+    swept: dict[str, int] = await each_tenant(
+        "continuous-eval-cron", tenant_ids, lambda tid: _run_for_tenant(sm, tid), stop=stop
+    )
+    return swept
 
 
 async def _run_for_tenant(sm: sa.orm.sessionmaker, tenant_id: uuid.UUID) -> None:  # type: ignore[type-arg]
@@ -168,7 +159,7 @@ async def _run_for_tenant(sm: sa.orm.sessionmaker, tenant_id: uuid.UUID) -> None
                 "continuous_eval_cron.run_aborted",
                 tenant_id=str(tenant_id),
                 run_id=str(run.id),
-                error=str(exc),
+                error=exc,
             )
             return
 

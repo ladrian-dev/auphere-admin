@@ -8,14 +8,21 @@ Each request binds:
 
 The bindings live in `structlog.contextvars` so any logger in any module emits
 them automatically. Garantía 6 of architecture/agent-isolation.md.
+
+Spec 096 (requisito 3): the same middleware writes one ``http.request`` per
+request, with the route template and never the concrete path, and nothing for a
+health check that passes.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager
+from types import EllipsisType
 
 import structlog
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -61,6 +68,37 @@ class RedactAccessLog(logging.Filter):
         return True
 
 
+#: Sin ruta casada, ``http.route`` dice esto y nunca la ruta pedida (3.7).
+UNMATCHED = "unmatched"
+_HEALTH = "/health"
+
+
+def _route_template(request: Request) -> str:
+    """La plantilla de la ruta, que el enrutado deja en ``scope["route"]``."""
+    path = getattr(request.scope.get("route"), "path", None)
+    return path if isinstance(path, str) else UNMATCHED
+
+
+def _write_request_line(request: Request, status: int, started: float) -> None:
+    """``http.request`` (contrato ``log-record.md`` §3). Un health check en
+    verde no escribe nada (3.3); en rojo, sí (3.4)."""
+    path = request.url.path
+    if status < 400 and (path == _HEALTH or path.startswith(_HEALTH + "/")):
+        return
+    # La ruta concreta y el método del contexto no se heredan aquí (3.2): ya van
+    # la plantilla y ``http.method``.
+    structlog.contextvars.unbind_contextvars("method", "path")
+    log.info(
+        "http.request",
+        **{
+            "http.method": request.method,
+            "http.route": _route_template(request),
+            "http.status_code": status,
+            "duration_ms": int((time.perf_counter() - started) * 1000),
+        },
+    )
+
+
 class LoggingContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -72,9 +110,16 @@ class LoggingContextMiddleware(BaseHTTPMiddleware):
             method=request.method,
             path=safe_path(request.url.path),
         )
+        started = time.perf_counter()
         try:
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception:
+                # Una excepción no controlada: su línea con 500, y sigue subiendo (3.6).
+                _write_request_line(request, 500, started)
+                raise
             response.headers["x-request-id"] = request_id
+            _write_request_line(request, response.status_code, started)
             return response
         finally:
             structlog.contextvars.clear_contextvars()
@@ -91,3 +136,28 @@ def bind_tenant(
         bindings["channel_id"] = str(channel_id)
     if bindings:
         structlog.contextvars.bind_contextvars(**bindings)
+
+
+def _text(value: uuid.UUID | str | None) -> str | EllipsisType:
+    # ``...`` es como structlog marca una clave sin valor: no sale en la línea.
+    return ... if value is None else str(value)
+
+
+def tenant_log_scope(
+    tenant_id: uuid.UUID | str | None, channel_id: uuid.UUID | str | None = None
+) -> AbstractContextManager[None]:
+    """El negocio y el canal de una unidad de trabajo, en toda línea que se
+    escriba dentro, la pase quien la pase (spec 096, requisitos 2.1 y 2.2).
+
+    Al salir deja lo que había, también con una excepción. Fija siempre las dos
+    claves: sin canal (o sin negocio) **oculta** el de fuera, para que la
+    entrada de B no salga con el canal de A. Una tarea creada dentro lo hereda;
+    lo que fije la tarea no vuelve aquí.
+
+    Es lo que usa el worker, cuyas tareas atienden a varios negocios seguidos
+    en el mismo contexto (research R14). ``bind_tenant`` es de la API: una
+    petición, un negocio, y el middleware limpia al terminar.
+    """
+    return structlog.contextvars.bound_contextvars(
+        tenant_id=_text(tenant_id), channel_id=_text(channel_id)
+    )

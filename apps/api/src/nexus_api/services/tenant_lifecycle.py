@@ -503,9 +503,7 @@ async def hard_delete_tenant(session: AsyncSession, tenant: Tenant, *, actor: st
         await session.delete(tenant)
         await session.flush()
     except SQLAlchemyError as exc:
-        log.exception(
-            "tenant.delete.failed", tenant_id=str(tenant_id), error_type=type(exc).__name__
-        )
+        log.exception("tenant.delete.failed", tenant_id=str(tenant_id))
         raise TenantDeleteBlocked(
             502, f"no se pudo eliminar el tenant: {type(exc).__name__} — {exc}"
         ) from exc

@@ -33,6 +33,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.otel_metrics import record_turn, record_turn_error
 from nexus_api.core.streams import INBOUND_DLQ_STREAM, xadd_capped
 from nexus_api.services.ad_referrals import STREAM_FIELD as REFERRAL_STREAM_FIELD
@@ -210,6 +211,34 @@ async def execute_due_turn(
     Nunca lanza: el poller no puede caerse por un turno.
     """
     tenant_id, conversation_id = turns.parse_member(member)
+    # Spec 096 (2.1): toda línea del turno lleva su negocio, la escriba quien
+    # la escriba; el canal lo añade ``run_turn`` en cuanto carga el turno.
+    with tenant_log_scope(tenant_id):
+        return await _execute_due_turn(
+            redis,
+            queue=queue,
+            member=member,
+            token=token,
+            pipeline=pipeline,
+            window_ms=window_ms,
+            now_ms=now_ms,
+            tenant_id=tenant_id,
+            conversation_id=conversation_id,
+        )
+
+
+async def _execute_due_turn(
+    redis: Redis,
+    *,
+    queue: str,
+    member: str,
+    token: int,
+    pipeline: Any,
+    window_ms: int,
+    now_ms: int | None,
+    tenant_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+) -> dict[str, Any] | None:
     now = int(time.time() * 1000) if now_ms is None else now_ms
     started = time.perf_counter()
     with get_tracer().start_as_current_span(
@@ -245,7 +274,7 @@ async def execute_due_turn(
                 "consumer.turn_claim_failed",
                 tenant_id=str(tenant_id),
                 conversation_id=str(conversation_id),
-                error=str(exc),
+                error=exc,
             )
             return None
     if result.get("turn") == "busy":
@@ -351,7 +380,7 @@ class _TurnRunner:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("consumer.turn_poll_failed", error=str(exc))
+                log.error("consumer.turn_poll_failed", error=exc)
             await asyncio.sleep(TURN_POLL_S)
 
     async def drain(self) -> None:
@@ -439,7 +468,7 @@ async def run_inbound_consumer(
                         coalesce_window_ms=coalesce_window_ms,
                     )
             except Exception as exc:  # handle_entry never raises; belt+braces
-                log.error("consumer.slot_worker_failed", error=str(exc))
+                log.error("consumer.slot_worker_failed", error=exc)
 
     workers = [
         asyncio.create_task(_slot_worker(queue), name=f"slot-{i}") for i, queue in enumerate(queues)
@@ -470,7 +499,7 @@ async def run_inbound_consumer(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("consumer.xreadgroup_failed", error=str(exc))
+                log.error("consumer.xreadgroup_failed", error=exc)
                 await asyncio.sleep(1.0)
                 continue
 
@@ -512,7 +541,7 @@ async def _delivery_count(redis: Redis, stream: str, group: str, entry_id: str) 
     try:
         pending = await redis.xpending_range(stream, group, min=entry_id, max=entry_id, count=1)
     except Exception as exc:
-        log.warning("consumer.xpending_failed", entry_id=entry_id, error=str(exc))
+        log.warning("consumer.xpending_failed", entry_id=entry_id, error=exc)
         return 1
     if not pending:
         return 1
@@ -611,10 +640,40 @@ async def handle_entry(
         log.warning(
             "consumer.malformed_entry",
             entry_id=entry_id_str,
-            missing=str(exc),
+            error=exc,
         )
         await redis.xack(stream, group, entry_id_str)
         return True
+    # Spec 096 (2.1): el negocio y el canal de la entrada, en toda línea que se
+    # escriba al guardarla y, sin ventana, durante su turno.
+    with tenant_log_scope(event.tenant_id, event.channel_id):
+        return await _handle_event(
+            redis,
+            event,
+            fields,
+            pipeline=pipeline,
+            stream=stream,
+            group=group,
+            entry_id_str=entry_id_str,
+            on_processed=on_processed,
+            max_attempts=max_attempts,
+            coalesce_window_ms=coalesce_window_ms,
+        )
+
+
+async def _handle_event(
+    redis: Redis,
+    event: InboundEvent,
+    fields: dict[str, str],
+    *,
+    pipeline: Any,
+    stream: str,
+    group: str,
+    entry_id_str: str,
+    on_processed: Callable[[InboundEvent], Awaitable[None]] | None,
+    max_attempts: int,
+    coalesce_window_ms: int,
+) -> bool:
     # WP-01: the ``turn`` span is the worker half of the end-to-end trace.
     # ``extract_trace_context`` rebuilds the webhook's context from the entry
     # fields so this span joins that trace; entries without ``traceparent``
@@ -651,7 +710,7 @@ async def handle_entry(
                 entry_id=entry_id_str,
                 tenant_id=str(event.tenant_id),
                 attempts=attempts,
-                error=str(exc),
+                error=exc,
             )
             if attempts >= max_attempts:
                 # Poison entry: retrying forever blocks the PEL and hides

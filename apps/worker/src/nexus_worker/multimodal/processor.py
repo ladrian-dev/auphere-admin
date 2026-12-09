@@ -44,11 +44,13 @@ import logging
 from dataclasses import dataclass
 
 from nexus_api.config import get_settings
+from nexus_api.core.llm_call import llm_call
 from nexus_api.core.llm_proxy import (
     apply_litellm_proxy_kwargs,
     raise_mapped_proxy_failure,
     require_current_llm_proxy_partner,
 )
+from nexus_api.core.tenant_context import get_current_tenant
 from nexus_api.services.media_storage import MediaStorageError, get_media_storage
 
 from nexus_worker.metering import (
@@ -152,7 +154,7 @@ class LiveMediaProcessor(MediaProcessor):
         except Exception as exc:
             log.warning(
                 "media_processor.unexpected_error",
-                extra={"media_kind": media_kind, "s3_key": s3_key, "error": str(exc)},
+                extra={"media_kind": media_kind, "s3_key": s3_key, "error": exc},
             )
             return ProcessedMedia(
                 kind=media_kind,
@@ -275,30 +277,35 @@ class LiveMediaProcessor(MediaProcessor):
                 ],
             }
         ]
-        try:
-            vision_kwargs = apply_litellm_proxy_kwargs(
-                {
-                    "model": settings.llm_vision_model,
-                    "messages": messages,
-                },
-                partner_id=require_current_llm_proxy_partner(),
-            )
+        # Spec 096: zona sin texto (4.4) y medida de la llamada.
+        model = settings.llm_vision_model
+        with llm_call(tenant_id=get_current_tenant(), role="vision", model=model) as call:
             try:
-                response = await asyncio.wait_for(
-                    litellm.acompletion(**vision_kwargs),
-                    timeout=settings.llm_vision_timeout_s,
+                vision_kwargs = apply_litellm_proxy_kwargs(
+                    {
+                        "model": settings.llm_vision_model,
+                        "messages": messages,
+                    },
+                    partner_id=require_current_llm_proxy_partner(),
                 )
-            except Exception as exc:
-                from nexus_api.core.llm_proxy import LLMProxyUnavailable
+                call.attempt(model)
+                try:
+                    response = await asyncio.wait_for(
+                        litellm.acompletion(**vision_kwargs),
+                        timeout=settings.llm_vision_timeout_s,
+                    )
+                except Exception as exc:
+                    from nexus_api.core.llm_proxy import LLMProxyUnavailable
 
-                if isinstance(exc, LLMProxyUnavailable):
+                    if isinstance(exc, LLMProxyUnavailable):
+                        raise
+                    raise_mapped_proxy_failure(exc)
                     raise
-                raise_mapped_proxy_failure(exc)
-                raise
-        except TimeoutError as exc:
-            raise MediaProcessorError("vision timeout") from exc
-        except Exception as exc:
-            raise MediaProcessorError(f"vision error: {exc}") from exc
+                call.answered(model=model)
+            except TimeoutError as exc:
+                raise MediaProcessorError("vision timeout") from exc
+            except Exception as exc:
+                raise MediaProcessorError(f"vision error: {exc}") from exc
         # Metered before the response is parsed: the tokens were spent
         # whether or not the answer comes back in a shape we can read.
         record_llm_usage(

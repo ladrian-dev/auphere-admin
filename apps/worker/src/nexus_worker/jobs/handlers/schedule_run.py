@@ -153,7 +153,7 @@ def make_schedule_run_handler(*, provider_factory: Any = None) -> JobHandler:
                 "schedule_run.failed",
                 tenant_id=str(ctx.tenant_id),
                 run_id=str(run_id),
-                error=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
             if run_id is not None:
                 await _fail(ctx, run_id, "model_failed")
@@ -316,7 +316,7 @@ async def _tell(
             to_email=to_email if email else None,
         )
     except Exception as exc:  # pragma: no cover - defensivo
-        log.warning("schedule_run.notice_failed", kind=kind, error=type(exc).__name__)
+        log.warning("schedule_run.notice_failed", kind=kind, error_kind=type(exc).__name__)
 
 
 def register(registry: JobRegistry = default_registry) -> None:

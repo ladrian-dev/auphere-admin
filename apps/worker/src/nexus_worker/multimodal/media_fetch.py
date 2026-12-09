@@ -72,7 +72,7 @@ async def store_profile_picture(
             content_type=content_type,
         )
     except Exception as exc:
-        log.warning("media_fetch.avatar_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("media_fetch.avatar_failed", tenant_id=str(tenant_id), error=exc)
         return None
     return str(stored.key)
 
@@ -127,6 +127,6 @@ async def fetch_inbound_media(
             "media_fetch.failed",
             tenant_id=str(tenant_id),
             media_id=media_provider_id,
-            error=str(exc),
+            error=exc,
         )
         return None

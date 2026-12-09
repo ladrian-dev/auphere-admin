@@ -676,7 +676,9 @@ async def index_source(
         )
     except Exception as exc:
         # El texto ya está leído y el agente lo usa; solo no se propone nada.
-        log.warning("sources.extract_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning(
+            "sources.extract_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+        )
         raw = None
     if raw is not None:
         extraction = reader.parse_extraction(raw, price_currency=price_currency)

@@ -25,7 +25,6 @@ Corre en la familia del scheduler (elección de líder: una instancia).
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
@@ -33,6 +32,7 @@ from typing import Any
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Channel, MetaReconciliationRun, Tenant
@@ -156,23 +156,27 @@ async def reconcile_day(day: date, *, redis: Redis | None = None) -> Reconciliat
         # ``tenants`` is the platform table (no tenant_id): listing it needs no
         # scope. Every per-client read below runs under that client's RLS.
         tenant_ids = list((await session.execute(sa.select(Tenant.id))).scalars().all())
-    for tenant_id in tenant_ids:
-        try:
-            await _reconcile_tenant(tenant_id, day, redis, report)
-        except Exception as exc:
-            # Un cliente que no se pudo cuadrar no tapa a los demás; mañana se
-            # ve que le falta la fila.
-            log.error("meta_reconciliation.tenant_failed", tenant_id=str(tenant_id), error=str(exc))
+    # Un cliente que no se pudo cuadrar no tapa a los demás; mañana se ve que le
+    # falta la fila (``meta_reconciliation_cron.tenant_failed``).
+    await each_tenant(
+        "meta-reconciliation-cron",
+        tenant_ids,
+        lambda tenant_id: _reconcile_tenant(tenant_id, day, redis, report),
+    )
     if report.diffs:
         await _alert(report)
-    log.info(
-        "meta_reconciliation.done",
-        day=day.isoformat(),
-        channels=report.channels,
-        channels_with_diff=report.channels_with_diff,
-        missing=report.missing,
-    )
+    # Spec 096: el cierre es el ``cron.run_complete`` de la tarea, con
+    # ``report_counts``; la alarma, ``ops.meta_reconciliation``, sigue igual.
     return report
+
+
+def report_counts(report: ReconciliationReport) -> dict[str, int]:
+    """Los recuentos de una pasada, para ``cron.run_complete``."""
+    return {
+        "channels": report.channels,
+        "channels_with_diff": report.channels_with_diff,
+        "missing": report.missing,
+    }
 
 
 async def _alert(report: ReconciliationReport) -> None:
@@ -195,18 +199,12 @@ async def run_meta_reconciliation_cron(
     redis: Redis | None = None,
 ) -> None:
     """Cada ``tick_seconds``, cuadra el día de ayer (UTC) si aún no lo está."""
-    log.info("meta_reconciliation_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            yesterday = datetime.now(UTC).date() - timedelta(days=1)
-            await reconcile_day(yesterday, redis=redis)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("meta_reconciliation_cron.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("meta_reconciliation_cron.stopped")
+
+    async def one_pass() -> dict[str, int]:
+        yesterday = datetime.now(UTC).date() - timedelta(days=1)
+        return report_counts(await reconcile_day(yesterday, redis=redis))
+
+    await run_periodic("meta-reconciliation-cron", tick_seconds, stop, one_pass)
 
 
 __all__ = [

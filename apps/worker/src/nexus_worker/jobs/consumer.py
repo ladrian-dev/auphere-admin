@@ -57,6 +57,7 @@ from typing import Any
 
 import structlog
 from nexus_api.core.llm_proxy import llm_proxy_partner_scope
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.services.jobs import JOBS_STREAM
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
@@ -198,7 +199,7 @@ async def _run(spec: HandlerSpec, ctx: JobContext, store: JobStore, heartbeat_s:
             tenant_id=str(ctx.tenant_id),
             job_id=str(ctx.job_id),
             kind=ctx.kind,
-            error=str(exc)[:200],
+            error=exc,
         )
         return _Ending(error_code=INTERNAL)
     finally:
@@ -227,7 +228,33 @@ async def process_entry(
         await _ack(redis, entry_id)
         return
     tenant_id, job_id, kind = parsed
-    bound = {"tenant_id": str(tenant_id), "job_id": str(job_id), "kind": kind}
+    # Spec 096 (2.1): el negocio va en toda línea del trabajo, también en las de
+    # su manejador y su latido; el trabajo y su tipo, en las de aquí.
+    with tenant_log_scope(tenant_id):
+        await _process_job(
+            redis,
+            entry_id=entry_id,
+            tenant_id=tenant_id,
+            job_id=job_id,
+            kind=kind,
+            registry=registry,
+            store=store,
+            heartbeat_s=heartbeat_s,
+        )
+
+
+async def _process_job(
+    redis: Redis,
+    *,
+    entry_id: str,
+    tenant_id: uuid.UUID,
+    job_id: uuid.UUID,
+    kind: str,
+    registry: JobRegistry,
+    store: JobStore,
+    heartbeat_s: float,
+) -> None:
+    bound = {"job_id": str(job_id), "kind": kind}
 
     spec = registry.get(kind)
     if spec is None:
@@ -281,7 +308,7 @@ async def _guarded(redis: Redis, entry: _Entry, **kwargs: Any) -> None:
     except Exception as exc:
         # La fila no pudo cerrarse: la entrada sigue en el PEL y otra pasada la
         # reclama. Una entrada así nunca para a las demás.
-        log.error("jobs.entry_failed", entry_id=entry_id, error=str(exc)[:200])
+        log.error("jobs.entry_failed", entry_id=entry_id, error=exc)
 
 
 async def drain_once(
@@ -403,7 +430,7 @@ async def run_jobs_consumer(
                 # tarea existe para evitar. El grupo se vuelve a asegurar por si
                 # lo que falló es que el stream desapareció (``NOGROUP``).
                 group_ready = False
-                log.error("jobs.consumer.tick_failed", error=str(exc)[:200])
+                log.error("jobs.consumer.tick_failed", error=exc)
                 await _pause(stop, set(), 1.0)
     finally:
         # Parar con ``stop`` o con una cancelación: lo que sigue en marcha tiene

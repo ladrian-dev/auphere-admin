@@ -23,7 +23,6 @@ cobran de las bolsas. Cada pasada es idempotente.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -31,7 +30,9 @@ from typing import Any
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.partner_context import apply_partner_to_session
+from nexus_api.core.periodic import run_periodic
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import ClientWallet, Partner
 
@@ -120,8 +121,9 @@ async def _resume_capped(partner_id: uuid.UUID, now: datetime) -> None:
             )
         ).all()
     for tenant_id in tenants:
-        async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
-            await agent_states.resume_after_cap(session, month_start=month_start)
+        with tenant_log_scope(tenant_id):
+            async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
+                await agent_states.resume_after_cap(session, month_start=month_start)
 
 
 async def _balances(session: Any, partner_id: uuid.UUID) -> dict[uuid.UUID, int]:
@@ -186,7 +188,7 @@ async def attention_resolve_tick() -> int:
             log.warning(
                 "attention_resolve.partner_failed",
                 partner_id=str(partner_id),
-                error=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
     return resolved
 
@@ -210,39 +212,51 @@ async def reconciliation_tick() -> list[dict[str, Any]]:
 
 
 async def _loop(
-    name: str, tick: Callable[[], Awaitable[Any]], stop: asyncio.Event, every: float
+    name: str,
+    tick: Callable[[], Awaitable[Any]],
+    stop: asyncio.Event,
+    every: float,
+    counts: Callable[[Any], dict[str, int]],
 ) -> None:
-    log.info(f"{name}.start", tick_seconds=every)
-    while not stop.is_set():
-        try:
-            await tick()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error(f"{name}.tick_failed", error=str(exc)[:200])
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=every)
-    log.info(f"{name}.stopped")
+    """``tick`` por ``run_periodic`` (spec 096), con lo que devuelve pasado a
+    recuentos enteros por ``counts``. ``name`` es el de ``SCHEDULER_TASK_NAMES``."""
+
+    async def one_pass() -> dict[str, int]:
+        return counts(await tick())
+
+    await run_periodic(name, every, stop, one_pass)
+
+
+def _refill_counts(report: dict[str, Any]) -> dict[str, int]:
+    return {"partners": len(report), "shortfalls": sum(len(s) for s in report.values())}
 
 
 async def run_fx_rates_cron(*, stop: asyncio.Event) -> None:
-    await _loop("fx_rates_cron", fx_tick, stop, FX_TICK_SECONDS)
+    await _loop("fx-rates-cron", fx_tick, stop, FX_TICK_SECONDS, lambda n: {"rates": n})
 
 
 async def run_bag_refill_cron(*, stop: asyncio.Event) -> None:
-    await _loop("bag_refill_cron", refill_tick, stop, HOURLY)
+    await _loop("bag-refill-cron", refill_tick, stop, HOURLY, _refill_counts)
 
 
 async def run_bag_alerts_cron(*, stop: asyncio.Event) -> None:
-    await _loop("bag_alerts_cron", alerts_tick, stop, HOURLY)
+    await _loop("bag-alerts-cron", alerts_tick, stop, HOURLY, lambda n: {"sent": n})
 
 
 async def run_ledger_reconciliation_cron(*, stop: asyncio.Event) -> None:
-    await _loop("ledger_reconciliation_cron", reconciliation_tick, stop, DAILY)
+    await _loop(
+        "ledger-reconciliation-cron",
+        reconciliation_tick,
+        stop,
+        DAILY,
+        lambda problems: {"mismatches": len(problems)},
+    )
 
 
 async def run_attention_resolve_cron(*, stop: asyncio.Event) -> None:
-    await _loop("attention_resolve_cron", attention_resolve_tick, stop, HOURLY)
+    await _loop(
+        "attention-resolve-cron", attention_resolve_tick, stop, HOURLY, lambda n: {"resolved": n}
+    )
 
 
 __all__ = [

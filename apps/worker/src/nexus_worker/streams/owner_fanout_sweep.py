@@ -32,12 +32,12 @@ keeps the scan cheap as the log grows.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.streams import xadd_capped
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
@@ -68,29 +68,21 @@ async def run_owner_fanout_sweep(
     batch_size: int = DEFAULT_BATCH_SIZE,
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info(
-        "owner_fanout_sweep.start",
-        tick_seconds=tick_seconds,
-        min_age_seconds=min_age_seconds,
-        max_age_hours=max_age_hours,
-    )
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await _tick(
-                sm,
-                redis,
-                min_age_seconds=min_age_seconds,
-                max_age_hours=max_age_hours,
-                batch_size=batch_size,
-            )
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("owner_fanout_sweep.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("owner_fanout_sweep.stopped")
+    await run_periodic(
+        "owner-fanout-sweep",
+        tick_seconds,
+        stop,
+        lambda: _tick(
+            sm,
+            redis,
+            min_age_seconds=min_age_seconds,
+            max_age_hours=max_age_hours,
+            batch_size=batch_size,
+            stop=stop,
+        ),
+        start_fields={"min_age_seconds": min_age_seconds, "max_age_hours": max_age_hours},
+    )
 
 
 async def _tick(
@@ -100,13 +92,12 @@ async def _tick(
     min_age_seconds: int,
     max_age_hours: int,
     batch_size: int,
-) -> None:
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
     """One sweep pass — group orphans by tenant and re-enqueue each one."""
     tenant_ids = await _list_tenants_with_orphans(sm)
-    if not tenant_ids:
-        return
-    total_reenqueued = 0
-    for tid in tenant_ids:
+
+    async def one(tid: uuid.UUID) -> dict[str, int]:
         count = await _reenqueue_tenant(
             sm,
             redis,
@@ -115,13 +106,12 @@ async def _tick(
             max_age_hours=max_age_hours,
             batch_size=batch_size,
         )
-        total_reenqueued += count
-    if total_reenqueued:
-        log.info(
-            "owner_fanout_sweep.tick_done",
-            reenqueued=total_reenqueued,
-            tenants=len(tenant_ids),
-        )
+        return {"reenqueued": count}
+
+    # Spec 096 (2.3): un negocio que falla ya no corta el barrido de los demás;
+    # el total va en el cierre de la pasada (``cron.run_complete``).
+    swept: dict[str, int] = await each_tenant("owner-fanout-sweep", tenant_ids, one, stop=stop)
+    return swept
 
 
 async def _list_tenants_with_orphans(

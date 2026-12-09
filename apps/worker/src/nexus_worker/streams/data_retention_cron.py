@@ -51,12 +51,13 @@ instancia), como el resto de los barridos.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import re
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.db.base import get_sessionmaker
 
 log = structlog.get_logger(__name__)
@@ -227,8 +228,9 @@ async def delete_expired_runs(*, months: int, now: datetime | None = None) -> in
     sm = get_sessionmaker()
     async with sm() as session:
         tenants = list((await session.execute(sa.text("SELECT id FROM tenants"))).scalars().all())
-    total = 0
-    for tenant_id in tenants:
+
+    async def one(tenant_id: uuid.UUID) -> dict[str, int]:
+        deleted = 0
         while True:
             async with sm() as session, tenant_scoped_session(session, tenant_id):
                 result = await session.execute(
@@ -236,10 +238,15 @@ async def delete_expired_runs(*, months: int, now: datetime | None = None) -> in
                 )
                 await session.commit()
             touched = result.rowcount or 0
-            total += touched
+            deleted += touched
             if touched < BATCH_ROWS:
-                break
+                return {"deleted": deleted}
             await asyncio.sleep(BATCH_PAUSE_S)
+
+    # Spec 096 (2.3): cada negocio con el suyo en los logs, y uno que falla no
+    # deja sin barrer a los demás.
+    swept = await each_tenant("data-retention-cron", tenants, one)
+    total = int(swept.get("deleted", 0))
     if total:
         log.info("data_retention.schedule_runs_deleted", rows=total, months=months)
     return total
@@ -265,6 +272,20 @@ async def run_data_retention_once(
     }
 
 
+def _retention_counts(summary: dict[str, object]) -> dict[str, int]:
+    """Los recuentos del cierre (contrato §4, enteros): una lista de
+    particiones cuenta por su longitud."""
+    out: dict[str, int] = {}
+    for key, value in summary.items():
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            out[key] = value
+        elif isinstance(value, list | tuple):
+            out[key] = len(value)
+    return out
+
+
 async def run_data_retention_cron(
     *,
     stop: asyncio.Event,
@@ -273,24 +294,23 @@ async def run_data_retention_cron(
     usage_months: int,
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
-    log.info(
-        "data_retention.start",
-        media_days=media_days,
-        message_months=message_months,
-        usage_months=usage_months,
-    )
-    while not stop.is_set():
-        try:
-            summary = await run_data_retention_once(
+    async def one_pass() -> dict[str, int]:
+        return _retention_counts(
+            await run_data_retention_once(
                 media_days=media_days,
                 message_months=message_months,
                 usage_months=usage_months,
             )
-            log.info("data_retention.ok", **summary)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("data_retention.failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("data_retention.stopped")
+        )
+
+    await run_periodic(
+        "data-retention-cron",
+        tick_seconds,
+        stop,
+        one_pass,
+        start_fields={
+            "media_days": media_days,
+            "message_months": message_months,
+            "usage_months": usage_months,
+        },
+    )

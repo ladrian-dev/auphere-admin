@@ -272,4 +272,4 @@ async def _invalidate(redis: Redis, tenant_id: uuid.UUID) -> None:
     try:
         await redis.publish(PROMOTE_CHANNEL, str(tenant_id))
     except Exception as exc:
-        log.warning("model_binding.invalidate_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("model_binding.invalidate_failed", tenant_id=str(tenant_id), error=exc)

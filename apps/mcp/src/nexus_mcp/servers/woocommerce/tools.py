@@ -976,7 +976,7 @@ async def _measure_order(order: OrderDetail) -> None:
                 session, order_id=str(order.id), total=order.total, currency=order.currency
             )
     except Exception as exc:
-        log.warning("woocommerce.order_measure_failed", error=type(exc).__name__)
+        log.warning("woocommerce.order_measure_failed", error_kind=type(exc).__name__)
 
 
 def _pay_for_order_url(store_url: str, order: dict[str, Any]) -> str:

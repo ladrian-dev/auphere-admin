@@ -164,7 +164,7 @@ async def put_agent_respond_default(
         try:
             await redis.publish(PROMOTE_CHANNEL, f"{row.tenant_id}:{row.agent_id}")
         except Exception as exc:
-            log.warning("agent_default.invalidate_failed", agent=str(row.agent_id), error=str(exc))
+            log.warning("agent_default.invalidate_failed", agent=str(row.agent_id), error=exc)
     log.info(
         "admin.platform.agent_respond_default",
         before=before,

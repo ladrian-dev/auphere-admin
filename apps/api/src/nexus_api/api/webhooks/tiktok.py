@@ -88,7 +88,7 @@ async def tiktok_webhook(
         # Deliberately no body echo: a signature failure is either a rotated
         # secret or an attacker, and neither should get their payload back in
         # our logs.
-        log.warning("webhook.tiktok.signature_failed", reason=str(exc))
+        log.warning("webhook.tiktok.signature_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid signature"
         ) from exc
@@ -130,7 +130,7 @@ async def _handle_non_message_event(payload: dict[str, Any]) -> dict[str, Any]:
             "webhook.tiktok.conversation_event",
             event_name=event.event,
             business_id=event.business_id,
-            conversation_id=event.conversation_id,
+            provider_conversation_id=event.conversation_id,
         )
     return {"status": "ignored"}
 
@@ -174,7 +174,7 @@ async def _handle_inbound(
         log.info(
             "webhook.tiktok.dedupe_redis_hit",
             tenant_id=str(tenant_id),
-            message_id=message_id,
+            provider_message_id=message_id,
         )
         return {"status": "deduped"}
 
@@ -187,7 +187,7 @@ async def _handle_inbound(
             log.info(
                 "webhook.tiktok.dedupe_db_hit",
                 tenant_id=str(tenant_id),
-                message_id=message_id,
+                provider_message_id=message_id,
             )
             return {"status": "deduped"}
 
@@ -209,7 +209,7 @@ async def _handle_inbound(
         log.warning(
             "webhook.tiktok.missing_conversation_id",
             tenant_id=str(tenant_id),
-            message_id=message_id,
+            provider_message_id=message_id,
         )
         return {"status": "ignored"}
 
@@ -233,9 +233,9 @@ async def _handle_inbound(
             log.warning(
                 "webhook.tiktok.media_download_failed",
                 tenant_id=str(tenant_id),
-                message_id=message_id,
+                provider_message_id=message_id,
                 media_id=inbound.media.provider_media_id,
-                error=str(exc),
+                error=exc,
             )
 
     fields: dict[str, str] = {
@@ -272,7 +272,7 @@ async def _handle_inbound(
         "webhook.tiktok.enqueued",
         tenant_id=str(tenant_id),
         channel_id=str(channel.id),
-        message_id=message_id,
+        provider_message_id=message_id,
         kind=inbound.kind.value,
     )
     return {"status": "ok"}

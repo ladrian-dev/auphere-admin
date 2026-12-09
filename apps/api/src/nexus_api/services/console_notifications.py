@@ -252,7 +252,7 @@ async def _email_client_best_effort(session: AsyncSession, row: ConsoleNotificat
                 client_ref=ref,
             )
     except Exception as exc:  # pragma: no cover - never let e-mail break the request
-        log.warning("console_notifications.client_email_failed", error=str(exc))
+        log.warning("console_notifications.client_email_failed", error=exc)
 
 
 async def _client_name(session: AsyncSession, row: ConsoleNotification) -> str | None:
@@ -306,7 +306,7 @@ async def _email_best_effort(session: AsyncSession, row: ConsoleNotification) ->
             client_ref=row.external_client_ref,
         )
     except Exception as exc:  # pragma: no cover - never let e-mail break the request
-        log.warning("console_notifications.email_failed", error=str(exc))
+        log.warning("console_notifications.email_failed", error=exc)
 
 
 # ── activation metric ─────────────────────────────────────────────────
@@ -417,7 +417,7 @@ async def _client_can_serve(
             "notifications.can_serve_unreadable",
             partner_id=str(partner_id),
             client=external_client_ref,
-            error=str(exc),
+            error=exc,
         )
         return False, missing or ["quota", "whatsapp"]
 

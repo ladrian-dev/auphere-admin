@@ -235,7 +235,7 @@ async def remove_card(session: AsyncSession, *, partner_id: uuid.UUID, actor: st
         try:
             get_client().payment_methods.detach(billing.payment_method_id)
         except Exception as exc:  # pragma: no cover - forgetting it locally still holds
-            log.warning("billing.card_detach_failed", partner_id=str(partner_id), error=str(exc))
+            log.warning("billing.card_detach_failed", partner_id=str(partner_id), error=exc)
     before = {"last4": billing.card_last4, "mode": billing.mode}
     billing.payment_method_id = None
     billing.card_brand = billing.card_last4 = None
@@ -505,7 +505,7 @@ def _void_quietly(client: Any, invoice_id: str, *, partner_id: uuid.UUID) -> Non
         client.invoices.void_invoice(invoice_id)
     except Exception as exc:
         log.warning(
-            "billing.void_failed", partner_id=str(partner_id), invoice_id=invoice_id, error=str(exc)
+            "billing.void_failed", partner_id=str(partner_id), invoice_id=invoice_id, error=exc
         )
 
 
@@ -763,7 +763,7 @@ async def refresh_waiting_charges() -> int:
             try:
                 invoice = client.invoices.retrieve(invoice_id)
             except Exception as exc:  # one partner's hiccup never stops the pass
-                log.warning("billing.refresh_failed", partner_id=str(partner_id), error=str(exc))
+                log.warning("billing.refresh_failed", partner_id=str(partner_id), error=exc)
                 continue
             if str(_get(invoice, "status") or "") == "paid":
                 await settle_paid_invoice(partner_id, invoice)

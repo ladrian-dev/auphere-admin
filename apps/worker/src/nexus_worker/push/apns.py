@@ -91,7 +91,7 @@ class ApnsClient:
                     },
                 )
             except httpx.HTTPError as exc:
-                log.warning("push.apns.network", error=str(exc))
+                log.warning("push.apns.network", error=exc)
                 return SendResult(outcome="retry", error_code="network")
             if resp.status_code == 200:
                 return SendResult(outcome="sent", provider_message_id=resp.headers.get("apns-id"))

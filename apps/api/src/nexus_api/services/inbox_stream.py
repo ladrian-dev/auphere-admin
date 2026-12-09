@@ -59,7 +59,7 @@ async def publish_inbox_event(
 
             redis = get_redis()
         except Exception as exc:  # pragma: no cover - defensivo
-            log.warning("inbox_stream.no_redis", error=str(exc))
+            log.warning("inbox_stream.no_redis", error=exc)
             return
     body: dict[str, Any] = {
         "event": event,
@@ -70,7 +70,7 @@ async def publish_inbox_event(
     try:
         await redis.publish(inbox_channel(tenant_id), json.dumps(body, default=str))
     except Exception as exc:
-        log.warning("inbox_stream.publish_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("inbox_stream.publish_failed", tenant_id=str(tenant_id), error=exc)
 
 
 async def publish_reservations_changed(redis: Redis | None, *, tenant_id: uuid.UUID) -> None:
@@ -83,13 +83,13 @@ async def publish_reservations_changed(redis: Redis | None, *, tenant_id: uuid.U
 
             redis = get_redis()
         except Exception as exc:  # pragma: no cover - defensivo
-            log.warning("inbox_stream.no_redis", error=str(exc))
+            log.warning("inbox_stream.no_redis", error=exc)
             return
     body = {"event": RESERVATIONS_EVENT, "at": datetime.now(UTC).isoformat()}
     try:
         await redis.publish(inbox_channel(tenant_id), json.dumps(body))
     except Exception as exc:
-        log.warning("inbox_stream.publish_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("inbox_stream.publish_failed", tenant_id=str(tenant_id), error=exc)
 
 
 __all__ = [

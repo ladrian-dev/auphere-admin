@@ -66,12 +66,14 @@ from langgraph.graph import END, START, StateGraph
 from nexus_api.core import respond_catalog
 from nexus_api.core.admin_gate import ROLE_READONLY, sender_role
 from nexus_api.core.llm_proxy import current_llm_proxy_partner
+from nexus_api.core.log_pipeline import no_text_zone
 from nexus_api.core.respond_catalog import agent_respond_default
 from nexus_api.core.respond_model import AgentChoice, Resolved, resolve, respond_reserve
 from nexus_api.core.respond_profiles import can_run
 from nexus_api.core.tenant_context import (
     conversation_context,
     customer_context,
+    get_current_tenant,
     tenant_context,
     tenant_scoped_session,
 )
@@ -1087,7 +1089,7 @@ async def _catalog() -> CatalogSnapshot | None:
     try:
         return await get_catalog_snapshot()
     except Exception as exc:
-        log.warning("router.catalog_unavailable", error=type(exc).__name__)
+        log.warning("router.catalog_unavailable", error_kind=type(exc).__name__)
         return None
 
 
@@ -1128,7 +1130,7 @@ async def _record_router_anomaly(decision: RouteDecision) -> None:
         log.warning(
             "router.anomaly_not_recorded",
             tenant_id=str(decision.tenant_id),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
 
 
@@ -1241,7 +1243,7 @@ async def _classify_routed(
             log.warning(
                 "classify.routed_failed",
                 tenant_id=state.get("tenant_id"),
-                error=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
     if intent not in VALID_INTENTS:
         intent = "fallback"
@@ -1419,7 +1421,7 @@ async def _escalate_if_signalled(
         log.warning(
             "router.escalation_failed",
             tenant_id=state.get("tenant_id"),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         return None
     route.budget.add_cost(advice.cost_micros)
@@ -1589,11 +1591,12 @@ def make_classify_node(loader: AgentLoader, llm: LLMRouter) -> NodeFn:
                 # The router already retried + fell back. If it still
                 # failed, route to ``fallback`` so the turn completes with
                 # a graceful reply instead of leaving the message stuck.
-                log.error("classify.llm_failed", tenant_id=str(tenant_id), error=str(exc))
+                log.error("classify.llm_failed", tenant_id=str(tenant_id), error=exc)
                 raw = ""
             intent = classification_label(raw)
             if intent not in VALID_INTENTS:
-                log.info("classify.unknown_label_using_fallback", raw=raw)
+                # Spec 096: la longitud, no el texto del modelo.
+                log.info("classify.unknown_label_using_fallback", raw_length=len(raw or ""))
                 intent = "fallback"
             # CP-11: the console's "hand off after N turns" rule is a routing
             # decision, not a prompt hint — override the classifier.
@@ -1837,6 +1840,13 @@ def _tool_result_content(envelope: dict[str, Any]) -> str:
     return text
 
 
+def _tenant_for_log() -> str | None:
+    """El negocio del turno en curso, como texto, para los cierres que lo piden
+    explícito (contrato ``events.md``)."""
+    tenant_id = get_current_tenant()
+    return str(tenant_id) if tenant_id is not None else None
+
+
 async def _dispatch_memory_tool(
     memory_tool: NexusPostgresMemoryTool,
     call: ToolCall,
@@ -1858,27 +1868,47 @@ async def _dispatch_memory_tool(
     exist", "memory full"); only an unexpected exception ends up here
     as ``status="error"``.
     """
-    try:
-        result_content = await memory_tool.call(call.arguments)
-    except Exception as exc:  # pragma: no cover — defence in depth
-        log.exception(
-            "memory.unhandled_exception",
-            intent=intent,
-            error=str(exc),
-        )
-        message = (
-            "Memory operation failed unexpectedly. Tell the customer the "
-            "operation could not be completed; do NOT invent a result."
-        )
-        envelope = {
-            "tool": _MEMORY_TOOL_NAME,
-            "intent": intent,
-            "status": "error",
-            "error": str(exc),
-            "result": {},
-        }
-        return envelope, message
+    # Spec 096 (criterio 4.4): lo que falle aquí puede llevar el contenido de
+    # la memoria del cliente en el mensaje.
+    started = time.perf_counter()
+    with no_text_zone():
+        try:
+            result_content = await memory_tool.call(call.arguments)
+        except Exception as exc:
+            log.exception(
+                "memory.unhandled_exception",
+                intent=intent,
+                error=exc,
+            )
+            # Spec 096 (requisito 7.3): el cierre de la llamada, sin mensaje.
+            log.warning(
+                "tool.call_complete",
+                tenant_id=_tenant_for_log(),
+                tool=_MEMORY_TOOL_NAME,
+                outcome="error",
+                duration_ms=int((time.perf_counter() - started) * 1000),
+                error=exc,
+            )
+            message = (
+                "Memory operation failed unexpectedly. Tell the customer the "
+                "operation could not be completed; do NOT invent a result."
+            )
+            envelope = {
+                "tool": _MEMORY_TOOL_NAME,
+                "intent": intent,
+                "status": "error",
+                "error": str(exc),
+                "result": {},
+            }
+            return envelope, message
 
+    log.info(
+        "tool.call_complete",
+        tenant_id=_tenant_for_log(),
+        tool=_MEMORY_TOOL_NAME,
+        outcome="ok",
+        duration_ms=int((time.perf_counter() - started) * 1000),
+    )
     # Memory tool result content is a string by contract (the SDK type is
     # ``str | list[content blocks]``; our subclass always returns str).
     text = result_content if isinstance(result_content, str) else str(result_content)
@@ -1978,7 +2008,8 @@ async def _dispatch_tool(
             "result": {},
         }
     except ToolError as exc:
-        log.warning("tool.error", tool=call.name, intent=intent, error=str(exc))
+        # Spec 096: el registro ya escribió su ``tool.call_complete`` con
+        # ``outcome=error``; aquí solo se arma lo que lee el modelo.
         failed: dict[str, Any] = {
             "tool": call.name,
             "intent": intent,
@@ -2379,7 +2410,7 @@ def make_handler_node(
                             tenant_id=str(tenant_id),
                             intent=intent,
                             iteration=iteration,
-                            error=str(exc),
+                            error=exc,
                         )
                         final_text = _apology(state)
                         turn_failure = {"kind": "llm_failed", "detail": str(exc)}
@@ -2680,7 +2711,9 @@ async def _load_tool_policy(tenant_id: uuid.UUID, agent_id: uuid.UUID | None) ->
         async with sm() as session, tenant_scoped_session(session, tenant_id):
             return await activations.tool_policy(session, tenant_id, agent_id)
     except Exception as exc:
-        log.warning("tool_policy.load_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning(
+            "tool_policy.load_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+        )
         return ToolPolicy(closed=True)
 
 
@@ -2696,7 +2729,9 @@ async def _load_agenda_ready(tenant_id: uuid.UUID) -> bool | None:
         async with sm() as session, tenant_scoped_session(session, tenant_id):
             return bool(await agenda_ready(session, tenant_id))
     except Exception as exc:
-        log.warning("agenda.ready_read_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning(
+            "agenda.ready_read_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+        )
         return None
 
 
@@ -2752,7 +2787,9 @@ async def _load_gated_tools(tenant_id: uuid.UUID) -> frozenset[str] | None:
     try:
         return await load_gated_tool_names(tenant_id)
     except Exception as exc:
-        log.warning("tool_gating.load_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning(
+            "tool_gating.load_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+        )
         return None
 
 
@@ -2774,7 +2811,9 @@ async def _load_knowledge(
     try:
         return await load_knowledge_for_turn(tenant_id, agent_id, query)
     except Exception as exc:
-        log.warning("knowledge.load_failed", tenant_id=str(tenant_id), error=type(exc).__name__)
+        log.warning(
+            "knowledge.load_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
+        )
         return "", []
 
 
@@ -3355,9 +3394,7 @@ async def _rewrite_claims_a_booking(
                 bundle = await loader.load(tenant_id, _agent_uuid(state))
         except Exception as exc:
             # Without the bundle the brake still runs, on the global classify chain.
-            log.warning(
-                "booking_brake.bundle_unavailable", tenant_id=str(tenant_id), error=str(exc)
-            )
+            log.warning("booking_brake.bundle_unavailable", tenant_id=str(tenant_id), error=exc)
     brake = booking_brake.BrakeTurn(
         tenant_id=tenant_id,
         agent_id=(bundle.agent_id if bundle is not None else None) or _agent_uuid(state),
@@ -3429,7 +3466,7 @@ async def _ask_agent_to_rewrite(
             "outcome_grader.rewrite_failed",
             tenant_id=str(tenant_id),
             intent=intent,
-            error=str(exc),
+            error=exc,
         )
         return ""
 

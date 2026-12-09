@@ -338,7 +338,7 @@ async def keep_alive(ref: TurnRef) -> None:
         try:
             await _patch(ref, {"lease_until": _lease_until()})
         except Exception as exc:  # pragma: no cover - el turno sigue igual
-            log.warning("turn.heartbeat_failed", turn_id=str(ref.turn_id), error=str(exc))
+            log.warning("turn.heartbeat_failed", turn_id=str(ref.turn_id), error=exc)
 
 
 # ── La cola diferida ─────────────────────────────────────────────────────────

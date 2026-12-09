@@ -115,7 +115,7 @@ async def publish_catalog_change(redis: Redis) -> None:
     try:
         await redis.publish(PROMOTE_CHANNEL, CATALOG_CHANGED)
     except Exception as exc:
-        log.warning("admin.catalog_publish_failed", error=str(exc))
+        log.warning("admin.catalog_publish_failed", error=exc)
 
 
 # ── formas ─────────────────────────────────────────────────────────────────
@@ -948,7 +948,7 @@ async def respond_disable(
         try:
             await redis.publish(PROMOTE_CHANNEL, f"{reset.tenant_id}:{reset.agent_id}")
         except Exception as exc:
-            log.warning("admin.respond_disable_invalidate_failed", error=str(exc))
+            log.warning("admin.respond_disable_invalidate_failed", error=exc)
     return await _reload(session, deployment_id, redis=redis)
 
 

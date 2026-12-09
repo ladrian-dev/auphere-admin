@@ -312,7 +312,7 @@ async def spend_report(
             partner_id, tenant_ids, start, include_outside=whole_portfolio, agent=agent
         )
     except Exception as exc:
-        log.warning("console_usage.spend_unreadable", error=str(exc))
+        log.warning("console_usage.spend_unreadable", error=exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail={"code": "ledger_unreadable"}
         ) from None

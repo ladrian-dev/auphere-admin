@@ -182,7 +182,7 @@ async def fetch_templates(
                 waba_id=creds.waba_id,
                 status_code=getattr(exc, "status_code", None),
                 code=getattr(exc, "code", None),
-                error=str(exc),
+                error=exc,
                 elapsed_ms=int((time.monotonic() - started) * 1000),
             )
             raise meta_error_to_http(exc, context="el listado de plantillas") from exc

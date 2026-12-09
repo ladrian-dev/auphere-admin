@@ -20,10 +20,10 @@ Runs in the scheduler family (leader-elected — exactly one instance).
 from __future__ import annotations
 
 import asyncio
-import contextlib
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import run_periodic
 from nexus_api.db.base import get_sessionmaker
 
 log = structlog.get_logger(__name__)
@@ -145,21 +145,15 @@ async def run_checkpoint_retention_cron(
     from nexus_worker.config import get_worker_settings
 
     ws = get_worker_settings()
-    log.info(
-        "checkpoint_retention.start",
-        keep=ws.checkpoint_keep,
-        max_age_days=ws.checkpoint_max_age_days,
+
+    async def one_pass() -> dict[str, int]:
+        stats = await prune_once(keep=ws.checkpoint_keep, max_age_days=ws.checkpoint_max_age_days)
+        return {k: v for k, v in stats.items() if isinstance(v, int)}
+
+    await run_periodic(
+        "checkpoint-retention-cron",
+        tick_seconds,
+        stop,
+        one_pass,
+        start_fields={"keep": ws.checkpoint_keep, "max_age_days": ws.checkpoint_max_age_days},
     )
-    while not stop.is_set():
-        try:
-            stats = await prune_once(
-                keep=ws.checkpoint_keep, max_age_days=ws.checkpoint_max_age_days
-            )
-            log.info("checkpoint_retention.ok", **stats)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("checkpoint_retention.failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("checkpoint_retention.stopped")

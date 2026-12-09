@@ -324,7 +324,7 @@ class EmbeddedSignupOrchestrator:
                 log.warning(
                     "meta.connect_owned.register_skipped",
                     phone_number_id=phone_number_id,
-                    reason=str(exc),
+                    error=exc,
                 )
 
         verify_token = self._webhook_verify_token

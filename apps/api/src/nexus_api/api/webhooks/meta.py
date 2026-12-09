@@ -240,7 +240,7 @@ async def meta_webhook(
     try:
         verify_meta_signature(settings.meta_app_secret, body, x_hub_signature_256)
     except MetaSignatureError as exc:
-        log.warning("webhook.meta.signature_failed", reason=str(exc))
+        log.warning("webhook.meta.signature_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid signature"
         ) from exc
@@ -305,7 +305,7 @@ async def meta_webhook(
             if session.in_transaction():
                 await session.rollback()
             log.warning(
-                "webhook.meta.element_failed", field=element.field, error=type(exc).__name__
+                "webhook.meta.element_failed", field=element.field, error_kind=type(exc).__name__
             )
 
     if owner_result is not None and not handled:

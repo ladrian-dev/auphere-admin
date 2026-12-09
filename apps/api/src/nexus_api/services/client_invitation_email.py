@@ -42,7 +42,9 @@ async def _expires_on(expires_at: datetime, tenant_id: uuid.UUID) -> date:
             zone = await session.scalar(sa.select(Tenant.timezone).where(Tenant.id == tenant_id))
     except Exception as exc:  # la fecha no para el envío
         log.warning(
-            "client_invitation.zone_read_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+            "client_invitation.zone_read_failed",
+            tenant_id=str(tenant_id),
+            error_kind=type(exc).__name__,
         )
         zone = None
     if expires_at.tzinfo is None:  # un instante sin zona es UTC, como en la base

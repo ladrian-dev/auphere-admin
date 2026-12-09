@@ -74,20 +74,14 @@ def _escaped(value: str) -> str:
     return escape(raw, quote=True) + "…"
 
 
-def _without_links(text: str, variables: Mapping[str, str], link_names: Iterable[str]) -> str:
-    """Quita los enlaces de acción de lo que respondió el proveedor.
-
-    Un proveedor puede citar lo que recibió al rechazarlo, y el registro de un
-    envío real no lleva enlaces (spec 052, R6.5). También su último tramo, que es
-    el token: en un cuerpo JSON las barras pueden venir escapadas.
-    """
-    for name in link_names:
-        link = variables.get(name)
-        if not link:
-            continue
-        for secret in (link, escape(link, quote=True), link.rsplit("/", 1)[-1]):
-            text = text.replace(secret, "[enlace]")
-    return text
+def _provider_error_code(resp: httpx.Response) -> str | None:
+    """El código de error de Resend (``name``: ``validation_error``…), si viene."""
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+    code = data.get("name") if isinstance(data, dict) else None
+    return code if isinstance(code, str) else None
 
 
 def _owner_fields(
@@ -168,11 +162,17 @@ async def send_template(
                 headers={"Authorization": f"Bearer {settings.resend_api_key}"},
             )
     except httpx.HTTPError as exc:
-        log.error("email.send_failed", error=str(exc), **context)
+        log.error("email.send_failed", error=exc, **context)
         return False
     if resp.status_code >= 300:
-        body = _without_links(resp.text, variables, spec.link_variables)[:500]
-        log.error("email.send_failed", status=resp.status_code, body=body, **context)
+        # Sin el cuerpo: el proveedor puede citar lo que recibió al rechazarlo
+        # (spec 096, y antes 052 R6.5 por los enlaces). Solo su código.
+        log.error(
+            "email.send_failed",
+            status=resp.status_code,
+            error_code=_provider_error_code(resp),
+            **context,
+        )
         return False
     try:
         message_id = resp.json().get("id")
@@ -218,7 +218,7 @@ async def recipient_locales(emails: Iterable[str]) -> dict[str, str]:
                 )
                 found = {email: email_locale(loc) for email, loc in rows.all()}
         except Exception as exc:  # el idioma nunca impide un correo
-            log.warning("email.locale_lookup_failed", error=str(exc))
+            log.warning("email.locale_lookup_failed", error=exc)
     return {e: found.get(e.strip().lower(), "es") for e in emails}
 
 

@@ -222,7 +222,7 @@ class OutcomeGrader:
                 "outcome_grader.llm_failed",
                 tenant_id=str(tenant_id),
                 intent=intent,
-                error=str(exc),
+                error=exc,
             )
             return GraderVerdict(
                 overall="fail",

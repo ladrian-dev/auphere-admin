@@ -22,13 +22,13 @@ change — create the partner, associate its tenants with a billing model, set
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import os
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import run_periodic
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Partner, PartnerStatus, PartnerTenant
 from nexus_api.services.email_catalog import EmailKind
@@ -54,24 +54,25 @@ async def run_partner_receipt_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info("partner_receipt_cron.start", tick_seconds=tick_seconds, emission_day=EMISSION_DAY)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await _maybe_emit(sm)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("partner_receipt_cron.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("partner_receipt_cron.stopped")
+
+    async def one_pass() -> dict[str, int]:
+        return {"partners": await _maybe_emit(sm)}
+
+    await run_periodic(
+        "partner-receipt-cron",
+        tick_seconds,
+        stop,
+        one_pass,
+        start_fields={"emission_day": EMISSION_DAY},
+    )
 
 
-async def _maybe_emit(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg]
+async def _maybe_emit(sm: sa.orm.sessionmaker) -> int:  # type: ignore[type-arg]
+    """Emite los recibos el día ``EMISSION_DAY``; devuelve a cuántos partners."""
     today = datetime.now(_BILLING_TZ).date()
     if today.day != EMISSION_DAY:
-        return
+        return 0
     year, month = _previous_month(today)
     async with sm() as session:
         slugs = (
@@ -91,7 +92,8 @@ async def _maybe_emit(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg
         try:
             await _emit_one(sm, slug, year, month, today)
         except Exception as exc:
-            log.warning("partner_receipt_cron.partner_failed", partner=slug, error=str(exc))
+            log.warning("partner_receipt_cron.partner_failed", partner=slug, error=exc)
+    return len(slugs)
 
 
 async def _emit_one(

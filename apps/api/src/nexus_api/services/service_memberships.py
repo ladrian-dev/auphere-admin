@@ -19,6 +19,7 @@ aviso de Stripe solo cambia la membresía cuyo cliente de Stripe es el suyo.
 
 from __future__ import annotations
 
+import asyncio
 import calendar
 import uuid
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ from nexus_api.billing import tenant_membership as stripe_membership
 from nexus_api.billing.pricing import cents_to_credits, credits_to_cents
 from nexus_api.billing.provider import BillingUnavailable, field
 from nexus_api.config import get_settings
+from nexus_api.core.periodic import each_tenant
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import AuditLog, Partner, Tenant
@@ -100,7 +102,7 @@ def _close_link(session_id: str) -> str | None:
     try:
         return stripe_membership.expire_checkout_session(session_id)
     except Exception as exc:
-        log.warning("membership.link_not_expired", error=str(exc)[:200])
+        log.warning("membership.link_not_expired", error=exc)
         raise _billing_unavailable() from exc
 
 
@@ -793,9 +795,30 @@ def _stripe_needs_reread(row: ServiceMembership, now: datetime) -> bool:
     return False
 
 
-async def tick(now: datetime | None = None) -> dict[str, int]:
+async def _tick_tenant(tenant_id: uuid.UUID, *, now: datetime, billing_on: bool) -> dict[str, int]:
+    """One client: charge its wallet membership if due, or re-read the Stripe
+    one if it needs it. Its own session, so a failure stays its own."""
+    async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
+        row = await live_membership(session)
+        payer = row.payer if row is not None else None
+        reread = row is not None and payer == PAYER_STRIPE and _stripe_needs_reread(row, now)
+    if payer == PAYER_PARTNER_WALLET:
+        return {"charged": int(await charge_wallet_if_due(tenant_id, now=now))}
+    if reread and billing_on:
+        await refresh_from_stripe(tenant_id)
+        return {"reread": 1}
+    return {}
+
+
+async def tick(now: datetime | None = None, *, stop: asyncio.Event | None = None) -> dict[str, int]:
     """One pass over the active clients: charge the wallet memberships that
-    are due and re-read the Stripe ones that need it (R7.8, R8.3)."""
+    are due and re-read the Stripe ones that need it (R7.8, R8.3).
+
+    One client never stops the others (spec 096, research R15 note 8): a
+    failure is ``service_memberships_cron.tenant_failed``, written by
+    ``each_tenant`` with the client in the logs. Returns ``charged``,
+    ``reread``, ``tenants`` and ``tenant_failed``.
+    """
     from nexus_api.db.models import TenantStatus
 
     now = now or datetime.now(UTC)
@@ -807,25 +830,14 @@ async def tick(now: datetime | None = None) -> dict[str, int]:
                 )
             ).all()
         )
-    counts = {"charged": 0, "reread": 0}
     billing_on = get_settings().billing_enabled
-    for tenant_id in tenant_ids:
-        try:
-            async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
-                row = await live_membership(session)
-                payer = row.payer if row is not None else None
-                reread = (
-                    row is not None and payer == PAYER_STRIPE and _stripe_needs_reread(row, now)
-                )
-            if payer == PAYER_PARTNER_WALLET:
-                if await charge_wallet_if_due(tenant_id, now=now):
-                    counts["charged"] += 1
-            elif reread and billing_on:
-                await refresh_from_stripe(tenant_id)
-                counts["reread"] += 1
-        except Exception as exc:  # one client never stops the others
-            log.warning("membership.tick_failed", tenant_id=str(tenant_id), error=str(exc)[:300])
-    return counts
+    counts = await each_tenant(
+        "service-memberships-cron",
+        tenant_ids,
+        lambda tenant_id: _tick_tenant(tenant_id, now=now, billing_on=billing_on),
+        stop=stop,
+    )
+    return {"charged": 0, "reread": 0, **counts}
 
 
 __all__ = [

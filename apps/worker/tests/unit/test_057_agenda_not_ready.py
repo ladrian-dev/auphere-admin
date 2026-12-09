@@ -432,7 +432,7 @@ async def test_a_read_that_fails_keeps_every_tool(
     assert out["turn_failure"] is None
     [event] = [e for e in logs if e["event"] == "agenda.ready_read_failed"]
     assert event["tenant_id"] == str(TENANT)
-    assert event["error"] == "ConnectionRefusedError", "solo el tipo"
+    assert event["error_kind"] == "ConnectionRefusedError", "solo el tipo"
     assert "secret" not in str(event)
 
 

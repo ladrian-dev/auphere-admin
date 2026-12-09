@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING, Any, cast
 import sqlalchemy as sa
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -108,24 +109,21 @@ async def run_operator_alerter(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     """Background task. One pass per ``tick_seconds``."""
-    log.info("operator_alerter.start", tick_seconds=tick_seconds, providers=sorted(adapters.keys()))
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await _process_pending(sm, adapters)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("operator_alerter.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("operator_alerter.stopped")
+    await run_periodic(
+        "operator-alerter",
+        tick_seconds,
+        stop,
+        lambda: _process_pending(sm, adapters, stop),
+        start_fields={"providers": sorted(adapters.keys())},
+    )
 
 
 async def _process_pending(
     sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
     adapters: AdapterRegistry,
-) -> None:
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
     """One iteration: find unprocessed audit rows, alert, ledger them."""
     async with sm() as session:
         tenant_ids_result = await session.execute(
@@ -133,9 +131,13 @@ async def _process_pending(
         )
         tenant_ids = [r[0] for r in tenant_ids_result]
 
-    for tid in tenant_ids:
+    async def one(tid: uuid.UUID) -> None:
         async with sm() as session, tenant_scoped_session(session, tid):
             await _process_tenant(session, tid, adapters)
+
+    # Spec 096 (2.3): un negocio que falla ya no corta los avisos de los demás.
+    swept: dict[str, int] = await each_tenant("operator-alerter", tenant_ids, one, stop=stop)
+    return swept
 
 
 async def _process_tenant(

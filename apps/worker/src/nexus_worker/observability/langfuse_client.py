@@ -102,7 +102,7 @@ def init_langfuse(settings: WorkerSettings | None = None) -> LangfuseClientLike:
             assert _client is not None
             return _client
         except Exception as exc:
-            log.warning("langfuse.init_failed", error=str(exc), falling_back_to="noop")
+            log.warning("langfuse.init_failed", error=exc, falling_back_to="noop")
             _client = _NoopClient()
             return _client
 
@@ -128,7 +128,7 @@ def shutdown() -> None:
             _client.flush()
             _client.shutdown()
         except Exception as exc:
-            log.warning("langfuse.shutdown_failed", error=str(exc))
+            log.warning("langfuse.shutdown_failed", error=exc)
         _client = None
 
 

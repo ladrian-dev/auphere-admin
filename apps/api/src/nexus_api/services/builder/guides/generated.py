@@ -171,7 +171,7 @@ async def generate(
         except GuideInvalid as exc:
             error = f"{exc.code}: {exc}"
         except Exception as exc:  # the provider did not answer: no retry helps
-            log.warning("builder.guide_generation_failed", error=type(exc).__name__)
+            log.warning("builder.guide_generation_failed", error_kind=type(exc).__name__)
             break
     guide, tests = offline_generated()
     return guide, tests, False

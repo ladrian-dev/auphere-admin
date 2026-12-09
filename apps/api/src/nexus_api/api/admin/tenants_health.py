@@ -164,6 +164,6 @@ async def tenants_health(session: AsyncSession = Depends(get_db_session)) -> Ten
             async with sm() as s, tenant_scoped_session(s, tenant_id):
                 out.append(await _health(s, tenant_id, since))
         except Exception as exc:  # pragma: no cover - surfaced as a partial state
-            log.warning("admin.tenants_health.unreadable", tenant_id=str(tenant_id), error=str(exc))
+            log.warning("admin.tenants_health.unreadable", tenant_id=str(tenant_id), error=exc)
             unreadable.append(tenant_id)
     return TenantsHealthOut(clients=out, unreadable=unreadable)

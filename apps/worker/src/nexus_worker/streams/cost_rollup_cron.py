@@ -27,13 +27,13 @@ day-window is bounded by Pro tier message volume).
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -57,21 +57,14 @@ async def run_cost_rollup_cron(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     """Background task. One pass per ``tick_seconds``."""
-    log.info("cost_rollup_cron.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await _process(sm)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("cost_rollup_cron.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("cost_rollup_cron.stopped")
+    await run_periodic("cost-rollup-cron", tick_seconds, stop, lambda: _process(sm, stop))
 
 
-async def _process(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg]
+async def _process(
+    sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
     async with sm() as session:
         rows = await session.execute(
             sa.select(Tenant.id, Tenant.cost_alert_threshold_usd_per_day).where(
@@ -81,9 +74,15 @@ async def _process(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg]
         tenants = [(r[0], r[1] or Decimal("0")) for r in rows]
 
     today = datetime.now(UTC).date()
-    for tid, threshold in tenants:
+    thresholds = dict(tenants)
+
+    async def one(tid: uuid.UUID) -> None:
         async with sm() as session, tenant_scoped_session(session, tid):
-            await _rollup_tenant(session, tid, today, threshold)
+            await _rollup_tenant(session, tid, today, thresholds[tid])
+
+    # Spec 096 (2.3): un negocio que falla ya no corta la pasada de los demás.
+    swept: dict[str, int] = await each_tenant("cost-rollup-cron", thresholds, one, stop=stop)
+    return swept
 
 
 async def _rollup_tenant(

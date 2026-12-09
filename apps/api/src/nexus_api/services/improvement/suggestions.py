@@ -848,7 +848,7 @@ async def generate(batch: Batch, *, complete: Complete, now: datetime | None = N
             tenant_id=str(batch.tenant_id),
             agent_id=str(batch.agent_id),
             job_id=str(batch.job_id),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         if isinstance(exc, BuilderUnavailable):
             return Report(

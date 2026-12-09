@@ -86,7 +86,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         log.exception("respond_catalog.refresh_failed")
 
-    log.info("api.startup", env=settings.environment, version=__version__)
+    log.info("api.startup", env=settings.environment, app_version=__version__)
     from nexus_api.services.email import log_delivery_mode
 
     log_delivery_mode("api")

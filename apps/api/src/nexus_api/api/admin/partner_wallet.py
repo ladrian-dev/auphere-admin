@@ -76,7 +76,7 @@ async def _sum_caps(partner_id: uuid.UUID) -> int:
             )
         return int(total or 0)
     except Exception as exc:
-        log.warning("admin.wallet.caps_unreadable", partner_id=str(partner_id), error=str(exc))
+        log.warning("admin.wallet.caps_unreadable", partner_id=str(partner_id), error=exc)
         return 0
 
 
@@ -163,7 +163,7 @@ async def get_partner_wallet_reconcile(
     try:
         rec = await reconcile_purchased(partner_id)
     except Exception as exc:
-        log.warning("admin.wallet.reconcile_unreadable", partner_id=str(partner_id), error=str(exc))
+        log.warning("admin.wallet.reconcile_unreadable", partner_id=str(partner_id), error=exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"code": "ledger_unreadable"},
@@ -239,7 +239,7 @@ async def add_partner_purchased(
             audit=audit,
         )
     except Exception as exc:
-        log.warning("admin.wallet.purchased_unwritable", partner_id=str(partner_id), error=str(exc))
+        log.warning("admin.wallet.purchased_unwritable", partner_id=str(partner_id), error=exc)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "wallet_unwritable"},

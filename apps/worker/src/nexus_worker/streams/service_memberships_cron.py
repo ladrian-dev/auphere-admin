@@ -15,9 +15,9 @@ que Stripe dice. La lógica vive en ``nexus_api.services.service_memberships``.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 
 import structlog
+from nexus_api.core.periodic import run_periodic
 from nexus_api.services.service_memberships import tick
 
 log = structlog.get_logger(__name__)
@@ -29,16 +29,4 @@ async def run_service_memberships_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info("service_memberships_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            counts = await tick()
-            if counts.get("charged") or counts.get("reread"):
-                log.info("service_memberships_cron.tick", **counts)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("service_memberships_cron.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("service_memberships_cron.stopped")
+    await run_periodic("service-memberships-cron", tick_seconds, stop, lambda: tick(stop=stop))

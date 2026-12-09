@@ -198,7 +198,7 @@ async def _purge(now: datetime) -> int:
                 await storage.delete_object(key)
                 gone.append(attachment_id)
             except MediaStorageError as exc:
-                log.warning("support.retention.delete_failed", ticket_ref=ref, error=str(exc)[:200])
+                log.warning("support.retention.delete_failed", ticket_ref=ref, error=exc)
         async with sm() as session, session.begin():
             await apply_admin_to_session(session)
             if gone:
@@ -243,7 +243,7 @@ async def _expire_uploads(now: datetime) -> int:
             await storage.delete_object(key)
             removed.append(upload_id)
         except MediaStorageError as exc:
-            log.warning("support.uploads.delete_failed", error=str(exc)[:200])
+            log.warning("support.uploads.delete_failed", error=exc)
     if removed:
         async with sm() as session, session.begin():
             await apply_admin_to_session(session)
@@ -275,8 +275,7 @@ async def run_lifecycle_once(*, now: datetime | None = None) -> dict[str, int]:
         "purged": await _purge(now),
         "uploads_expired": await _expire_uploads(now),
     }
-    if any(out.values()):
-        log.info("support.lifecycle.pass", **out)
+    # Spec 096: el cierre es el ``cron.run_complete`` de ``support-ticket-lifecycle``.
     return out
 
 

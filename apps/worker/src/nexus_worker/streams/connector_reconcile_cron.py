@@ -21,11 +21,11 @@ cost is one GET per non-terminal install per tick.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -67,22 +67,19 @@ async def run_connector_reconcile_cron(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info("connector_reconcile.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            tenant_ids = await _list_reconcilable_tenants(sm)
-            for tid in tenant_ids:
-                if stop.is_set():
-                    break
-                await _reconcile_tenant(sm, tid)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("connector_reconcile.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("connector_reconcile.stopped")
+
+    async def one_pass() -> dict[str, int]:
+        tenant_ids = await _list_reconcilable_tenants(sm)
+        swept: dict[str, int] = await each_tenant(
+            "connector-reconcile-cron",
+            tenant_ids,
+            lambda tid: _reconcile_tenant(sm, tid),
+            stop=stop,
+        )
+        return swept
+
+    await run_periodic("connector-reconcile-cron", tick_seconds, stop, one_pass)
 
 
 async def _list_reconcilable_tenants(sm: sa.orm.sessionmaker) -> list[uuid.UUID]:  # type: ignore[type-arg]
@@ -121,7 +118,7 @@ async def _reconcile_tenant(
                     "connector_reconcile.failed",
                     tenant_id=str(tenant_id),
                     connector=connector.slug,
-                    error=str(exc)[:200],
+                    error=exc,
                 )
                 continue
             if result is not None:

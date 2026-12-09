@@ -43,6 +43,7 @@ from typing import Any
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.streams import xadd_capped
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
@@ -249,7 +250,7 @@ def _apply_lane_weights(rows: list[dict[str, Any]], weights: dict[str, dict[str,
         try:
             lanes = weights_for(model, weights).for_prompt(prompt)
         except UnweightedModel as exc:
-            log.error("metering.unweighted_model_breakdown", model=model, error=str(exc))
+            log.error("metering.unweighted_model_breakdown", model=model, error=exc)
             continue
         for row in group:
             row["billable_qty"] = billable_qty_for_meter(
@@ -354,7 +355,7 @@ def _turn_quota(rows: list[dict[str, Any]], weights: dict[str, Any]) -> dict[str
             # Medido y sin debitar, con su motivo. El mismo criterio que
             # ``cost_usd`` NULL: una ausencia declarada es preferible a un
             # número inventado que nadie vuelve a mirar.
-            log.error("metering.unweighted_model", model=g["model"], error=str(exc))
+            log.error("metering.unweighted_model", model=g["model"], error=exc)
             continue
         turns[turn] = turns.get(turn, 0) + quota_tokens(
             prompt_tokens=g["prompt"],
@@ -502,7 +503,7 @@ async def _debit_channel_rows(
         try:
             weights = lane_weights_from(await get_catalog())
         except Exception as exc:  # pragma: no cover - defensivo
-            log.warning("metering.catalog_unavailable_for_weights", error=str(exc))
+            log.warning("metering.catalog_unavailable_for_weights", error=exc)
             return
     # Owner, 2026-10-20: a client with unlimited consumption is measured the
     # same and written as ``absorbed`` — Auphere covers it; the partner's
@@ -567,7 +568,7 @@ async def _debit_channel_rows(
                 "metering.wallet_debit_failed",
                 tenant_id=str(tenant_id),
                 turn=turn,
-                error=str(exc),
+                error=exc,
             )
             raise
         # El tope POR CLIENTE (``partner_allocations.remaining``) lo baja el
@@ -608,38 +609,55 @@ async def _persist(rows_by_tenant: dict[uuid.UUID, list[dict[str, Any]]]) -> int
         catalog = await get_catalog()
         unit_prices = await get_unit_prices()
     except Exception as exc:  # pragma: no cover - get_catalog ya traga lo suyo
-        log.warning("metering.pricing_unavailable", error=str(exc))
+        log.warning("metering.pricing_unavailable", error=exc)
         catalog, unit_prices = {}, {}
 
     for tenant_id, rows in rows_by_tenant.items():
         if not rows:
             continue
-        for row in rows:
-            # Spec 047 (0177): toda fila sale con su partida, también la que
-            # no viene de ``rows_from_entry``; tarea y decisión, si las hubo.
-            row.setdefault("task", None)
-            row.setdefault("route_decision_id", None)
-            row.setdefault("line", USAGE_LINE_BY_SOURCE.get(str(row.get("source") or "")))
-        if catalog:
-            # Spec 007: la segunda mitad del desglose. El catálogo ya está
-            # leído para valorar en dólares, así que ponderar aquí no cuesta
-            # ninguna consulta nueva.
-            _apply_lane_weights(rows, lane_weights_from(catalog))
-        if catalog or unit_prices:
-            _apply_costs(rows, catalog, unit_prices)
-            # WP-20 — el contador de presupuesto se alimenta AQUÍ, con el
-            # precio ya calculado. Va unos segundos por detrás del gasto
-            # real (el metering es asíncrono) y es un compromiso asumido:
-            # consultarlo en el camino crítico tiene que costar una
-            # lectura de Redis, no un agregado sobre ``usage_records``.
-            await _bump_budget(tenant_id, rows)
-        async with sm() as session, tenant_scoped_session(session, tenant_id):
-            for start in range(0, len(rows), INSERT_CHUNK):
-                chunk = rows[start : start + INSERT_CHUNK]
-                await session.execute(_INSERT_SQL, chunk)
-                sent += len(chunk)
-        await _debit_channel_wallet(tenant_id, rows)
-        await _record_build_line(tenant_id, rows)
+        # Spec 096 (2.1): el negocio de sus filas, en toda línea que dejen; la
+        # del lote, al final, no es de ninguno.
+        with tenant_log_scope(tenant_id):
+            sent += await _persist_tenant(sm, tenant_id, rows, catalog, unit_prices)
+    return sent
+
+
+async def _persist_tenant(
+    sm: Any,
+    tenant_id: uuid.UUID,
+    rows: list[dict[str, Any]],
+    catalog: Any,
+    unit_prices: Any,
+) -> int:
+    """Las filas de un negocio: valorarlas, insertarlas y cobrarlas. Devuelve
+    cuántas envió."""
+    sent = 0
+    for row in rows:
+        # Spec 047 (0177): toda fila sale con su partida, también la que
+        # no viene de ``rows_from_entry``; tarea y decisión, si las hubo.
+        row.setdefault("task", None)
+        row.setdefault("route_decision_id", None)
+        row.setdefault("line", USAGE_LINE_BY_SOURCE.get(str(row.get("source") or "")))
+    if catalog:
+        # Spec 007: la segunda mitad del desglose. El catálogo ya está
+        # leído para valorar en dólares, así que ponderar aquí no cuesta
+        # ninguna consulta nueva.
+        _apply_lane_weights(rows, lane_weights_from(catalog))
+    if catalog or unit_prices:
+        _apply_costs(rows, catalog, unit_prices)
+        # WP-20 — el contador de presupuesto se alimenta AQUÍ, con el
+        # precio ya calculado. Va unos segundos por detrás del gasto
+        # real (el metering es asíncrono) y es un compromiso asumido:
+        # consultarlo en el camino crítico tiene que costar una
+        # lectura de Redis, no un agregado sobre ``usage_records``.
+        await _bump_budget(tenant_id, rows)
+    async with sm() as session, tenant_scoped_session(session, tenant_id):
+        for start in range(0, len(rows), INSERT_CHUNK):
+            chunk = rows[start : start + INSERT_CHUNK]
+            await session.execute(_INSERT_SQL, chunk)
+            sent += len(chunk)
+    await _debit_channel_wallet(tenant_id, rows)
+    await _record_build_line(tenant_id, rows)
     return sent
 
 
@@ -663,7 +681,7 @@ async def _record_build_line(tenant_id: uuid.UUID, rows: list[dict[str, Any]]) -
             await apply_partner_to_session(session, partner_id)
             notices = await build_budget.record(session, partner_id, amount)
     except Exception as exc:
-        log.warning("metering.build_budget_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("metering.build_budget_failed", tenant_id=str(tenant_id), error=exc)
         return
     # Spec 071 (2.4): la partida es del partner, no del cliente cuyo uso cruzó el
     # umbral: el aviso va sin ``external_client_ref``.
@@ -677,7 +695,7 @@ async def _record_build_line(tenant_id: uuid.UUID, rows: list[dict[str, Any]]) -
                 dedupe_key=f"{kind}:{partner_id}:{datetime.now(UTC).strftime('%Y-%m')}",
             )
         except Exception as exc:
-            log.warning("metering.build_notice_failed", kind=kind, error=type(exc).__name__)
+            log.warning("metering.build_notice_failed", kind=kind, error_kind=type(exc).__name__)
 
 
 # El vínculo más antiguo, en el mismo orden que ``client_ownership.owner_of``:
@@ -725,7 +743,7 @@ async def _partner_for(tenant_id: uuid.UUID) -> uuid.UUID | None:
     except Exception as exc:
         # Sin resolver el partner solo se pierde el contador agregado del
         # partner; el del tenant sigue subiendo. No se recuerda el fallo.
-        log.warning("metering.partner_lookup_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("metering.partner_lookup_failed", tenant_id=str(tenant_id), error=exc)
         return None
     resolved = uuid.UUID(str(found)) if found else None
     if memo is not None:
@@ -769,7 +787,7 @@ async def _bump_budget(tenant_id: uuid.UUID, rows: list[dict[str, Any]]) -> None
         if partner_id is not None:
             await add_spend(redis, scope="partner", scope_id=partner_id, amount=total)
     except Exception as exc:
-        log.warning("metering.budget_bump_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("metering.budget_bump_failed", tenant_id=str(tenant_id), error=exc)
 
 
 async def _dead_letter(
@@ -840,7 +858,7 @@ async def _claim_orphans(
             USAGE_STREAM, GROUP, consumer_name, min_idle_time=120_000, count=count
         )
     except Exception as exc:  # pragma: no cover - depende del servidor
-        log.warning("metering.xautoclaim_failed", error=str(exc))
+        log.warning("metering.xautoclaim_failed", error=exc)
         return []
     # (next_cursor, entries[, deleted]) según versión del servidor.
     raw_entries = result[1] if isinstance(result, (list, tuple)) and len(result) > 1 else []
@@ -915,7 +933,7 @@ async def drain_once(redis: Redis, *, consumer_name: str, count: int = READ_BATC
     try:
         sent = await persist_rows(parsed)
     except Exception as exc:
-        log.error("metering.persist_failed", entries=len(ok_ids), error=str(exc))
+        log.error("metering.persist_failed", entries=len(ok_ids), error=exc)
         for entry_id in ok_ids:
             attempts = await _delivery_count(redis, entry_id)
             if attempts >= MAX_DELIVERY_ATTEMPTS:
@@ -952,7 +970,7 @@ async def run_metering_consumer(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("metering.consumer.tick_failed", error=str(exc))
+            log.error("metering.consumer.tick_failed", error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=1.0)
     log.info("metering.consumer.stopped")

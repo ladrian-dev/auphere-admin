@@ -170,7 +170,7 @@ async def build_panel(
         # tiene su línea propia y Companion vive en el detalle de Consumo.
         panel.spend_total = sum(per_client.values())
     except Exception as exc:
-        log.warning("partner_panel.money_failed", error=type(exc).__name__)
+        log.warning("partner_panel.money_failed", error_kind=type(exc).__name__)
         panel.errors.append("money")
 
     # ── clientes, atención y conversaciones por día ──────────────────────
@@ -223,7 +223,7 @@ async def build_panel(
         panel.previous_total = previous
         panel.resolved = [t - h for t, h in zip(totals, handed, strict=True)]
     except Exception as exc:
-        log.warning("partner_panel.daily_failed", error=type(exc).__name__)
+        log.warning("partner_panel.daily_failed", error_kind=type(exc).__name__)
         panel.errors.append("conversations_per_day")
     return panel
 
