@@ -31,6 +31,25 @@ def test_a_python_warning_leaves_as_a_json_line_of_the_chain() -> None:
     assert "version" in lines[0]
 
 
+def test_warnings_are_captured_again_after_someone_restored_them() -> None:
+    """``logging.captureWarnings(True)`` no hace nada la segunda vez, aunque
+    alguien (pytest al cerrar una prueba) haya devuelto ``showwarning`` a su
+    sitio entre medias. Pasó en la tubería, según el orden de las pruebas."""
+    import logging
+
+    original = warnings.showwarning
+    logging.captureWarnings(True)
+    warnings.showwarning = original  # lo que hace pytest al salir de una prueba
+    try:
+        with capture_rendered() as out, warnings.catch_warnings():
+            warnings.simplefilter("always")
+            warnings.warn("t099 aviso tras restaurar", UserWarning, stacklevel=1)
+    finally:
+        logging.captureWarnings(False)
+        warnings.showwarning = original
+    assert [line for line in out.lines if "t099 aviso tras restaurar" in line["event"]], out.text
+
+
 def test_capture_rendered_leaves_warnings_as_it_found_them() -> None:
     before = warnings.showwarning
     with capture_rendered():

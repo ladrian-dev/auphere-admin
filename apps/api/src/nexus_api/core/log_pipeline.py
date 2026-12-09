@@ -632,6 +632,10 @@ def configure(
     root.setLevel(numeric)
     # Spec 099 (2.1): un ``warnings.warn`` de una librería saldría a stderr sin
     # formato; así entra en la cadena por el logger ``py.warnings``.
+    # Apagar y encender: ``captureWarnings(True)`` no hace nada si ya se llamó,
+    # aunque alguien haya devuelto después ``showwarning`` a su sitio (pytest al
+    # cerrar cada prueba). Así queda puesto siempre que se configura.
+    logging.captureWarnings(False)
     logging.captureWarnings(True)
     # uvicorn monta sus propios manejadores, que no propagan: sin esto, sus
     # líneas se saltarían la cadena.

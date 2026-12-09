@@ -158,7 +158,10 @@ async def test_each_clients_model_moves_to_its_agents(at_head_afterwards: None) 
 
     up = _alembic("upgrade", "0240_respond_bindings_to_agents")
     assert up.returncode == 0, up.stderr[-3000:]
-    assert "0240" in up.stderr and "agentes" in up.stderr, "deja escritos los recuentos"
+    # Spec 099: Alembic escribe por la cadena de logs (JSON a stdout), no por
+    # el handler de ``fileConfig`` a stderr.
+    written = up.stdout + up.stderr
+    assert "0240" in written and "agentes" in written, "deja escritos los recuentos"
 
     assert await _choice(j1) == (TERRA, "operator")
     assert await _choice(j2) == (TERRA, "operator")
