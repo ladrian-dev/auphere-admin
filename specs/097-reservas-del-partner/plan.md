@@ -148,5 +148,6 @@ specs/048-retirar-agendapro/plan.md                                  enmienda de
 ## Riesgos
 
 - **El riesgo aceptado de la decisión 4:** el partner puede desconectar y conectar su propia cuenta. Lo frenan la cuenta visible, la auditoría y el uso único (nota de KB). No hay tarea que lo cierre: es una decisión de Luis.
+- **El riesgo aceptado del enlace a medias (2026-12-09):** si el profesional autoriza y se va sin elegir calendario, quien tenga la URL ve y elige entre los calendarios de esa cuenta hasta que el enlace caduque o se anule. Viene de la decisión 3; Luis lo aceptó tras el `/cso` (spec, clarificaciones del 2026-12-09). No hay tarea que lo cierre.
 - **Las claves de Redis cambian de nombre:** al desplegar se pierde la memoria de reintentos de las últimas 24 h. Un reintento justo en ese momento podría crear un profesional dos veces. Es aceptable, y se dice en el PR.
 - **Composio no probado de punta a punta en local:** la pasarela es un doble en las pruebas. La conexión real se prueba a mano en staging (quickstart.md).

@@ -23,6 +23,12 @@
 - P: ¿Puede el partner desconectar el calendario de un profesional? → R: **Sí, como el cliente** (requisito 9).
   - La opción elegida añadía solo desconectar. Por eso **elegir calendario sigue siendo cosa del profesional en su página, o del cliente**, y el partner no ve la lista de calendarios de la cuenta de nadie (requisito 11.3).
 
+### Sesión 2026-12-09 (Luis, tras el `/cso` de la implementación)
+
+- P: ¿Se acepta que el enlace sirva a quien tenga la dirección mientras el profesional no ha elegido calendario? → R: **Se acepta.**
+  - Si el profesional autoriza su Google con el enlace y se va sin elegir calendario, quien tenga la URL ve la lista de calendarios de esa cuenta y puede elegir uno hasta que el enlace caduque o se anule.
+  - Viene de la decisión 3: el partner copia el enlace y lo manda. El `/cso` ya acotó el resto: el enlace solo lista y elige en la conexión que empezó él (`contracts/calendar-link.md`, enmienda T045). No hay tarea que lo cierre.
+
 ## Por qué
 
 - **Un partner monta el agente de un cliente antes de que el cliente entre.** Puede dejar listos los servicios, los precios y el horario. Pero si el agente da citas, sin profesionales ni ajustes de Reservas no puede dar ninguna. El cliente tiene que entrar a completarlo, y muchas veces no entra.
