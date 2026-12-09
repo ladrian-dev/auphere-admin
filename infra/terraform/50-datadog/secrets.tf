@@ -38,10 +38,35 @@ import {
   id = data.aws_secretsmanager_secret.datadog[each.key].arn
 }
 
+# La descripción y las etiquetas, las que ya tienen: sin ellas, el import las
+# borraba y ponía `Environment = shared` también al de prod (2026-12-09).
+locals {
+  datadog_secret_meta = {
+    staging = {
+      environment = "staging"
+      description = "Clave de API de Datadog (DD_API_KEY) de staging, nexus-staging. Se carga a mano; la spec A2 lo importa a Terraform."
+    }
+    prod = {
+      environment = "prod"
+      description = "Clave de API de Datadog (DD_API_KEY) de prod, nexus-prod. Se carga a mano; la spec A2 lo importa a Terraform."
+    }
+    terraform = {
+      environment = "shared"
+      description = "Clave de aplicacion de Datadog (DD_APP_KEY) de la cuenta de servicio nexus-terraform. Una sola org para staging y prod. Se carga a mano."
+    }
+  }
+}
+
 resource "aws_secretsmanager_secret" "datadog" {
   for_each = local.datadog_secrets
 
-  name = each.value
+  name        = each.value
+  description = local.datadog_secret_meta[each.key].description
+
+  tags = {
+    Environment = local.datadog_secret_meta[each.key].environment
+    ManagedBy   = "manual"
+  }
 
   lifecycle {
     prevent_destroy = true

@@ -103,8 +103,10 @@ data "datadog_sensitive_data_scanner_standard_pattern" "library" {
 resource "datadog_sensitive_data_scanner_rule" "library" {
   for_each = local.sds_library_rules
 
-  name                = each.key
-  description         = data.datadog_sensitive_data_scanner_standard_pattern.library[each.key].name
+  # El nombre y la descripción, los del patrón: la API rechaza otros (400,
+  # 2026-12-09). La clave de cada regla va en el texto de sustitución.
+  name                = data.datadog_sensitive_data_scanner_standard_pattern.library[each.key].name
+  description         = data.datadog_sensitive_data_scanner_standard_pattern.library[each.key].description
   group_id            = datadog_sensitive_data_scanner_group.nexus.id
   standard_pattern_id = data.datadog_sensitive_data_scanner_standard_pattern.library[each.key].id
   is_enabled          = true
