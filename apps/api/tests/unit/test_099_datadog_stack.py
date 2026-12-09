@@ -353,3 +353,10 @@ def test_the_pipeline_sets_the_surface_and_the_status_class() -> None:
     assert targets.get("http.surface") == SURFACES
     assert targets.get("http.status_class") == STATUS_CLASSES
     assert re.search(r'status_remapper\s*\{[^}]*sources\s*=\s*\["level"\]', pipeline)
+
+
+def test_every_tag_filter_names_its_resource_types() -> None:
+    """Datadog rechaza un filtro por etiquetas sin ``resource_types`` (400 en el
+    primer ``apply``, 2026-12-09): ``["*"]`` filtra todos los del servicio."""
+    body = _block(_read("integration_aws.tf"), 'dynamic "resource_type_tag_filters"')
+    assert _attr(body, "resource_types") == '["*"]', body

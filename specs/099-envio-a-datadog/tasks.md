@@ -111,6 +111,7 @@
 
   Y `test_099_aurora_logs_clean.py`: el grupo de clúster lleva los tres parámetros de R20 y la retención de 1 día. Las dos en rojo. _Requisitos: 7.1–7.7, 12.3, 12.6_
 - [ ] T026 [US5] `50-datadog/integration_aws.tf`, según R13 y R15. `apply` solo de la integración, con la comprobación de quickstart §2. Si eu-south-2 no da datos, aplicar la alternativa de R13 y anotarla aquí. _Requisitos: 7.1–7.4_
+  - **Aplicada el 2026-12-09 en `shared`, con `-target` sobre la cuenta y la política** (crea también el bucket del archivo). El primer `apply` falló con 400: la API exige `resource_types` en cada filtro por etiquetas; va `["*"]`, con su prueba. Falta la comprobación de quickstart §2 (métricas de eu-south-2 en Datadog) antes de marcarla.
 - [ ] T027 [US5] `10-data/aurora.tf`: los parámetros y el grupo importado con 1 día. `apply` en staging, con la comprobación de quickstart §3. _Requisitos: 7.5, 7.7_
 - [ ] T028 [US5] `50-datadog/firehose_aurora.tf`, con `apply` en staging. Si Firehose no admite el destino, aplicar la alternativa de R14 (no se envían, el grupo pasa a 7 días). _Requisitos: 7.6_
 

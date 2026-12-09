@@ -130,8 +130,8 @@ locals {
 
   # El `service` de `resource_type_tag_filters`, uno por espacio. Datadog no
   # publica la lista de valores; su propia prueba del proveedor usa `ec2` con
-  # `resource_types = ["instance"]`, el prefijo de servicio de los ARN. Sin
-  # `resource_types`, el filtro vale para todo el servicio.
+  # `resource_types = ["instance"]`, el prefijo de servicio de los ARN. La API
+  # exige `resource_types` (400 sin él, 2026-12-09); `["*"]` es todo el servicio.
   integration_tag_filter_services = ["ecs", "rds", "elasticloadbalancing", "elasticache"]
 
   # Criterio 7.4: hasta `main`, solo lo que lleva `Environment=staging` (las
@@ -176,8 +176,9 @@ resource "datadog_integration_aws_account" "this" {
       for_each = local.integration_tag_filter_services
 
       content {
-        service    = resource_type_tag_filters.value
-        expression = local.integration_tag_expression
+        service        = resource_type_tag_filters.value
+        resource_types = ["*"]
+        expression     = local.integration_tag_expression
       }
     }
   }
