@@ -11,7 +11,8 @@
 ## Fase 1: preparación
 
 - [ ] T001 Citar las licencias en `research.md`: R17 (`aws-for-fluent-bit`, Apache-2.0) y R21 (proveedor de Datadog, MPL-2.0, herramienta). Comprobar que ninguna es AGPL. _Requisitos: constitución §VIII_
-- [ ] T002 Preguntar a Luis por el punto 6 de la spec: ¿hay en staging pruebas con personas reales? Anotar la respuesta en `spec.md`. Si las hay, la puerta 11.2 vale también para staging. _Requisitos: 11.1, 11.2_
+- [X] T002 Preguntar a Luis por el punto 6 de la spec: ¿hay en staging pruebas con personas reales? Anotar la respuesta en `spec.md`. Si las hay, la puerta 11.2 vale también para staging. _Requisitos: 11.1, 11.2_
+  - **2026-12-09:** solo el equipo de Auphere ha hecho pruebas en staging. La puerta 11.2 no vale para staging.
 
 ## Fase 2: base (bloquea las historias)
 
