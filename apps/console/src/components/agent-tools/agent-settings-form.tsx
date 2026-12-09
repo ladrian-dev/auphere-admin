@@ -45,6 +45,7 @@ import { AudienceEditor, newRow, type AudienceRow } from "@/components/agent-too
 import { PhoneRows, type PhoneRowsLabels } from "@/components/agent-tools/phone-rows";
 import { normalisePhone } from "@/components/agent-tools/audience-lines";
 import { useLocale, useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { DraftPatch } from "@/lib/backend/agent-draft-types";
 import {
   ESCALATION_TRIGGERS,
@@ -130,13 +131,13 @@ export function AgentSettingsForm({ refId, data, canWrite, actor, agentId, clock
     [t],
   );
 
-  function audienceErrorText(res: { code?: string | null; message: string; info?: Record<string, unknown> }): string {
+  function audienceErrorText(res: SectionError): string {
     if (res.code === "audience_empty") return t("agentSettings.audience.err.empty");
     if (res.code === "audience_locked") return t("agentSettings.audience.err.locked");
     if (res.code === "audience_invalid_phone") {
       return t("agentSettings.audience.err.phone", { text: String(res.info?.phone ?? "") });
     }
-    return res.message;
+    return actionErrorText(res, t);
   }
 
   /** Every check that runs before anything travels; `null` when one fails —

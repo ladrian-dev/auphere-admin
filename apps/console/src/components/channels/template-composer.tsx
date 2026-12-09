@@ -28,9 +28,11 @@ import { createTemplateAction, editTemplateAction } from "@/app/(console)/client
 import { ESCALATION_TEMPLATE } from "@/components/builder/escalation-template";
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
+import { actionErrorText } from "@/lib/action-error";
 import { TEMPLATE_BLOCKERS, type TemplateEdited, type TemplateRow } from "@/lib/backend/channels";
 import { settleAction } from "@/lib/settle-action";
 
+import { metaRefusal } from "./meta-refusal";
 import { useTemplateEditorLabels } from "./template-editor-labels";
 
 /**
@@ -92,7 +94,9 @@ export function TemplateComposer({
           setServerError(editFailureText(t, failure));
           return failure.kind === "system_variables" ? failure : { kind: "failed" };
         }
-        setServerError(res.code === "escalation_shape" ? t("tpl.escalation.shape") : res.message);
+        setServerError(
+          res.code === "escalation_shape" ? t("tpl.escalation.shape") : (metaRefusal(res) ?? actionErrorText(res, t)),
+        );
         return { kind: "failed" };
       }
       toast.success(t("tpl.created"));

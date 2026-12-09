@@ -32,6 +32,7 @@ import {
   archiveExecutableAction,
 } from "@/app/(console)/clients/[ref]/workstation/actions";
 import { useLocale, useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { DeviceOut, ExecutableOut } from "@/lib/backend/workstation";
 import { settleAction } from "@/lib/settle-action";
 
@@ -65,7 +66,7 @@ export function WorkstationPanel({
   function add() {
     startTransition(async () => {
       const res = await settleAction(addExecutableAction({ ref: clientRef, executable: name }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(t("workstation.allowlist.added", { name }));
       setAddOpen(false);
       setName("");
@@ -76,7 +77,7 @@ export function WorkstationPanel({
   function archive(row: ExecutableOut) {
     startTransition(async () => {
       const res = await settleAction(archiveExecutableAction({ ref: clientRef, id: row.id }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(t("workstation.allowlist.archived", { name: row.executable }));
       setArchiving(null);
       router.refresh();

@@ -22,7 +22,15 @@ import type { AgentDraft, DraftPatch } from "@/lib/backend/agent-draft-types";
 export type DraftSectionKey = "prompt" | "settings";
 export const SECTION_ORDER: readonly DraftSectionKey[] = ["prompt", "settings"];
 
-export type SectionError = { code?: string | null; message: string; info?: Record<string, unknown> };
+/** The save's failure, as the save bar hands it to each section (an `ActionResult` failure). */
+export type SectionError = {
+  ok: false;
+  status: number;
+  code?: string | null;
+  message: string;
+  info?: Record<string, unknown>;
+  requestId?: string | null;
+};
 
 export type DraftSectionHandlers = {
   /** Validate and hand over this section's part of the PATCH; `null` when it

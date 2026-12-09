@@ -147,7 +147,7 @@ export function ChannelCard({
     const role = (value === "" ? null : value) as ChannelRole | null;
     startTransition(async () => {
       const res = await settleAction(setChannelRoleAction({ ref: refId, channelId: channel.id, role }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(t("ch.role.saved"));
       router.refresh();
     });
@@ -176,7 +176,7 @@ export function ChannelCard({
   function soltar() {
     startTransition(async () => {
       const res = await settleAction(disconnectChannelAction({ ref: refId, channelId: channel.id }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       setConfirmarSoltar(false);
       // Desvincular nunca falla por Meta: el canal queda suelto igual y lo
       // que Meta no aceptó viene en `unlink_pending`. El aviso lo dice ya,
@@ -190,7 +190,7 @@ export function ChannelCard({
   function quitarCatalogo() {
     startTransition(async () => {
       const res = await settleAction(clearCatalogAction({ ref: refId, channelId: channel.id }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       setConfirmarQuitarCatalogo(false);
       if (res.data.catalog_error) {
         const key = catalogFailureKey(res.data.catalog_error.code);
@@ -205,7 +205,7 @@ export function ChannelCard({
   function reintentar() {
     startTransition(async () => {
       const res = await settleAction(disconnectChannelAction({ ref: refId, channelId: channel.id }));
-      if (!res.ok) return void toast.error(res.message);
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       if (res.data.unlink_pending.length > 0) toast.warning(t("ch.pending.still"));
       else toast.success(t("ch.pending.done"));
       router.refresh();

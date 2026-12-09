@@ -242,6 +242,8 @@ export function CatalogPicker({
     let alive = true;
     void settleAction(listCatalogsAction({ ref: refId, channelId })).then((res) => {
       if (!alive) return;
+      // Kept for `catalog_meta_rejected` alone: Meta's own reason, quoted inside a translated sentence.
+      // eslint-disable-next-line no-restricted-syntax -- see above
       if (!res.ok) return void setLoaded({ kind: "error", code: res.code ?? null, message: res.message ?? null });
       setLoaded({ kind: "ready", items: res.data.items, linkedId: res.data.linked_id });
     });
@@ -261,6 +263,8 @@ export function CatalogPicker({
       const res = await settleAction(setCatalogAction({ ref: refId, channelId, catalogId: item.id, catalogName }));
       if (!res.ok) {
         const key = catalogFailureKey(res.code);
+        // Only `catalog_meta_rejected` uses `{message}`: Meta's own reason, quoted inside a translated sentence.
+        // eslint-disable-next-line no-restricted-syntax -- see above
         return void toast.error(key ? t(key, { message: res.message ?? "" }) : t("common.error.backend"));
       }
       setChosen(null);

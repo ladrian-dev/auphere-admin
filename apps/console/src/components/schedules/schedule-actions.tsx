@@ -36,7 +36,7 @@ export function ScheduleActions({ refId, schedule }: { refId: string; schedule: 
     setBusy(true);
     const res = await settleAction(fn(one));
     setBusy(false);
-    if (!res.ok) toast.error(res.status === 0 ? res.message : t("builder.channel.error"));
+    if (!res.ok) toast.error(res.status === 0 ? t("common.error.backend") : t("builder.channel.error"));
   };
 
   if (schedule.state === "archived") {

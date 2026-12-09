@@ -12,6 +12,7 @@ import { BalanceButton } from "@/components/money/balance-button";
 import { attentionKey } from "@/components/attention/attention-model";
 import { AttentionRow } from "@/components/attention/attention-row";
 import { useLocale, useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { PanelAttention } from "@/lib/backend/home-usage";
 import type { Notification, NotificationPage } from "@/lib/backend/onboarding";
 import { settleAction } from "@/lib/settle-action";
@@ -56,7 +57,7 @@ export function NotificationsList({
         setError(null);
         const res = await settleAction(listNotificationsAction({ unread: f === "unread" ? true : undefined, limit: 20 }));
         if (!res.ok) {
-          setError(res.message);
+          setError(actionErrorText(res, t));
           return;
         }
         setItems(res.data.items);
@@ -64,7 +65,7 @@ export function NotificationsList({
         setUnread(res.data.unread);
       });
     },
-    [start],
+    [start, t],
   );
 
   function changeFilter(f: Filter) {
@@ -77,7 +78,7 @@ export function NotificationsList({
     start(async () => {
       const res = await settleAction(listNotificationsAction({ unread: filter === "unread" ? true : undefined, limit: 20, cursor }));
       if (!res.ok) {
-        setError(res.message);
+        setError(actionErrorText(res, t));
         return;
       }
       setItems((prev) => [...prev, ...res.data.items]);
@@ -93,7 +94,7 @@ export function NotificationsList({
     start(async () => {
       const res = await settleAction(markNotificationReadAction({ id }));
       if (!res.ok) {
-        toast.error(res.message);
+        toast.error(actionErrorText(res, t));
         reload(filter);
       }
     });
@@ -103,7 +104,7 @@ export function NotificationsList({
     start(async () => {
       const res = await settleAction(markAllNotificationsReadAction());
       if (!res.ok) {
-        toast.error(res.message);
+        toast.error(actionErrorText(res, t));
         return;
       }
       reload(filter);

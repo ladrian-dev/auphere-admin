@@ -116,6 +116,14 @@ const core = {
   "common.loading": { es: "Cargando…", en: "Loading…" },
   "common.error.title": { es: "Algo ha fallado", en: "Something went wrong" },
   "common.error.backend": { es: "No se pudo hablar con el servidor.", en: "Could not reach the server." },
+  // What a refused action says when the console has no sentence for its code:
+  // by status, never the API's `detail` (bug mensaje-del-servidor-en-pantalla).
+  "common.error.invalid": { es: "El servidor no aceptó esos datos. Revísalos y vuelve a intentarlo.", en: "The server did not accept that. Check it and try again." },
+  "common.error.gone": { es: "Eso ya no existe. Recarga la página para ver lo último.", en: "That no longer exists. Reload the page to see the latest." },
+  "common.error.conflict": { es: "No se puede hacer en el estado en que está ahora. Recarga la página para ver lo último.", en: "It cannot be done in its current state. Reload the page to see the latest." },
+  "common.error.stale": { es: "Alguien lo cambió mientras tanto. Recarga la página para ver lo último.", en: "Someone changed it in the meantime. Reload the page to see the latest." },
+  "common.error.tooLarge": { es: "Es demasiado grande. Prueba con algo más pequeño.", en: "It is too large. Try something smaller." },
+  "common.error.slowDown": { es: "Demasiados intentos seguidos. Espera un momento y vuelve a probar.", en: "Too many attempts in a row. Wait a moment and try again." },
   "common.actions": { es: "Acciones", en: "Actions" },
   "common.name": { es: "Nombre", en: "Name" },
   "common.status": { es: "Estado", en: "Status" },

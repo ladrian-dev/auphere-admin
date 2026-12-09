@@ -58,7 +58,7 @@ export function AcceptForm({ token, email }: { token: string; email: string }) {
                 ? t("invite.invalid")
                 : result.reason === "rate_limited"
                   ? t("login.tooMany")
-                  : result.message ?? t("common.error.backend");
+                  : t("common.error.backend");
         toast.error(msg);
         return;
       }
