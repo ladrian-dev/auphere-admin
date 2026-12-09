@@ -112,6 +112,9 @@ export const agendaMessages = {
     en: "The client completes it in Bookings, under Settings.",
   },
   "agenda.notReady.toAccess": { es: "Ir a Acceso", en: "Go to Access" },
+  // Spec 097 (12.1): el partner deja el equipo y las plazas listos en Negocio.
+  "agenda.notReady.toTeam": { es: "Ir a Equipo", en: "Go to Team" },
+  "agenda.notReady.toReservas": { es: "Ir a Reservas", en: "Go to Bookings" },
 
   // ── «Gestionar citas» y la revisión (requisitos 6.3 y 3.8) ─────────────────
   "agenda.manage": { es: "Gestionar citas", en: "Manage appointments" },
