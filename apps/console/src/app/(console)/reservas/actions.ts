@@ -10,7 +10,6 @@ import { backendFor } from "@/lib/backend";
 import type { Hours } from "@/lib/backend/business-sections";
 import type { ContactSummary, ContactsPage } from "@/lib/backend/contacts";
 import {
-  WEEKDAYS,
   type BlockCreated,
   type Booking,
   type BookingDetail,
@@ -22,11 +21,14 @@ import {
   type ServicesSlots,
   type SlotOffer,
   type StaffCalendarOption,
+  type StaffCalendarShare,
   type StaffMember,
   type WaitlistEntry,
 } from "@/lib/backend/reservas";
 import { checkCategory, checkDay, checkDuration, checkPrice, type Checked, type RuleProblem } from "@/lib/business-rules";
 import { resolvePrincipal, type ClientPrincipal } from "@/lib/principal";
+import { staffInSchema, staffPatchSchema as staffPatchFields } from "@/lib/reservas-staff-schema";
+import { blockFields, fromNotAfterUntil, settingsPatchSchema } from "@/lib/reservas-settings-schema";
 
 import { readReservas } from "./read";
 
@@ -103,15 +105,6 @@ const note = z.string().trim().max(500).nullable();
 /** Spec 086 (contract §3): the contact picked in the client field; absent = none. */
 const customerId = id.optional();
 const party = z.number().int().min(1).max(1000);
-
-const range = z
-  .object({ from: time, to: time })
-  .refine((r) => r.from < r.to, { message: "from must be before to" });
-const dayHours = z
-  .array(range)
-  .max(2)
-  .refine((rs) => rs.length < 2 || rs[0]!.to <= rs[1]!.from, { message: "ranges overlap" });
-const weekHours = z.object(Object.fromEntries(WEEKDAYS.map((d) => [d, dayHours])) as Record<(typeof WEEKDAYS)[number], typeof dayHours>);
 
 // ── reads ────────────────────────────────────────────────────────────────
 
@@ -265,9 +258,8 @@ export async function walkinAction(raw: unknown): Promise<ActionResult<Booking>>
 
 // ── blocks (Aforo) ───────────────────────────────────────────────────────
 
-const blockSchema = z
-  .object({ date: day, from: time, until: time, label: z.string().trim().min(1).max(120), idempotencyKey: key })
-  .refine((b) => b.from <= b.until, { message: "from must not be after until" });
+// Spec 097: the block's shape is shared with the partner's Negocio (`lib/reservas-settings-schema.ts`).
+const blockSchema = blockFields.extend({ idempotencyKey: key }).refine(...fromNotAfterUntil);
 export async function createBlockAction(raw: unknown): Promise<ActionResult<BlockCreated>> {
   const { idempotencyKey, ...body } = blockSchema.parse(raw);
   const principal = await reservasPrincipal();
@@ -343,75 +335,7 @@ export async function stopOfferAction(raw: unknown): Promise<ActionResult<SlotOf
 
 // ── settings, hours, team, services ──────────────────────────────────────
 
-const shift = z.object({ name: z.string().trim().min(1).max(40), from: time, to: time });
-const scheduleSchema = z.union([
-  z.object({
-    model: z.literal("shifts"),
-    step_minutes: z.union([z.literal(15), z.literal(30), z.literal(60), z.literal(90), z.literal(120)]),
-    shifts: z.array(shift).min(1).max(6),
-  }),
-  z.object({
-    model: z.literal("slots"),
-    step_minutes: z.union([z.literal(15), z.literal(30), z.literal(60), z.literal(90), z.literal(120)]),
-    from: time,
-    to: time,
-  }),
-]);
-const patchSchema = z
-  .object({
-    waitlist: z
-      .object({
-        enabled: z.boolean().optional(),
-        lead_minutes: z.union([z.literal(60), z.literal(120), z.literal(240), z.literal(1440)]).optional(),
-      })
-      .strict()
-      .optional(),
-    agent: z
-      .object({
-        // Spec 064 (1.2): the seven values the API takes; 0 is «sin antelación».
-        min_notice_minutes: z
-          .union([z.literal(0), z.literal(15), z.literal(30), z.literal(60), z.literal(120), z.literal(240), z.literal(1440)])
-          .optional(),
-        max_days_ahead: z.number().int().min(1).max(365).optional(),
-      })
-      .strict()
-      .optional(),
-    confirmation: z
-      .object({ enabled: z.boolean().optional(), when: z.enum(["24h", "same_day_12", "3h"]).optional() })
-      .strict()
-      .optional(),
-    reminder_enabled: z.boolean().optional(),
-    release_unconfirmed: z.boolean().optional(),
-    // Spec 091 (5.1): los dos avisos y la franja sin avisos. Los márgenes los
-    // comprueba la API (422 con su `field`); aquí solo la forma.
-    notices: z
-      .object({
-        first: z.object({ enabled: z.boolean().optional(), hours: z.number().int().optional() }).strict().optional(),
-        second: z.object({ enabled: z.boolean().optional(), hours: z.number().int().optional() }).strict().optional(),
-        quiet: z.object({ from: z.number().int().optional(), until: z.number().int().optional() }).strict().optional(),
-      })
-      .strict()
-      .optional(),
-    slot_step_minutes: z.union([z.literal(15), z.literal(30), z.literal(60)]).optional(),
-    capacity: z
-      .object({
-        seats: z.number().int().min(1).max(10000).optional(),
-        stay_minutes: z
-          .number()
-          .int()
-          .min(30)
-          .max(480)
-          .refine((m) => m % 15 === 0)
-          .optional(),
-        max_party: z.number().int().min(1).optional(),
-        walkin_hold: z.number().int().min(0).optional(),
-        schedule: scheduleSchema.optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-const settingsSchema = z.object({ version, patch: patchSchema });
+const settingsSchema = z.object({ version, patch: settingsPatchSchema });
 export async function patchSettingsAction(raw: unknown): Promise<ActionResult<ReservasSettings>> {
   const p = settingsSchema.parse(raw);
   const principal = await reservasPrincipal();
@@ -451,8 +375,8 @@ export async function patchBusinessHoursAction(raw: unknown): Promise<ActionResu
   return run(() => backendFor(principal).reservasPatchBusinessHours(p));
 }
 
-const email = z.string().trim().email().max(254).nullable();
-const staffSchema = z.object({ name, email, hours: weekHours.nullable(), idempotencyKey: key });
+// Spec 097 (T016): the team's shape is shared with the partner's Negocio (`lib/reservas-staff-schema.ts`).
+const staffSchema = staffInSchema.extend({ idempotencyKey: key });
 export async function createStaffAction(raw: unknown): Promise<ActionResult<StaffMember>> {
   const { idempotencyKey, ...body } = staffSchema.parse(raw);
   const principal = await reservasPrincipal();
@@ -460,13 +384,7 @@ export async function createStaffAction(raw: unknown): Promise<ActionResult<Staf
   return run(() => backendFor(principal).reservasCreateStaff(body, idempotencyKey));
 }
 
-const staffPatchSchema = z.object({
-  id,
-  name: name.optional(),
-  email: email.optional(),
-  hours: weekHours.nullable().optional(),
-  position: z.number().int().min(0).optional(),
-});
+const staffPatchSchema = staffPatchFields.extend({ id });
 export async function updateStaffAction(raw: unknown): Promise<ActionResult<StaffMember>> {
   const { id: staffId, ...body } = staffPatchSchema.parse(raw);
   const principal = await reservasPrincipal();
@@ -483,13 +401,27 @@ export async function archiveStaffAction(raw: unknown): Promise<ActionResult<nul
 
 // ── each professional's calendar (§8, R12) ───────────────────────────────
 
-const connectCalendarSchema = z.object({ id, share: z.boolean() });
-/** `share`: the link is to send to the professional, who won't come back to this console. */
+/** «Ir a Google» for whoever is here now. The link to send is `staffCalendarLinkAction` (spec 097, 7.5). */
 export async function connectStaffCalendarAction(raw: unknown): Promise<ActionResult<{ redirect_url: string }>> {
-  const p = connectCalendarSchema.parse(raw);
+  const p = idSchema.parse(raw);
   const principal = await reservasPrincipal();
   if (denied(principal)) return principal;
-  return run(() => backendFor(principal).reservasConnectStaffCalendar(p.id, p.share));
+  return run(() => backendFor(principal).reservasConnectStaffCalendar(p.id));
+}
+
+/** Spec 097 (7.1, 7.5): the 7-day link to send to the professional; a new one voids the last. */
+export async function staffCalendarLinkAction(raw: unknown): Promise<ActionResult<StaffCalendarShare>> {
+  const p = idSchema.parse(raw);
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).reservasStaffCalendarLink(p.id));
+}
+
+export async function revokeStaffCalendarLinkAction(raw: unknown): Promise<ActionResult<null>> {
+  const p = idSchema.parse(raw);
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).reservasRevokeStaffCalendarLink(p.id));
 }
 
 export async function refreshStaffCalendarAction(raw: unknown): Promise<ActionResult<StaffMember>> {

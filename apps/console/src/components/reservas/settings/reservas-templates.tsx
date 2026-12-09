@@ -4,7 +4,6 @@ import * as React from "react";
 
 import { Button, Callout, Section, Skeleton, StatusBadge, cn, type StatusBadgeTone } from "@nexus/ui";
 
-import { reservasTemplatesAction } from "@/app/(console)/reservas/templates-actions";
 import type { MessageKey } from "@/i18n/messages";
 import {
   RESERVAS_TEMPLATE_NAMES,
@@ -18,6 +17,8 @@ import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "../context";
 import { useActionLoad } from "../model/use-load";
+import { useReservasSettingsActions } from "./actions-context";
+import { usePieceLayout } from "./shared-sections";
 
 const NAME: Record<string, MessageKey> = {
   reserva_confirmada: "reservas.templates.name.reserva_confirmada",
@@ -59,13 +60,21 @@ const NOT_CREATED: Record<ReservasTemplateNotCreated, MessageKey> = {
  * The five states: loading (six rows of skeleton), error (says it, retry),
  * empty (no WhatsApp number: none can exist), partial (some approved, the rest
  * say why not) and ideal (the six approved).
+ *
+ * Spec 097 (6.1): the read is injected — the lite's, or the partner's for the
+ * client it is looking at. Without it there is nothing to show.
  */
 export function ReservasTemplatesSection() {
+  const { templates } = useReservasSettingsActions();
+  return templates ? <Templates read={templates} /> : null;
+}
+
+function Templates({ read }: { read: NonNullable<ReturnType<typeof useReservasSettingsActions>["templates"]> }) {
   const { t } = useReservas();
   const [attempt, setAttempt] = React.useState(0);
-  const load = useActionLoad(`reservas-templates-${attempt}`, async () => settleAction(reservasTemplatesAction()));
+  const load = useActionLoad(`reservas-templates-${attempt}`, async () => settleAction(read()));
   return (
-    <Section title={t("reservas.templates.title")} description={t("reservas.templates.body")}>
+    <Section title={t("reservas.templates.title")} description={t("reservas.templates.body")} {...usePieceLayout()}>
       {load.kind === "ok" ? (
         <Loaded data={load.data} />
       ) : load.kind === "error" ? (

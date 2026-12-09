@@ -6,7 +6,6 @@ import { toast } from "sonner";
 
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, StatusBadge, Switch, TimeField } from "@nexus/ui";
 
-import { patchBusinessHoursAction } from "@/app/(console)/reservas/actions";
 import { blockRows, draftFromHours, shiftsText, validateDraft, type HoursDraft } from "@/components/business/sections/hours-model";
 import { WeekEditor } from "@/components/business/sections/week-editor";
 import { useDiscardGuard } from "@/components/use-discard-guard";
@@ -18,6 +17,7 @@ import { settleAction } from "@/lib/settle-action";
 import { useReservas } from "../context";
 import { changedDays, dayValid, hoursPatch, reviewDays } from "../model/hours";
 import { failureMessage } from "../model/vocab";
+import { useReservasSettingsActions } from "./actions-context";
 
 /**
  * A from–to of the day: the value is `HH:MM`, shown in the business's format
@@ -179,6 +179,8 @@ const HOURS_ERRORS = new Set(["too_many_shifts", "overlap", "overlap_next_day", 
  */
 export function BusinessHoursDialog({ onClose }: { onClose: () => void }) {
   const { t, settings, refresh } = useReservas();
+  // Spec 097 (T024): the week's save is injected; `BusinessHoursSection` opens this only with it.
+  const { patchBusinessHours } = useReservasSettingsActions();
   const original = settings.hours;
   const [draft, setDraft] = React.useState<HoursDraft>(() => ({ ...draftFromHours(original), layout: "daily" }));
   const [busy, setBusy] = React.useState(false);
@@ -195,10 +197,11 @@ export function BusinessHoursDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function save() {
+    if (!patchBusinessHours) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await settleAction(patchBusinessHoursAction(hoursPatch(original, draft)));
+      const res = await settleAction(patchBusinessHours(hoursPatch(original, draft)));
       if (res.ok) {
         toast.success(t("reservas.hours.saved"));
         refresh();

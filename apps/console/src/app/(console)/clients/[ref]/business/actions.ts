@@ -198,6 +198,9 @@ const serviceBody = z.object({
   price: price.optional(),
   price_currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   category: z.string().max(80).nullable().optional(),
+  // Spec 097 (3.1): quién lo hace en Reservas. Sin la clave, zod la quitaba y el
+  // servicio seguía con todo el equipo. La API rechaza un archivado o de otro cliente (422).
+  staff: z.union([z.literal("all"), z.array(uuid).max(200)]).optional(),
 });
 
 export async function createServiceAction(raw: unknown): Promise<ActionResult<Services>> {

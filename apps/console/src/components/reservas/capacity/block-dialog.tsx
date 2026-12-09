@@ -5,7 +5,6 @@ import { toast } from "sonner";
 
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Field, Input, NativeSelect } from "@nexus/ui";
 
-import { createBlockAction } from "@/app/(console)/reservas/actions";
 import { useDiscardGuard } from "@/components/use-discard-guard";
 import { settleAction } from "@/lib/settle-action";
 
@@ -13,6 +12,7 @@ import { useReservas, useWords } from "../context";
 import { openDays, weekdayOf } from "../model/dates";
 import { useIdempotencyKey } from "../model/idempotency";
 import { scheduleTimes } from "../model/occupancy";
+import { useReservasSettingsActions } from "../settings/actions-context";
 import { Chip, ChipGroup, FailureNote, plainFailure, writeFailure, type WriteFailure } from "../shared";
 
 /**
@@ -23,6 +23,8 @@ import { Chip, ChipGroup, FailureNote, plainFailure, writeFailure, type WriteFai
  */
 export function BlockDialog({ prefill, onClose }: { prefill: { date?: string; from?: string; until?: string }; onClose: () => void }) {
   const { t, settings, today, refresh } = useReservas();
+  // Spec 097 (5.2): the save is injected — the lite's in the client's console, the partner's in Negocio.
+  const { createBlock } = useReservasSettingsActions();
   const words = useWords();
   const key = useIdempotencyKey();
   const slots = scheduleTimes(settings.capacity?.schedule);
@@ -48,11 +50,11 @@ export function BlockDialog({ prefill, onClose }: { prefill: { date?: string; fr
     e.preventDefault();
     setTouched(true);
     setError(null);
-    if (!ready) return;
+    if (!ready || !createBlock) return;
     setBusy(true);
     const payload = { date, from, until, label: label.trim() };
     try {
-      const res = await settleAction(createBlockAction({ ...payload, idempotencyKey: key.take(payload) }));
+      const res = await settleAction(createBlock({ ...payload, idempotencyKey: key.take(payload) }));
       if (res.ok) {
         key.done();
         toast.success(

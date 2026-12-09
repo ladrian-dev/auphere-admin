@@ -52,6 +52,8 @@ export const a = {
   updateServiceAction: vi.fn(),
   archiveServiceAction: vi.fn(),
   connectStaffCalendarAction: vi.fn(),
+  staffCalendarLinkAction: vi.fn(),
+  revokeStaffCalendarLinkAction: vi.fn(),
   refreshStaffCalendarAction: vi.fn(),
   staffCalendarsAction: vi.fn(),
   staffCalendarAction: vi.fn(),

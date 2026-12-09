@@ -8,6 +8,7 @@ import { ConfirmDialog, Button, Input } from "@nexus/ui";
 import { toast } from "sonner";
 
 import { reloadSectionAction } from "@/app/(console)/clients/[ref]/business/actions";
+import { partnerReservasAction } from "@/app/(console)/clients/[ref]/business/reservas-actions";
 import { confirmSectionAction } from "@/app/(console)/clients/[ref]/client-v2-actions";
 import { languageName } from "@/components/clients/client-read-model";
 import { BusinessLinks } from "@/components/business/sources/business-links";
@@ -29,8 +30,11 @@ import { PoliciesSection } from "./policies-section";
 import { sectorSuggestion } from "./proposals-model";
 import { reviewProgress } from "./review-model";
 import { ReadLanguages, SectionEditProvider, SectionError, SectionFrame, SectionStateMark, type Result } from "./section-frame";
+import { ReservasBusinessSection } from "./reservas-business-section";
+import type { ReservasRead } from "./reservas-model";
 import { ServicesSection } from "./services-section";
 import { SpecialDatesSection } from "./special-dates-section";
+import { ReservasOffNotice, TeamBusinessSection } from "./team-section";
 
 export type BusinessData = {
   basics: Result<Basics>;
@@ -46,15 +50,25 @@ export type BusinessData = {
   /** «Documentos y webs» y «Redes sociales» (sin ellas, no se pintan). */
   sources?: Result<Sources>;
   record?: Result<BusinessRecord>;
+  /**
+   * Spec 097: how Reservas stands, from `GET …/reservas/settings` (`reservas-read.ts`).
+   * On, Reservas, and Equipo in Servicios; off, a notice of where it is turned on.
+   * Without it (an older page), Negocio is as always.
+   */
+  reservas?: ReservasRead;
 };
 
-type Key = "basics" | "locations" | "hours" | "services" | "policies" | "faqs" | "sources" | "links";
+type Key = "basics" | "locations" | "hours" | "services" | "team" | "reservas" | "policies" | "faqs" | "sources" | "links";
 type Reloadable = "basics" | "locations" | "hours" | "special_dates" | "services" | "policies" | "faqs";
 const ORDER: readonly { key: Key; id: string; title: MessageKey; api?: Reloadable }[] = [
   { key: "basics", id: "business-basics", title: "business.basics.title", api: "basics" },
   { key: "locations", id: "business-locations", title: "business.locations.title", api: "locations" },
   { key: "hours", id: "business-hours", title: "business.hours.title", api: "hours" },
   { key: "services", id: "business-services", title: "business.services.title", api: "services" },
+  // Spec 097: the team of Reservas, after the services it does (H4 links to `#business-team`).
+  { key: "team", id: "business-team", title: "business.team.title" },
+  // Spec 097 (H2): the settings of Reservas, in either mode (H4 links to `#business-reservas`).
+  { key: "reservas", id: "business-reservas", title: "business.reservas.title" },
   { key: "policies", id: "business-policies", title: "business.policies.title", api: "policies" },
   { key: "faqs", id: "business-faqs", title: "business.faqs.title", api: "faqs" },
   { key: "sources", id: "business-sources", title: "business.docs.title" },
@@ -97,11 +111,14 @@ type Versioned = "basics" | "locations" | "hours" | "services" | "policies" | "f
 export function BusinessSectionsView({
   refId,
   canWrite,
+  canManageAccess = false,
   data: initial,
   initialQuery = "",
 }: {
   refId: string;
   canWrite: boolean;
+  /** Spec 097 (1.2): who can turn Reservas on in Acceso (owner and admin) gets the way there. */
+  canManageAccess?: boolean;
   data: BusinessData;
   /** Spec 073 (4.1): lo buscado, de la URL (`?q=`). */
   initialQuery?: string;
@@ -147,6 +164,21 @@ export function BusinessSectionsView({
   const suggestions = record ? record.suggestions : null;
   const stateIn = (section: Section): SectionState | null => record?.sections.find((x) => x.section === section)?.state ?? null;
 
+  // Spec 097: Reservas — its settings, and the team or the blocks of its mode —,
+  // read again after a change, on «Reintentar» or on «Recargar».
+  const [reservas, setReservas] = React.useState(initial.reservas);
+  const [reservasPending, startReservas] = React.useTransition();
+  const team = reservas?.state === "services" ? reservas.staff : null;
+  function reloadReservas() {
+    startReservas(async () => {
+      const res = await settleAction(partnerReservasAction({ ref: refId }));
+      // A failure keeps what is shown, and says so. Off or another mode, as read: it changed in Acceso meanwhile.
+      if (!res.ok) toast.error(actionErrorText(res, t));
+      else if (res.data.state === "error") toast.error(t("business.section.error"));
+      else setReservas(res.data);
+    });
+  }
+
   function retry(key: keyof BusinessData, api: Reloadable) {
     startTransition(async () => {
       const res = await settleAction(reloadSectionAction({ ref: refId, section: api }));
@@ -157,7 +189,11 @@ export function BusinessSectionsView({
   }
 
   const shown = ORDER.filter((item) =>
-    item.key === "sources"
+    item.key === "team"
+      ? reservas?.state === "services" || reservas?.state === "error"
+      : item.key === "reservas"
+      ? reservas !== undefined && reservas.state !== "off"
+      : item.key === "sources"
       ? data.sources !== undefined
       : item.key === "links"
         ? data.record !== undefined
@@ -169,6 +205,8 @@ export function BusinessSectionsView({
   );
 
   function stateOf(key: Key): SectionState | null {
+    if (key === "team") return reported.team ?? (team ? (team.length ? "complete" : "pending") : null);
+    if (key === "reservas") return reported.reservas ?? (reservas?.state === "services" || reservas?.state === "capacity" ? "complete" : null);
     if (key === "sources") return data.sources?.ok ? (data.sources.data.items.length ? "complete" : "pending") : stateIn("sources");
     // Lo mismo que hace la API al guardar (`put_links`): con enlaces, completa.
     if (key === "links") return reported.links ?? (linksSaved ? (linksSaved.filled ? "complete" : "pending") : stateIn("links"));
@@ -184,7 +222,7 @@ export function BusinessSectionsView({
     const base = reviewProgress(record?.provenance ?? {});
     let reviewed = base.reviewed;
     const pending = { ...base.pending };
-    for (const [section, n] of Object.entries(pending) as [Key, number][]) {
+    for (const [section, n] of Object.entries(pending) as [Extract<Key, Section>, number][]) {
       // Revisión de staging: lo leído en una sección que ya no está «Leída» (completa,
       // pendiente…) no se puede confirmar desde aquí; cuenta como revisado, o la
       // barra no llegaría nunca al final.
@@ -294,10 +332,49 @@ export function BusinessSectionsView({
         );
       case "services":
         return data.services.ok ? (
-          <ServicesSection key={versions.services} refId={refId} services={data.services.data} onPriceCurrencyChange={() => reloadAfterCurrency("basics")} canWrite={canWrite} confirmable onStateChange={reportState("services")} query={query} />
+          <ServicesSection
+            key={versions.services}
+            refId={refId}
+            services={data.services.data}
+            onPriceCurrencyChange={() => reloadAfterCurrency("basics")}
+            canWrite={canWrite}
+            confirmable
+            onStateChange={reportState("services")}
+            query={query}
+            team={team}
+          />
         ) : (
           failedFrame(item, () => retry("services", "services"))
         );
+      case "team":
+        return (
+          <TeamBusinessSection
+            refId={refId}
+            canWrite={canWrite}
+            staff={team}
+            settings={reservas?.state === "services" ? reservas.settings : null}
+            pending={reservasPending}
+            // «Quién lo hace» and its notices depend on the team: the services are read again too.
+            onRefresh={() => {
+              reloadReservas();
+              reloadAfterCurrency("services");
+            }}
+            onRetry={reloadReservas}
+            onStateChange={reportState("team")}
+          />
+        );
+      case "reservas":
+        return reservas && reservas.state !== "off" ? (
+          <ReservasBusinessSection
+            refId={refId}
+            canWrite={canWrite}
+            read={reservas}
+            pending={reservasPending}
+            onRefresh={reloadReservas}
+            onRetry={reloadReservas}
+            onStateChange={reportState("reservas")}
+          />
+        ) : null;
       case "policies":
         return data.policies?.ok ? (
           <PoliciesSection key={versions.policies} refId={refId} policies={data.policies.data} suggestions={suggestions} canWrite={canWrite} onStateChange={reportState("policies")} confirmable />
@@ -412,7 +489,11 @@ export function BusinessSectionsView({
         <div className={BUSINESS_SECTIONS_COLUMN}>
           {/* The client's name is the page's h1 (the client frame); the sections are h2. */}
           {shown.map((item) => (
-            <React.Fragment key={item.id}>{body(item)}</React.Fragment>
+            <React.Fragment key={item.id}>
+              {body(item)}
+              {/* Spec 097 (1.2): with Reservas off, where it is turned on and who can, after the services. */}
+              {item.key === "services" && reservas?.state === "off" ? <ReservasOffNotice refId={refId} canManageAccess={canManageAccess} /> : null}
+            </React.Fragment>
           ))}
         </div>
       </div>

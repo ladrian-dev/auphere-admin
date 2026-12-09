@@ -157,7 +157,14 @@ export type Service = {
   agents: { mode: "all_agents" | "list"; agent_ids: string[] };
   used_by: AgentRef[];
   archived: boolean;
+  /**
+   * Spec 097 (3.2), only with Reservas in Servicios: `no_staff`, nobody active
+   * does it; `does_not_fit`, it doesn't fit the hours of those who do. An API
+   * before 097 leaves it out.
+   */
+  warnings?: ServiceWarning[];
 };
+export type ServiceWarning = "no_staff" | "does_not_fit";
 export type Services = SectionMeta & {
   /** Spec 055: sin moneda elegida llega `XXX` con `currency_set: false`; no se inventa una. */
   currency: string;
@@ -176,6 +183,8 @@ export type ServiceBody = {
   /** Spec 055: la moneda elegida en el modal, si el negocio aún no tiene. */
   price_currency?: string;
   category?: string | null;
+  /** Spec 097 (3.1): quién lo hace en Reservas, todo el equipo o una lista; solo si se eligió. */
+  staff?: "all" | string[];
 };
 
 export function businessSectionsApi(call: Call) {

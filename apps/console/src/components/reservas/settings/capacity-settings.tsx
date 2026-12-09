@@ -5,7 +5,6 @@ import * as React from "react";
 
 import { Button, Callout, Field, Input, NativeSelect, Section, TimeField } from "@nexus/ui";
 
-import { removeBlockAction } from "@/app/(console)/reservas/actions";
 import type { MessageKey } from "@/i18n/messages";
 import type { CapacitySchedule, CapacitySettings, ConfirmationWhen } from "@/lib/backend/reservas";
 import { settleAction } from "@/lib/settle-action";
@@ -16,8 +15,18 @@ import { scheduleValid } from "../model/hours";
 import { seatsStep } from "../model/occupancy";
 import { kindOf, stayOptions, stayTitleKey } from "../model/vocab";
 import { Segmented, Stepper, useWrite } from "../shared";
+import { useReservasSettingsActions } from "./actions-context";
 import { ReservasTemplatesSection } from "./reservas-templates";
-import { AgentNoticeSettings, BusinessHoursSection, SwitchRow, WaitlistSettings, useSettingsPatch } from "./shared-sections";
+import {
+  AgentNoticeSettings,
+  BusinessHoursSection,
+  ReadRow,
+  SwitchRow,
+  WaitlistSettings,
+  usePieceLayout,
+  useSettingsPatch,
+  useYesNo,
+} from "./shared-sections";
 
 const STEPS = [15, 30, 60, 90, 120] as const;
 const WHEN: readonly ConfirmationWhen[] = ["24h", "same_day_12", "3h"];
@@ -52,11 +61,16 @@ export function CapacitySettings() {
   );
 }
 
-function CapacityNumbers() {
+/**
+ * Spec 097: exported so the partner's Negocio mounts it on its own. Mount it
+ * with `key={settings.version}`, as here: a new version starts the draft again.
+ */
+export function CapacityNumbers() {
   const { t, settings } = useReservas();
   const cap = settings.capacity!;
   const kind = kindOf(settings);
-  const { patch, busy } = useSettingsPatch();
+  const { patch, busy, canPatch } = useSettingsPatch();
+  const layout = usePieceLayout();
   const [draft, setDraft] = React.useState<Pick<CapacitySettings, "seats" | "stay_minutes" | "max_party" | "walkin_hold">>({
     seats: cap.seats,
     stay_minutes: cap.stay_minutes,
@@ -72,9 +86,25 @@ function CapacityNumbers() {
       return { ...next, max_party: Math.min(next.max_party, next.seats), walkin_hold: Math.min(next.walkin_hold, Math.floor(next.seats / 2)) };
     });
 
+  if (!canPatch) {
+    return (
+      <Section title={t("reservas.cset.capacity.title")} {...layout}>
+        <ReadRow label={t("reservas.cset.seats")} hint={t("reservas.cset.seats.hint")} value={String(cap.seats)} />
+        <ReadRow label={t(stayTitleKey(kind))} hint={t("reservas.cset.stay.hint")} value={formatMinutes(cap.stay_minutes)} />
+        <ReadRow label={t("reservas.cset.maxParty")} hint={t("reservas.cset.maxParty.hint")} value={String(cap.max_party)} />
+        <ReadRow
+          label={t("reservas.cset.hold")}
+          hint={t("reservas.cset.hold.hint")}
+          value={cap.walkin_hold === 0 ? t("reservas.cset.hold.none") : String(cap.walkin_hold)}
+        />
+      </Section>
+    );
+  }
+
   return (
     <Section
       title={t("reservas.cset.capacity.title")}
+      {...layout}
       actions={
         <Button size="sm" disabled={!dirty} loading={busy} onClick={() => void patch({ capacity: draft })}>
           {t("reservas.settings.save")}
@@ -124,13 +154,41 @@ function NumberRow({ label, hint, children }: { label: string; hint: string; chi
   );
 }
 
-function ScheduleSection() {
+/** Spec 097: exported for the partner's Negocio; mount it with `key={settings.version}`, as here. */
+export function ScheduleSection() {
   const { t, settings } = useReservas();
-  const { patch, busy } = useSettingsPatch();
+  const words = useWords();
+  const { patch, busy, canPatch } = useSettingsPatch();
+  const layout = usePieceLayout();
   const saved = settings.capacity!.schedule;
   const [draft, setDraft] = React.useState<CapacitySchedule>(saved);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const valid = scheduleValid(draft);
+
+  if (!canPatch) {
+    return (
+      <Section title={t("reservas.cset.schedule.title")} description={t("reservas.cset.schedule.days")} {...layout}>
+        <ReadRow
+          label={t("reservas.cset.schedule.model")}
+          value={t(saved.model === "shifts" ? "reservas.cset.schedule.shifts" : "reservas.cset.schedule.slots")}
+        />
+        {saved.model === "shifts" ? (
+          <ul className="flex min-w-0 flex-col gap-1">
+            {saved.shifts.map((s, i) => (
+              <li key={i} className="text-sm text-pretty">
+                {s.name} · {words.time(s.from)} – {words.time(s.to)}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-pretty">
+            {words.time(saved.from)} – {words.time(saved.to)}
+          </p>
+        )}
+        <ReadRow label={t("reservas.cset.step")} value={formatMinutes(saved.step_minutes)} />
+      </Section>
+    );
+  }
 
   const toModel = (model: CapacitySchedule["model"]) => {
     if (model === draft.model) return;
@@ -145,6 +203,7 @@ function ScheduleSection() {
     <Section
       title={t("reservas.cset.schedule.title")}
       description={t("reservas.cset.schedule.days")}
+      {...layout}
       actions={
         <Button size="sm" disabled={!dirty || !valid} loading={busy} onClick={() => void patch({ capacity: { schedule: draft } })}>
           {t("reservas.settings.save")}
@@ -251,19 +310,24 @@ function TimeSelect({ label, value, onChange }: { label: string; value: string; 
   );
 }
 
-function ConfirmationSection() {
+export function ConfirmationSection() {
   const { t, settings } = useReservas();
-  const { patch, busy } = useSettingsPatch();
+  const { patch, busy, canPatch } = useSettingsPatch();
+  const yesNo = useYesNo();
+  const layout = usePieceLayout();
   return (
-    <Section title={t("reservas.cset.confirm.title")}>
+    <Section title={t("reservas.cset.confirm.title")} {...layout}>
       <SwitchRow
         id="reservas-confirm"
         label={t("reservas.cset.confirm.switch")}
         checked={settings.confirmation.enabled}
         disabled={busy}
         onChange={(on) => void patch({ confirmation: { enabled: on } })}
+        readValue={canPatch ? undefined : yesNo(settings.confirmation.enabled)}
       />
-      {settings.confirmation.enabled ? (
+      {settings.confirmation.enabled && !canPatch ? (
+        <ReadRow label={t("reservas.cset.confirm.when")} value={t(`reservas.cset.when.${settings.confirmation.when}` as MessageKey)} />
+      ) : settings.confirmation.enabled ? (
         <Field label={t("reservas.cset.confirm.when")}>
           {(a11y) => (
             <NativeSelect
@@ -289,24 +353,35 @@ function ConfirmationSection() {
         checked={settings.release_unconfirmed}
         disabled={busy}
         onChange={(on) => void patch({ release_unconfirmed: on })}
+        readValue={canPatch ? undefined : yesNo(settings.release_unconfirmed)}
       />
     </Section>
   );
 }
 
-function BlocksSection() {
+/**
+ * Spec 097 (5.2): «Bloquear horas» with the injected `createBlock` (the dialog
+ * opens through `open`, which each console hosts) and «Quitar» with
+ * `removeBlock`. Without them, the list alone.
+ */
+export function BlocksSection() {
   const { t, data, open, today } = useReservas();
+  const { createBlock, removeBlock } = useReservasSettingsActions();
   const words = useWords();
   const write = useWrite();
+  const layout = usePieceLayout();
   const items = (data.blocks ?? []).filter((b) => b.date >= today);
   return (
     <Section
       title={t("reservas.blocks.settings.title")}
       description={t("reservas.blocks.settings.body")}
+      {...layout}
       actions={
-        <Button size="sm" variant="outline" onClick={() => open({ kind: "block", prefill: {} })}>
-          {t("reservas.blocks.add")}
-        </Button>
+        createBlock ? (
+          <Button size="sm" variant="outline" onClick={() => open({ kind: "block", prefill: {} })}>
+            {t("reservas.blocks.add")}
+          </Button>
+        ) : undefined
       }
     >
       {data.blocks === null ? (
@@ -323,14 +398,16 @@ function BlocksSection() {
                 </span>
                 {b.created_by_name ? <span className="truncate text-xs text-muted-foreground">{t("reservas.blocks.by", { name: b.created_by_name })}</span> : null}
               </span>
-              <Button
-                size="xs"
-                variant="ghost"
-                aria-label={t("reservas.blocks.remove.aria", { label: b.label })}
-                onClick={() => void write(() => settleAction(removeBlockAction({ id: b.id })), { success: t("reservas.blocks.removed") })}
-              >
-                {t("reservas.blocks.remove")}
-              </Button>
+              {removeBlock ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  aria-label={t("reservas.blocks.remove.aria", { label: b.label })}
+                  onClick={() => void write(() => settleAction(removeBlock({ id: b.id })), { success: t("reservas.blocks.removed") })}
+                >
+                  {t("reservas.blocks.remove")}
+                </Button>
+              ) : null}
             </li>
           ))}
         </ul>
