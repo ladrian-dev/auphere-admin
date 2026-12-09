@@ -66,9 +66,12 @@ from .reservas_schemas import (
     CalendarConnectIn,
     CalendarLinkOut,
     CalendarShareOut,
+    CalendarStatus,
     CancelIn,
     CancelledBookingOut,
     CancelPreviewOut,
+    CenterCalendarIn,
+    CenterCalendarsOut,
     MoveIn,
     NewBookingIn,
     OccupancyOut,
@@ -372,6 +375,82 @@ async def put_staff_calendar(
         return await configure.calendar_disconnect(scope.session, ctx, _who(scope), staff_id)
     member = await configure.choose(scope.session, ctx, _who(scope), staff_id, body.calendar_id)
     return configure.staff_out(ctx, member, await configure.calendars(scope.session, ctx))
+
+
+# ── el calendario del centro (spec 100) ─────────────────────────────────────
+
+
+def _center_return_url() -> str:
+    return f"{get_settings().console_base_url.rstrip('/')}/reservas?tab=settings&calendar_return=center"
+
+
+@router.post(
+    "/center-calendar/connect",
+    response_model=CalendarLinkOut,
+    responses={422: {"description": "use_calendar_link: the link to send is center-calendar/link"}},
+)
+async def connect_center_calendar(
+    body: CalendarConnectIn, scope: LiteScope = Depends(SCOPE)
+) -> CalendarLinkOut:
+    """«Ir a Google» for the all-bookings calendar, here and now (4.5)."""
+    if body.share:
+        raise HTTPException(status_code=422, detail={"code": "use_calendar_link"})
+    ctx = await _ctx(scope)
+    redirect_url = await configure.center_connect(
+        scope.session, ctx, _who(scope), callback_url=_center_return_url()
+    )
+    return CalendarLinkOut(redirect_url=redirect_url)
+
+
+@router.post(
+    "/center-calendar/link",
+    response_model=CalendarShareOut,
+    status_code=201,
+    responses={
+        409: {
+            "description": "calendar_already_connected, calendar_disconnecting or "
+            "calendar_unavailable"
+        }
+    },
+)
+async def link_center_calendar(scope: LiteScope = Depends(SCOPE)) -> CalendarShareOut:
+    """«Copiar enlace»: 7 days, one use; the earlier one stops working (4.1, 4.2)."""
+    ctx = await _ctx(scope)
+    return await configure.center_link(scope.session, ctx, _who(scope))
+
+
+@router.delete("/center-calendar/link", status_code=204)
+async def revoke_center_calendar_link(scope: LiteScope = Depends(SCOPE)) -> Response:
+    ctx = await _ctx(scope)
+    await configure.center_revoke_link(scope.session, ctx, _who(scope))
+    return Response(status_code=204)
+
+
+@router.post("/center-calendar/refresh", response_model=CalendarStatus)
+async def refresh_center_calendar(
+    scope: LiteScope = Depends(SCOPE), redis: Redis = Depends(get_redis)
+) -> CalendarStatus:
+    ctx = await _ctx(scope)
+    return await configure.center_refresh(
+        scope.session, redis, ctx, timeout=REFRESH_TIMEOUT_SECONDS
+    )
+
+
+@router.get("/center-calendar/calendars", response_model=CenterCalendarsOut)
+async def list_center_calendars(scope: LiteScope = Depends(SCOPE)) -> CenterCalendarsOut:
+    """The account's calendars that can be written, each with who uses it (6.1)."""
+    return await configure.center_options(scope.session, await _ctx(scope))
+
+
+@router.put("/center-calendar", response_model=CalendarStatus)
+async def put_center_calendar(
+    body: CenterCalendarIn, scope: LiteScope = Depends(SCOPE)
+) -> CalendarStatus:
+    """Choose the calendar, or ``null`` to disconnect it (6.5, 7.1)."""
+    ctx = await _ctx(scope)
+    if body.calendar_id is None:
+        return await configure.center_disconnect(scope.session, ctx, _who(scope))
+    return await configure.center_choose(scope.session, ctx, _who(scope), body.calendar_id)
 
 
 @router.post("/staff/{staff_id}/archive", status_code=204)

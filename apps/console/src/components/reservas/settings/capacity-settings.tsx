@@ -16,6 +16,7 @@ import { seatsStep } from "../model/occupancy";
 import { kindOf, stayOptions, stayTitleKey } from "../model/vocab";
 import { Segmented, Stepper, useWrite } from "../shared";
 import { useReservasSettingsActions } from "./actions-context";
+import { CenterCalendarSection } from "./center-calendar";
 import { ReservasTemplatesSection } from "./reservas-templates";
 import {
   AgentNoticeSettings,
@@ -55,6 +56,8 @@ export function CapacitySettings() {
           <WaitlistSettings />
           <BusinessHoursSection />
           <BlocksSection />
+          {/* Spec 100 (1.5): in Aforo the all-bookings calendar has a block of its own. */}
+          <CenterCalendarSection />
         </div>
       </div>
     </div>

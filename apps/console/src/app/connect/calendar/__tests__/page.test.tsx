@@ -391,3 +391,136 @@ describe("errores al conectar", () => {
     expect(nav.goTo).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * Spec 100 (T027, T037; requisitos 5.1 a 5.5 y 6.1): el mismo enlace, con
+ * destino el calendario del centro. Lo abre el dueño: la página le pide la
+ * cuenta del negocio, le dice que ahí se verán todas las reservas con el nombre
+ * de cada cliente, y al elegir no trae ninguno marcado, recomienda uno solo
+ * para reservas y no deja elegir el de un profesional.
+ */
+describe("el calendario del centro", () => {
+  const CENTER = {
+    state: "valid",
+    channel: "calendar_center",
+    business_name: "Barbería Cultor",
+    mode: "google_calendar",
+    expires_at: "2026-12-16T15:00:00Z",
+    calendar: { status: "none", account: null, calendar_name: null },
+    meta_app_id: null,
+    meta_config_id: null,
+    meta_graph_version: null,
+  };
+  const OWNER_CALENDARS = [
+    { id: "negocio@gmail.com", name: "negocio@gmail.com", primary: true, used_by: null },
+    { id: "c-reservas", name: "Reservas Cultor", primary: false, used_by: null },
+    { id: "c-marta", name: "Agenda de Marta", primary: false, used_by: "Marta Ríos" },
+  ];
+
+  beforeEach(() => {
+    api.channelSignupInfo.mockResolvedValue(CENTER);
+  });
+
+  it("dice el negocio, que es el calendario del centro, que ahí se verán todas las reservas con su cliente, la cuenta del negocio y cuándo caduca", async () => {
+    const { container } = await open();
+    expect(screen.getByRole("heading", { level: 1, name: "Conecta el calendario del centro" })).toBeVisible();
+    expect(screen.getByText("Este enlace es para conectar el calendario del centro de Barbería Cultor.")).toBeVisible();
+    expect(screen.getByText(/todas las reservas/)).toBeVisible();
+    expect(screen.getByText(/el nombre de cada cliente/)).toBeVisible();
+    expect(screen.getByText(/Entra con la cuenta de Google del negocio/)).toBeVisible();
+    // No son las palabras del profesional: ni su cuenta personal ni «Ocupado».
+    expect(screen.queryByText(/cuenta personal de Google/)).toBeNull();
+    expect(screen.queryByText(/Ocupado/)).toBeNull();
+    expect(screen.getByText(/El enlace caduca el/).querySelector("time")?.getAttribute("datetime")).toBe("2026-12-16T15:00:00Z");
+    expect(screen.getByRole("button", { name: "Conectar con Google" })).toBeEnabled();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("al volver de Google: ninguno marcado, el aviso de uno solo para reservas, y el de un profesional sin poder elegirse", async () => {
+    const user = userEvent.setup();
+    link.calendarRefreshAction.mockResolvedValue(toChoose(OWNER_CALENDARS));
+    link.calendarChooseAction.mockResolvedValue({
+      ok: true,
+      data: { status: "connected", account: "negocio@gmail.com", calendar_name: "Reservas Cultor", calendars: null },
+    });
+    const { container } = await open("1");
+    expect(await screen.findByRole("heading", { level: 1, name: "Elige el calendario del centro" })).toBeVisible();
+    expect(screen.getByText(/uno solo para las reservas/)).toBeVisible();
+    // Nada elegido de antemano: ni el principal (5.3). Cada uno se elige con su propio botón.
+    expect(screen.queryAllByRole("radio")).toEqual([]);
+    expect(screen.queryByRole("button", { pressed: true })).toBeNull();
+    expect(link.calendarChooseAction).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Usar este calendario: negocio@gmail.com" })).toBeEnabled();
+    expect(screen.getByText("Lo usa Marta Ríos")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Usar este calendario: Agenda de Marta" })).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Usar este calendario: Reservas Cultor" }));
+    expect(link.calendarChooseAction).toHaveBeenCalledWith({ calendar_id: "c-reservas" });
+    expect(await screen.findByRole("heading", { level: 1, name: "¡Listo! El calendario del centro está conectado" })).toBeVisible();
+    expect(screen.getByText("negocio@gmail.com")).toBeVisible();
+    expect(screen.getByText("Reservas Cultor")).toBeVisible();
+  });
+
+  it("un calendario que un profesional se quedó mientras tanto (409) lo dice con su nombre", async () => {
+    const user = userEvent.setup();
+    link.calendarRefreshAction.mockResolvedValue(toChoose(OWNER_CALENDARS));
+    link.calendarChooseAction.mockResolvedValue(failure(409, "calendar_in_use", { used_by: "Pedro Gil" }));
+    await open("1");
+    await user.click(await screen.findByRole("button", { name: "Usar este calendario: Reservas Cultor" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese calendario ya lo usa Pedro Gil. Elige otro.");
+  });
+
+  it("un enlace usado con el centro conectado dice que ya está, con la cuenta y el calendario", async () => {
+    api.channelSignupInfo.mockResolvedValue({
+      state: "used",
+      channel: "calendar_center",
+      calendar: { status: "connected", account: "negocio@gmail.com", calendar_name: "Reservas Cultor" },
+    });
+    await open();
+    expect(screen.getByRole("heading", { level: 1, name: "¡Listo! El calendario del centro está conectado" })).toBeVisible();
+    expect(screen.getByText("Reservas Cultor")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("ya conectado (409 al pulsar): lo dice sin nombre de profesional y sin llevar a Google", async () => {
+    const user = userEvent.setup();
+    link.calendarStartAction.mockResolvedValue(failure(409, "calendar_already_connected"));
+    await open();
+    await user.click(screen.getByRole("button", { name: "Conectar con Google" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "El calendario del centro ya está conectado" })).toBeVisible();
+    expect(nav.goTo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ state: "revoked" }, "Este enlace ya no es válido"],
+    [{ state: "expired" }, "Este enlace caducó"],
+    [{ state: "used", channel: "calendar_center", calendar: { status: "none", account: null, calendar_name: null } }, "Este enlace ya se usó"],
+  ])("%o dice cuál y que pida otro, sin datos del negocio ni Google", async (info, title) => {
+    api.channelSignupInfo.mockResolvedValue(info);
+    await open();
+    expect(screen.getByText(title)).toBeVisible();
+    expect(screen.queryByText(/Barbería Cultor/)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+/** Spec 100 (6.1): en la página de un profesional, el calendario del centro se dice así, no «center». */
+describe("un profesional y el calendario del centro", () => {
+  it("el del centro sale sin poder elegirse, y su 409 lo dice igual", async () => {
+    const user = userEvent.setup();
+    link.calendarRefreshAction.mockResolvedValue(
+      toChoose([
+        { id: "negocio@gmail.com", name: "negocio@gmail.com", primary: true, used_by: "center" },
+        { id: "c-trabajo", name: "Trabajo", primary: false, used_by: null },
+      ]),
+    );
+    link.calendarChooseAction.mockResolvedValue(failure(409, "calendar_in_use", { used_by: "center" }));
+    await open("1");
+    expect(await screen.findByText("Lo usa el calendario del centro")).toBeVisible();
+    expect(screen.queryByText(/center/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Usar este calendario: negocio@gmail.com" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Usar este calendario: Trabajo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ese calendario lo usa el calendario del centro. Elige otro.");
+  });
+});

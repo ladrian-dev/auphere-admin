@@ -12,6 +12,7 @@ import type { ContactSummary, ContactsPage } from "@/lib/backend/contacts";
 import {
   type BlockCreated,
   type Booking,
+  type CenterCalendar,
   type BookingDetail,
   type CancelledBooking,
   type CancelPreview,
@@ -445,6 +446,51 @@ export async function staffCalendarAction(raw: unknown): Promise<ActionResult<St
   const principal = await reservasPrincipal();
   if (denied(principal)) return principal;
   return run(() => backendFor(principal).reservasSetStaffCalendar(p.id, p.calendar_id));
+}
+
+// ── the all-bookings calendar (spec 100) ─────────────────────────────────
+// One per client, so no id travels: the API takes the client from the person.
+
+/** «Ir a Google» for whoever is here now (4.5); Google sends them back with `calendar_return=center`. */
+export async function connectCenterCalendarAction(): Promise<ActionResult<{ redirect_url: string }>> {
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).reservasConnectCenterCalendar());
+}
+
+/** «Copiar enlace», «Copiar de nuevo» (4.1 to 4.3): 7 days, one use; the last one stops working. */
+export async function centerCalendarLinkAction(): Promise<ActionResult<StaffCalendarShare>> {
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).reservasCenterCalendarLink());
+}
+
+export async function revokeCenterCalendarLinkAction(): Promise<ActionResult<null>> {
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).reservasRevokeCenterCalendarLink());
+}
+
+export async function refreshCenterCalendarAction(): Promise<ActionResult<CenterCalendar>> {
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).reservasRefreshCenterCalendar());
+}
+
+/** The account's calendars one can write to, each with the professional that uses it (6.1). */
+export async function centerCalendarsAction(): Promise<ActionResult<{ items: StaffCalendarOption[] }>> {
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).reservasCenterCalendars());
+}
+
+/** Choose or change it (6.5); `calendar_id: null` disconnects it (7.1). */
+const centerCalendarSchema = z.object({ calendar_id: z.string().trim().min(1).max(255).nullable() });
+export async function centerCalendarAction(raw: unknown): Promise<ActionResult<CenterCalendar>> {
+  const p = centerCalendarSchema.parse(raw);
+  const principal = await reservasPrincipal();
+  if (denied(principal)) return principal;
+  return run(() => backendFor(principal).reservasSetCenterCalendar(p.calendar_id));
 }
 
 const price = z

@@ -82,6 +82,8 @@ En Negocio › Reservas, el partner ajusta lo mismo que el cliente: recordatorio
 
 En la fila de un profesional sin calendario, el partner pulsa «Enviar enlace», lo copia y se lo manda. El profesional lo abre en su móvil, cuando sea dentro de 7 días: la página dice para quién es y le pide su cuenta personal de Google. Conecta, elige calendario si hace falta, y la fila del partner pasa a «conectado» con la cuenta que entró. El cliente usa el mismo enlace desde su consola. El partner y el cliente pueden desconectar el calendario de un profesional.
 
+> **Enmienda del 2026-12-09 ([spec 100](../100-calendario-del-centro/spec.md), requisito 1):** las filas de calendario de los profesionales ya no están en Negocio › Equipo. Están al final de Negocio › Reservas, en el bloque «Calendarios de Google», con los mismos estados y acciones. Sin equipo, el bloque lleva a Equipo. En la consola del cliente siguen junto al equipo.
+
 **Por qué esta prioridad**: el agente da citas sin calendario conectado. El calendario evita choques con lo que el profesional tiene fuera de Reservas.
 
 **Prueba independiente**: el partner crea el enlace de un profesional. Abierto en otro navegador sin sesión, conecta una cuenta de Google y la fila del partner dice qué cuenta es. Abierto otra vez, dice que ya se usó.
@@ -249,6 +251,8 @@ La tarjeta «Agenda (Reservas)» del agente dice hoy que el cliente completa en 
 2. La identidad del proveedor de calendarios NO DEBE salir por la API (043, 12.11).
 3. La API NO DEBE dar al partner la lista de calendarios de la cuenta de un profesional.
 4. La cuenta conectada (el correo del profesional) SÍ DEBE verse: es del equipo del cliente, no un cliente final.
+
+> **Enmienda del 2026-12-09 ([spec 100](../100-calendario-del-centro/spec.md), requisitos 6 y 11.2).** 11.1 sigue en pie: el partner no ve nombres de clientes. El **calendario del centro** los lleva a un Google del negocio, no al partner. El partner puede mandar el enlace para conectarlo, anularlo, comprobarlo y desconectarlo. No ve la lista de calendarios de esa cuenta ni el nombre del calendario elegido (11.3), pero sí la cuenta, como la de un profesional (11.4). Riesgo aceptado por Luis: quien abra el enlace podría conectar una cuenta que no es del negocio y ver allí los nombres de los clientes.
 
 ### Requisito 12 — Los avisos llevan a la sección
 

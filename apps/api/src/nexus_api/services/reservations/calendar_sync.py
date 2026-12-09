@@ -58,6 +58,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from typing import Any, Final, Protocol
+from zoneinfo import ZoneInfo
 
 import sqlalchemy as sa
 import structlog
@@ -91,6 +92,13 @@ log = structlog.get_logger(__name__)
 #: cuenta en lo que organiza la propia cuenta y con el id de una reserva de este cliente.
 MARK = "auphere:reserva:"
 _MARKED = re.compile(re.escape(MARK) + r"([0-9a-fA-F-]{36})\b")
+#: Spec 100: the mark of the all-bookings calendar («calendario del centro»). Another mark,
+#: so a professional's pass never adopts nor removes an event of the centre (043, 13.6),
+#: and no read of busy time counts one (100, 3.5 and 8.2).
+CENTER_MARK = "auphere:centro:"
+_CENTER_MARKED = re.compile(re.escape(CENTER_MARK) + r"([0-9a-fA-F-]{36})\b")
+#: ``used_by`` of a calendar the centre uses (100, 6.1).
+USED_BY_CENTER: Final = "center"
 SYNC_AHEAD = timedelta(days=60)
 TOOLKIT = "googlecalendar"
 
@@ -266,6 +274,27 @@ class GoogleCalendarGateway(Protocol):
 
     async def delete_busy(self, conn: Connection, calendar_id: str, event_id: str) -> None: ...
 
+    async def create_event(
+        self,
+        conn: Connection,
+        calendar_id: str,
+        start: datetime,
+        end: datetime,
+        *,
+        title: str,
+        description: str,
+        timezone: str,
+    ) -> str:
+        """Spec 100: an event of the centre, with its title, in the business's zone."""
+        ...
+
+    async def marked_events(
+        self, conn: Connection, calendar_id: str, start: datetime, end: datetime, *, tz: tzinfo
+    ) -> list[Busy]:
+        """Spec 100: only the events with the centre's mark, organized by the account itself;
+        ``marker`` is the booking id. Nothing else of that calendar is read (3.5)."""
+        ...
+
     async def configured(self) -> bool:
         """El proveedor tiene la autorización de Google Calendar preparada. Uno que no
         contesta no es «sin configurar»: eso lo dirá al conectar (spec 097, 7.6)."""
@@ -358,6 +387,21 @@ def _marker_of(ev: dict[str, Any]) -> str | None:
         return None
     description = ev.get("description")
     found = _MARKED.search(description) if isinstance(description, str) else None
+    if found is None:
+        return None
+    try:
+        return str(uuid.UUID(found.group(1)))
+    except ValueError:
+        return None
+
+
+def _center_marker_of(ev: dict[str, Any]) -> str | None:
+    """The booking id of the centre's mark, as ``_marker_of`` does for a professional's."""
+    organizer = ev.get("organizer")
+    if isinstance(organizer, dict) and not organizer.get("self"):
+        return None
+    description = ev.get("description")
+    found = _CENTER_MARKED.search(description) if isinstance(description, str) else None
     if found is None:
         return None
     try:
@@ -483,6 +527,8 @@ class ComposioGoogleCalendar:
         for ev in items:
             if not isinstance(ev, dict) or ev.get("status") == "cancelled":
                 continue
+            if _center_marker_of(ev) is not None:
+                continue  # spec 100: the centre's events never block (3.5, 8.2)
             marker = _marker_of(ev)  # lo nuestro se mira aunque no bloquee: quizá haya que quitarlo
             if marker is None and not _blocks(ev):
                 continue
@@ -516,6 +562,69 @@ class ComposioGoogleCalendar:
         # Sin error, se creó aunque no diga cuál: la lectura lo reconoce por su marca. Repetirlo
         # sería un evento más cada dos minutos.
         return str(event_id) if event_id else UNKNOWN_EVENT
+
+    async def create_event(
+        self,
+        conn: Connection,
+        calendar_id: str,
+        start: datetime,
+        end: datetime,
+        *,
+        title: str,
+        description: str,
+        timezone: str,
+    ) -> str:
+        """Spec 100 (2.5, 2.6): the title, the business's zone, no attendees, nobody told."""
+        minutes = int((end - start).total_seconds() // 60)
+        data = await self._run(
+            conn,
+            "GOOGLECALENDAR_CREATE_EVENT",
+            {
+                "calendar_id": calendar_id,
+                "summary": title,
+                "description": description,
+                # Without offset and the zone apart, as the action asks: the business's zone,
+                # so the event reads right in Google (2.5).
+                "start_datetime": start.astimezone(ZoneInfo(timezone)).strftime(
+                    "%Y-%m-%dT%H:%M:%S"
+                ),
+                "timezone": timezone,
+                "event_duration_hour": minutes // 60,
+                "event_duration_minutes": minutes % 60,
+                "transparency": "opaque",
+                "send_updates": "none",
+            },
+        )
+        event_id = _body_of(data).get("id")
+        return str(event_id) if event_id else UNKNOWN_EVENT
+
+    async def marked_events(
+        self, conn: Connection, calendar_id: str, start: datetime, end: datetime, *, tz: tzinfo
+    ) -> list[Busy]:
+        items = await self._pages(
+            conn,
+            "GOOGLECALENDAR_EVENTS_LIST",
+            {
+                "calendarId": calendar_id,
+                "timeMin": _rfc3339(start),
+                "timeMax": _rfc3339(end),
+                "singleEvents": True,
+                "maxResults": PAGE_SIZE,
+            },
+            "items",
+            "events",
+            token_arg="pageToken",
+        )
+        out: list[Busy] = []
+        for ev in items:
+            if not isinstance(ev, dict) or ev.get("status") == "cancelled":
+                continue
+            marker = _center_marker_of(ev)
+            span = _span(ev, tz) if marker is not None else None
+            if marker is not None and span is not None:
+                ev_id = ev.get("id")
+                out.append(Busy(span[0], span[1], str(ev_id) if ev_id else None, marker))
+        return out
 
     async def delete_busy(self, conn: Connection, calendar_id: str, event_id: str) -> None:
         try:
@@ -987,7 +1096,18 @@ async def _pick(
 
 
 async def _using(session: AsyncSession, calendar_id: str, staff_id: uuid.UUID) -> str | None:
-    """Quién del negocio usa ya ese calendario."""
+    """Quién del negocio usa ya ese calendario. Spec 100 (6.1, 6.3): el calendario del
+    centro también cuenta, como ``USED_BY_CENTER``: el principal de alguien no se le
+    asigna si es el del centro."""
+    center = await session.scalar(
+        sa.text(
+            "SELECT 1 FROM reservation_center_calendar "
+            "WHERE calendar_id = :c AND connection_status <> :gone"
+        ),
+        {"c": calendar_id, "gone": DISCONNECTING},
+    )
+    if center is not None:
+        return USED_BY_CENTER
     found = await session.scalar(
         sa.text(
             "SELECT s.name FROM reservation_staff_calendars c "
@@ -1188,6 +1308,11 @@ async def has_work(session: AsyncSession, *, now: datetime) -> bool:
     eventos que quitar de un calendario que ya no es de nadie."""
     mapped = await session.scalar(sa.text("SELECT 1 FROM reservation_staff_calendars LIMIT 1"))
     if mapped is not None or (await _business_google(session)).connection is not None:
+        return True
+    # Spec 100: el calendario del centro, aunque Reservas esté apagado (7.4).
+    from nexus_api.services.reservations.center_calendar import has_center_work
+
+    if await has_center_work(session):
         return True
     # Lo que queda de una conexión que se quitó: alguien tiene que limpiarlo.
     leftover = await session.scalar(
@@ -1972,8 +2097,42 @@ async def sync_tenant(
         stats["busy"] += await _read_business_busy(
             session, ctx, gateway, await staff_calendars(session), ours, now
         )
+        await _center_part(session, ctx, gateway, now, stats)
     await session.flush()
     return stats
+
+
+async def _center_part(
+    session: AsyncSession,
+    ctx: Ctx,
+    gateway: GoogleCalendarGateway,
+    now: datetime,
+    stats: dict[str, int],
+) -> None:
+    """Spec 100 (3.8): el calendario del centro, lo último de la pasada y con su propio tope
+    de tiempo. En su propio punto de guardado: un fallo suyo no se lleva lo de los
+    profesionales, que ya está escrito en esta transacción."""
+    from nexus_api.services.reservations import center_calendar
+
+    try:
+        async with session.begin_nested():
+            done = await center_calendar.sync_center(
+                session,
+                ctx,
+                gateway,
+                now=now,
+                budget=center_calendar.CENTER_BUDGET,
+                max_writes=center_calendar.CENTER_WRITES_PER_PASS,
+            )
+    except Exception as exc:
+        log.warning(
+            "reservation_center.pass_failed",
+            tenant_id=str(ctx.tenant_id),
+            error_kind=type(exc).__name__,
+        )
+        return
+    stats["written"] += done["written"]
+    stats["deleted"] += done["deleted"]
 
 
 async def let_go_of(tenant_id: uuid.UUID, connection_ids: list[str]) -> None:

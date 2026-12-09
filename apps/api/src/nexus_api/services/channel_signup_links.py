@@ -68,6 +68,9 @@ META_LOGIN = "meta_login"
 #: purpose — it has its own mint (:func:`mint_calendar_link`), with the
 #: professional, and no channel route can make one.
 CALENDAR = "calendar"
+#: Spec 100: the link of the client's all-bookings calendar («calendario del centro»).
+#: Not in ``CHANNELS``: the Channels screen never lists it and ``mint_link`` refuses it.
+CALENDAR_CENTER = "calendar_center"
 GOOGLE_CALENDAR = "google_calendar"
 
 
@@ -274,6 +277,16 @@ async def revoke_link(
             },
         )
         return True
+    if link.channel == CALENDAR_CENTER:
+        # Spec 100 (9.4): the centre's link speaks of the centre.
+        await AuditRepository(session).record(
+            actor=actor,
+            action="reservations.center_calendar_link_revoked",
+            target=f"reservation_center_calendar:{link.tenant_id}",
+            before=None,
+            after={"link_id": str(link.id), "reason": reason},
+        )
+        return True
     await AuditRepository(session).record(
         actor=actor,
         action="channel.signup_link.revoked",
@@ -401,6 +414,8 @@ async def revoke_staff_links(
 
 #: A row connected before spec 097 kept who started it: the console says «Auphere».
 _CLOSED_BY_UNKNOWN = "system:reservas_calendar"
+#: Spec 100: the same actor when nobody is known to have started a connection.
+CLOSED_BY_UNKNOWN = _CLOSED_BY_UNKNOWN
 
 
 async def consume_staff_link(
@@ -454,6 +469,132 @@ async def consume_staff_link(
                 else "reservations.calendar_link_closed",
                 target=f"reservation_staff:{staff_id}",
                 after_json={"staff": name, "account": account},
+            )
+        )
+    await session.flush()
+    return live[0]
+
+
+# ── Spec 100: the client's all-bookings calendar ───────────────────────────
+
+
+async def _unfinished_center_links(
+    session: AsyncSession, tenant_id: uuid.UUID, *, skip_locked: bool = False
+) -> list[ChannelSignupLink]:
+    """The centre links nobody used nor revoked, expired or not: an expired one
+    still holds the one-live index (it cannot test ``now()``)."""
+    rows = (
+        await session.execute(
+            sa.select(ChannelSignupLink)
+            .where(
+                ChannelSignupLink.tenant_id == tenant_id,
+                ChannelSignupLink.channel == CALENDAR_CENTER,
+                ChannelSignupLink.revoked_at.is_(None),
+                ChannelSignupLink.consumed_at.is_(None),
+            )
+            .with_for_update(skip_locked=skip_locked)
+        )
+    ).scalars()
+    return list(rows)
+
+
+async def mint_center_link(
+    session: AsyncSession, *, tenant_id: uuid.UUID, actor: str
+) -> MintedLink:
+    """A link for the business to connect its all-bookings calendar (spec 100,
+    requisito 4): 7 days, one use, can be revoked; only the token's hash is kept.
+    One live link per client (4.2): the earlier one is put away here, with its
+    audit row. Whether one may be minted is the caller's (``configure``)."""
+    now = datetime.now(UTC)
+    for earlier in await _unfinished_center_links(session, tenant_id):
+        await revoke_link(
+            session,
+            earlier,
+            actor=actor,
+            reason="expired" if earlier.expires_at <= now else "replaced",
+        )
+    token = secrets.token_urlsafe(32)
+    link = ChannelSignupLink(
+        tenant_id=tenant_id,
+        token_hash=hash_token(token),
+        channel=CALENDAR_CENTER,
+        mode=GOOGLE_CALENDAR,
+        created_by=actor,
+        expires_at=now + CHANNEL_SIGNUP_LINK_TTL,
+    )
+    session.add(link)
+    await session.flush()
+    await AuditRepository(session).record(
+        actor=actor,
+        action="reservations.center_calendar_link_created",
+        target=f"reservation_center_calendar:{tenant_id}",
+        before=None,
+        after={"link_id": str(link.id), "expires_at": link.expires_at.isoformat()},
+    )
+    # The same page as a professional's link (research D7).
+    return MintedLink(link=link, token=token, url=link_url(token, CALENDAR))
+
+
+async def live_center_link(session: AsyncSession, tenant_id: uuid.UUID) -> ChannelSignupLink | None:
+    """The centre's link that still works, for its row (4.3). Read only, no lock."""
+    found: ChannelSignupLink | None = await session.scalar(
+        sa.select(ChannelSignupLink).where(
+            ChannelSignupLink.tenant_id == tenant_id,
+            ChannelSignupLink.channel == CALENDAR_CENTER,
+            ChannelSignupLink.revoked_at.is_(None),
+            ChannelSignupLink.consumed_at.is_(None),
+            ChannelSignupLink.expires_at > datetime.now(UTC),
+        )
+    )
+    return found
+
+
+async def revoke_center_links(
+    session: AsyncSession, *, tenant_id: uuid.UUID, actor: str, reason: str = "revoked"
+) -> int:
+    """«Anular» the centre's link. How many it put away."""
+    done = 0
+    for link in await _unfinished_center_links(session, tenant_id):
+        done += int(await revoke_link(session, link, actor=actor, reason=reason))
+    return done
+
+
+async def consume_center_link(
+    session: AsyncSession,
+    *,
+    tenant_id: uuid.UUID,
+    account: str | None,
+    skip_locked: bool = False,
+) -> ChannelSignupLink | None:
+    """The centre is now connected with a calendar: its live link stops working,
+    as a professional's does (``consume_staff_link``). *Used* only when that link
+    started the connection; closed, with who did start it, otherwise."""
+    now = datetime.now(UTC)
+    live = [
+        link
+        for link in await _unfinished_center_links(session, tenant_id, skip_locked=skip_locked)
+        if link.expires_at > now
+    ]
+    if not live:
+        return None
+    started_by = await session.scalar(
+        sa.text("SELECT connection_started_by FROM reservation_center_calendar")
+    )
+    for link in live:
+        mine = started_by == f"link:{link.id}"
+        if mine:
+            link.consumed_at = now
+        else:
+            link.revoked_at = now
+        session.add(
+            AuditLog(
+                tenant_id=tenant_id,
+                actor=f"link:{link.id}" if mine else (started_by or _CLOSED_BY_UNKNOWN),
+                action="reservations.center_calendar_link_used"
+                if mine
+                else "reservations.center_calendar_link_closed",
+                target=f"reservation_center_calendar:{tenant_id}",
+                after_json={"account": account},
             )
         )
     await session.flush()

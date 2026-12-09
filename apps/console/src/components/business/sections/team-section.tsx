@@ -6,19 +6,10 @@ import * as React from "react";
 
 import { Button, Callout, EmptyState, buttonVariants } from "@nexus/ui";
 
-import {
-  archivePartnerStaffAction,
-  createPartnerStaffAction,
-  disconnectPartnerStaffCalendarAction,
-  partnerStaffCalendarLinkAction,
-  refreshPartnerStaffCalendarAction,
-  revokePartnerStaffCalendarLinkAction,
-  updatePartnerStaffAction,
-} from "@/app/(console)/clients/[ref]/business/reservas-actions";
+import { archivePartnerStaffAction, createPartnerStaffAction, updatePartnerStaffAction } from "@/app/(console)/clients/[ref]/business/reservas-actions";
 import { ReservasSettingsActionsProvider, type ReservasSettingsActions } from "@/components/reservas/settings/actions-context";
 import { ReservasPiecesProvider } from "@/components/reservas/settings/data-provider";
 import { StaffDialog, TeamSection } from "@/components/reservas/settings/services-settings";
-import { StaffCalendarsSection } from "@/components/reservas/settings/staff-calendars";
 import { useT } from "@/i18n/client";
 import type { SectionState } from "@/lib/backend/business-sections";
 import type { ReservasSettings, StaffMember } from "@/lib/backend/reservas";
@@ -28,16 +19,14 @@ import { SectionError, SectionFrame, useReportState } from "./section-frame";
 
 /**
  * Negocio › Equipo (spec 097, historia 1; requisitos 1.1, 1.3, 2.1 y 1.4): the
- * client's team, with the same pieces as its own console — «Equipo y horarios»
- * and the row of each one's calendar — and the partner's actions, bound to this
- * client. Only with Reservas on, in Servicios (the page decides).
+ * client's team, with the same piece as its own console — «Equipo y horarios» —
+ * and the partner's actions, bound to this client. Only with Reservas on, in
+ * Servicios (the page decides). Each one's Google calendar is not here: it is at
+ * the end of Negocio › Reservas (spec 100, 1.1).
  *
  * - Empty: «Añadir profesional» and why it is needed: without anyone, the
  *   agent has no slots.
  * - The analyst sees it all without a control: nothing is injected for them.
- * - The calendar row (decision 4): the state and the account, «Enviar enlace»,
- *   «Anular», «Copiar de nuevo» and «Desconectar»; never «Ir a Google» nor
- *   «Elegir calendario».
  * - `staff: null` or `settings: null`: the team, or Reservas, could not be
  *   read; it says so and lets retry.
  */
@@ -76,11 +65,6 @@ export function TeamBusinessSection({
             createStaff: (input) => settleAction(createPartnerStaffAction({ ref: refId, ...input })),
             updateStaff: (input) => settleAction(updatePartnerStaffAction({ ref: refId, ...input })),
             archiveStaff: (input) => settleAction(archivePartnerStaffAction({ ref: refId, ...input })),
-            // Decision 4: the link, voiding it, disconnecting and looking — never «Ir a Google» nor choosing.
-            linkStaffCalendar: (input) => settleAction(partnerStaffCalendarLinkAction({ ref: refId, ...input })),
-            revokeStaffCalendarLink: (input) => settleAction(revokePartnerStaffCalendarLinkAction({ ref: refId, ...input })),
-            disconnectStaffCalendar: (input) => settleAction(disconnectPartnerStaffCalendarAction({ ref: refId, ...input })),
-            refreshStaffCalendar: (input) => settleAction(refreshPartnerStaffCalendarAction({ ref: refId, ...input })),
           }
         : {},
     [refId, canWrite],
@@ -110,12 +94,7 @@ export function TeamBusinessSection({
                   }
                 />
               ) : (
-                <>
-                  <TeamSection headingLevel={3} flat />
-                  <div className="min-w-0 border-t border-border pt-4">
-                    <StaffCalendarsSection headingLevel={3} flat />
-                  </div>
-                </>
+                <TeamSection headingLevel={3} flat />
               )}
               {adding ? <StaffDialog member={null} onClose={() => setAdding(false)} /> : null}
             </div>

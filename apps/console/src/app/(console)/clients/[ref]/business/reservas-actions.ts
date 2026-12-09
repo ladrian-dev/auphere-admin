@@ -6,7 +6,7 @@ import { z } from "zod";
 import { run, type ActionResult } from "@/lib/actions";
 import { callFor } from "@/lib/backend";
 import type { ReservasRead } from "@/components/business/sections/reservas-model";
-import type { BlockCreated, ReservasSettings, StaffCalendarShare, StaffMember } from "@/lib/backend/reservas";
+import type { BlockCreated, CenterCalendar, ReservasSettings, StaffCalendarShare, StaffMember } from "@/lib/backend/reservas";
 import { reservasPartnerApi } from "@/lib/backend/reservas-partner";
 import type { ReservasTemplates } from "@/lib/backend/reservas-templates";
 import { can, requirePrincipal } from "@/lib/principal";
@@ -29,6 +29,9 @@ import { readPartnerReservas } from "./reservas-read";
  * Each professional's calendar (H3, T035): the 7-day link, voiding it,
  * disconnecting and looking again. The partner never chooses a calendar nor
  * goes to Google (decision 4): there is no action for it.
+ *
+ * Spec 100: the all-bookings calendar of the client has the same four, and
+ * the same absence (6.4).
  */
 
 const forbidden = { ok: false as const, status: 403, message: "forbidden" };
@@ -133,4 +136,29 @@ export async function disconnectPartnerStaffCalendarAction(raw: unknown): Promis
 export async function refreshPartnerStaffCalendarAction(raw: unknown): Promise<ActionResult<StaffMember>> {
   const { ref: r, id: staffId } = z.object({ ref, id }).parse(raw);
   return write(r, (api) => api.partnerRefreshStaffCalendar(r, staffId));
+}
+
+// ── the all-bookings calendar (spec 100) ─────────────────────────────────
+
+/** Spec 100 (4.1, 4.2): the 7-day link of the client's all-bookings calendar; asking again voids the last one. */
+export async function partnerCenterCalendarLinkAction(raw: unknown): Promise<ActionResult<StaffCalendarShare>> {
+  const { ref: r } = z.object({ ref }).parse(raw);
+  return write(r, (api) => api.partnerCenterCalendarLink(r));
+}
+
+export async function revokePartnerCenterCalendarLinkAction(raw: unknown): Promise<ActionResult<null>> {
+  const { ref: r } = z.object({ ref }).parse(raw);
+  return write(r, (api) => api.partnerRevokeCenterCalendarLink(r));
+}
+
+/** Spec 100 (7.1): it stops being written at once; the next pass takes the bookings ahead out of it. */
+export async function disconnectPartnerCenterCalendarAction(raw: unknown): Promise<ActionResult<null>> {
+  const { ref: r } = z.object({ ref }).parse(raw);
+  return write(r, (api) => api.partnerDisconnectCenterCalendar(r));
+}
+
+/** «Comprobar» and «Reintentar»: how the all-bookings calendar stands now, without its name. */
+export async function refreshPartnerCenterCalendarAction(raw: unknown): Promise<ActionResult<CenterCalendar>> {
+  const { ref: r } = z.object({ ref }).parse(raw);
+  return write(r, (api) => api.partnerRefreshCenterCalendar(r));
 }

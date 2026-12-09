@@ -48,6 +48,7 @@ from tests.conftest import (
     make_client_access,
     make_reservas,
 )
+from tests.integration.reservas._calendars import center_connected
 from tests.isolation.test_console_scope import _console_routes
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.isolation]
@@ -56,6 +57,9 @@ PREFIX = "/console/lite/reservas"
 NEIGHBOUR = "Vecina con Reservas"
 NEIGHBOUR_CONTACT = "Cliente de la Vecina"
 NEIGHBOUR_PHONE = "+56977778888"
+#: Spec 100: el calendario del centro de la vecina, conectado. Nada de él sale en lo nuestro.
+NEIGHBOUR_CENTER = "vecina-centro@group.calendar.google.com"
+NEIGHBOUR_CENTER_ACCOUNT = "vecina@gmail.com"
 
 #: Para cada parámetro de ruta, la clave del objeto de la vecina.
 FOREIGN = {
@@ -95,6 +99,12 @@ async def _world(db_session: Any, console_world: dict[str, Any], mode: str) -> d
     await db_session.commit()
     them = await make_reservas(
         db_session, partner_id=a["partner_id"], tenant_id=neighbour, with_access=False
+    )
+    await center_connected(
+        neighbour,
+        calendar_id=NEIGHBOUR_CENTER,
+        account=NEIGHBOUR_CENTER_ACCOUNT,
+        connection_id="ca_vecina",
     )
     day = future_day()
     starts = datetime.combine(day, time(15, 0), tzinfo=UTC)
@@ -214,6 +224,8 @@ def _clean(text: str, world: dict[str, Any]) -> None:
     assert NEIGHBOUR not in text
     assert NEIGHBOUR_CONTACT not in text
     assert NEIGHBOUR_PHONE not in text
+    assert NEIGHBOUR_CENTER not in text
+    assert NEIGHBOUR_CENTER_ACCOUNT not in text
     assert str(world["neighbour"]) not in text
     for key in FOREIGN.values():
         assert str(world[key]) not in text
@@ -233,8 +245,16 @@ async def test_reservas_never_show_the_neighbour(
             if method != "GET":
                 continue
             resp = await client.get(path, headers=headers(), params=_query(path, world, mode))
-            ok = resp.status_code == 200 or (
-                resp.status_code == 409 and resp.json()["detail"]["code"] == "wrong_mode"
+            code = resp.json()["detail"]["code"] if resp.status_code == 409 else None
+            # Spec 100 (contrato del calendario del centro): sin calendario del centro conectado,
+            # su lista de calendarios responde 409 ``calendar_not_connected``. La vecina sí tiene
+            # el suyo conectado: si la ruta lo leyera, no saldría este 409.
+            ok = (
+                resp.status_code == 200
+                or code == "wrong_mode"
+                or (
+                    code == "calendar_not_connected" and path.endswith("/center-calendar/calendars")
+                )
             )
             assert ok, f"{path}: {resp.status_code} {resp.text[:200]}"
             _clean(resp.text, world)

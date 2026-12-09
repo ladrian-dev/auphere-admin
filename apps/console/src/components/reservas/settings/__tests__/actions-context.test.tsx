@@ -128,7 +128,7 @@ describe("Equipo con acciones inyectadas", () => {
   });
 
   it("las piezas no importan las acciones de la lite: las reciben", () => {
-    for (const file of ["services-settings.tsx", "staff-calendars.tsx"]) {
+    for (const file of ["services-settings.tsx", "staff-calendars.tsx", "center-calendar.tsx", "capacity-settings.tsx"]) {
       const source = readFileSync(path.join(__dirname, "..", file), "utf8");
       expect(source, file).not.toMatch(/@\/app\/\(console\)\/reservas\/actions/);
     }
