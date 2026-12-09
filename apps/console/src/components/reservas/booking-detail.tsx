@@ -12,6 +12,7 @@ import type { MessageKey } from "@/i18n/messages";
 import { formatAmount } from "@/lib/amount";
 import type { Booking, BookingAction, BookingDetail, BookingTransition } from "@/lib/backend/reservas";
 import { keys, unwrap } from "@/lib/query";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "./context";
 import { formatMinutes } from "./model/dates";
@@ -40,7 +41,7 @@ export function useTransitionAction() {
       // An urgent update, not a transition: it paints now, while the API answers.
       const status = over ? "done" : OPTIMISTIC_STATUS[action];
       if (status) touch(b.id, { status, allowed: [] });
-      const res = await write(() => bookingTransitionAction({ id: b.id, version: b.version, action }), {
+      const res = await write(() => settleAction(bookingTransitionAction({ id: b.id, version: b.version, action })), {
         success: t((over ? "reservas.done.undo.done" : `reservas.done.${action}`) as MessageKey),
       });
       // Refused: the mark goes and the booking shows what is true (a new read follows on 409/412).
@@ -67,7 +68,7 @@ export function BookingDetailSheet({ id, initial, onClose }: { id: string; initi
   const { t } = useReservas();
   const qc = useQueryClient();
   const key = keys.reservasBooking(id);
-  const q = useQuery({ queryKey: key, queryFn: async () => unwrap(await bookingDetailAction({ id })) });
+  const q = useQuery({ queryKey: key, queryFn: async () => unwrap(await settleAction(bookingDetailAction({ id }))) });
   const transition = useTransitionAction();
   // How many reads (and failed reads) the booking had when the change left: the panel
   // is busy until the answer came AND a newer read, or its failure, landed. The counts

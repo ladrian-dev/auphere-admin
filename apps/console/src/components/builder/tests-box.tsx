@@ -12,6 +12,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import { moneyText } from "@/components/money/money-model";
 import type { AgentTest, QualityJob, ReviewFinding, RunMoney, TestRunAccepted, TestRunScope, TestSuite } from "@/lib/backend/agent-quality-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { findingsByCheck, groupNoPrice, testsState } from "./agent-proto-model";
 import { integrationName, sleep, type Result } from "./builder-model";
@@ -31,10 +32,10 @@ export type TestRunActions = {
 };
 
 const SERVER_ACTIONS: TestRunActions = {
-  load: (body) => testsAction(body),
-  run: (body) => runTestsAction(body),
-  estimate: (body) => estimateTestsAction(body),
-  poll: (body) => qualityJobAction(body),
+  load: (body) => settleAction(testsAction(body)),
+  run: (body) => settleAction(runTestsAction(body)),
+  estimate: (body) => settleAction(estimateTestsAction(body)),
+  poll: (body) => settleAction(qualityJobAction(body)),
 };
 
 /** Las pruebas de la pantalla y su pasada, compartidas por la tarjeta y la barra flotante. */

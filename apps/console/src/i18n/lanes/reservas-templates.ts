@@ -17,8 +17,8 @@ export const reservasTemplatesMessages = {
   "reservas.templates.loading": { es: "Cargando plantillas", en: "Loading templates" },
   "reservas.templates.loadError": { es: "No pudimos cargar las plantillas.", en: "We couldn't load the templates." },
   "reservas.templates.noWhatsapp": {
-    es: "Este negocio no tiene un número de WhatsApp conectado. Cuando quien gestiona tus agentes lo conecte, pediremos las plantillas a Meta.",
-    en: "This business has no WhatsApp number connected. Once whoever manages your agents connects one, we'll ask Meta for the templates.",
+    es: "Este negocio no tiene un número de WhatsApp conectado. Cuando se conecte, pediremos las plantillas a Meta.",
+    en: "This business has no WhatsApp number connected. Once one is connected, we'll ask Meta for the templates.",
   },
   "reservas.templates.allApproved": {
     es: "Las seis están aprobadas. Los avisos salen aunque la persona no te haya escrito.",

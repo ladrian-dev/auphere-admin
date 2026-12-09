@@ -34,6 +34,7 @@ import type {
   NewClientCreated,
   NicheSuggestion,
 } from "@/lib/backend/clients-v2";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   EMPTY_SETTINGS,
@@ -72,9 +73,9 @@ export type ClientModalActions = {
 };
 
 const DEFAULT_ACTIONS: ClientModalActions = {
-  detect: (b) => detectClientLinksAction(b),
-  suggest: (b) => nicheSuggestionsAction(b),
-  create: (b) => createClientV2Action(b),
+  detect: (b) => settleAction(detectClientLinksAction(b)),
+  suggest: (b) => settleAction(nicheSuggestionsAction(b)),
+  create: (b) => settleAction(createClientV2Action(b)),
 };
 
 /** Lo que tarda en mirarse lo escrito: lo justo para no preguntar a cada tecla. */

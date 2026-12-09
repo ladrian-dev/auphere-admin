@@ -5,6 +5,7 @@ import * as React from "react";
 import { Button, Eyebrow, Meter, Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@nexus/ui";
 
 import { offerWaitlistAction, removeBlockAction } from "@/app/(console)/reservas/actions";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "../context";
 import { dayLabel } from "../model/dates";
@@ -83,7 +84,7 @@ export function HourPanel({ date, time, onClose }: { date: string; time: string;
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => void write(() => removeBlockAction({ id: state.blockId }), { success: t("reservas.hour.unblocked") }).then((r) => r.ok && onClose())}
+                  onClick={() => void write(() => settleAction(removeBlockAction({ id: state.blockId })), { success: t("reservas.hour.unblocked") }).then((r) => r.ok && onClose())}
                 >
                   {t("reservas.hour.unblock")}
                 </Button>
@@ -128,7 +129,7 @@ export function HourPanel({ date, time, onClose }: { date: string; time: string;
                       <span className="shrink-0 text-muted-foreground">{words.people(w.party_size)}</span>
                       <WaitlistStatus
                         entry={w}
-                        onOffer={() => void write(() => offerWaitlistAction({ id: w.id }), { success: t("reservas.wl.offer.done") })}
+                        onOffer={() => void write(() => settleAction(offerWaitlistAction({ id: w.id })), { success: t("reservas.wl.offer.done") })}
                       />
                     </li>
                   ))}

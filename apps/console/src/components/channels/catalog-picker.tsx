@@ -24,6 +24,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { ActionResult } from "@/lib/actions";
 import type { Catalog, CatalogList, CatalogSummary } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 /**
  * Pure: la frase para un rechazo de la API del catálogo. Lo que Meta dice se
@@ -239,7 +240,7 @@ export function CatalogPicker({
   React.useEffect(() => {
     if (!open || preloaded) return;
     let alive = true;
-    void listCatalogsAction({ ref: refId, channelId }).then((res) => {
+    void settleAction(listCatalogsAction({ ref: refId, channelId })).then((res) => {
       if (!alive) return;
       if (!res.ok) return void setLoaded({ kind: "error", code: res.code ?? null, message: res.message ?? null });
       setLoaded({ kind: "ready", items: res.data.items, linkedId: res.data.linked_id });
@@ -257,7 +258,7 @@ export function CatalogPicker({
 
   function apply(item: CatalogSummary, catalogName?: string) {
     startTransition(async () => {
-      const res = await setCatalogAction({ ref: refId, channelId, catalogId: item.id, catalogName });
+      const res = await settleAction(setCatalogAction({ ref: refId, channelId, catalogId: item.id, catalogName }));
       if (!res.ok) {
         const key = catalogFailureKey(res.code);
         return void toast.error(key ? t(key, { message: res.message ?? "" }) : t("common.error.backend"));

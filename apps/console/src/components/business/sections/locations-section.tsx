@@ -9,6 +9,7 @@ import { Button, ConfirmDialog, Field, Input, StatusBadge } from "@nexus/ui";
 import { archiveLocationAction, createLocationAction, updateLocationAction } from "@/app/(console)/clients/[ref]/business/actions";
 import { useT } from "@/i18n/client";
 import type { Location, LocationBody, Locations } from "@/lib/backend/business-sections";
+import { settleAction } from "@/lib/settle-action";
 
 import { ConflictNotice, SectionFrame, problemOf, type Result } from "./section-frame";
 
@@ -20,9 +21,9 @@ export type LocationsActions = {
 };
 
 const SERVER_ACTIONS: LocationsActions = {
-  create: (b) => createLocationAction(b),
-  update: (b) => updateLocationAction(b),
-  archive: (b) => archiveLocationAction(b),
+  create: (b) => settleAction(createLocationAction(b)),
+  update: (b) => settleAction(updateLocationAction(b)),
+  archive: (b) => settleAction(archiveLocationAction(b)),
 };
 
 /**

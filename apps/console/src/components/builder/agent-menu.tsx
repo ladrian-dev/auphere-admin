@@ -37,6 +37,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { ClientAgent } from "@/lib/backend";
 import type { AgentHeader, ChannelDestination } from "@/lib/backend/agent-life-types";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { destinations, menuItems, otherLiveAgents } from "./life-model";
@@ -52,12 +53,12 @@ export type AgentLifeActions = {
 };
 
 export const LIFE_ACTIONS: AgentLifeActions = {
-  rename: (body) => renameAgentLifeAction(body),
-  pause: (body) => pauseAgentAction(body),
-  resume: (body) => resumeAgentAction(body),
-  archive: (body) => archiveAgentWithAction(body),
-  restore: (body) => restoreAgentAction(body),
-  makeDefault: (body) => setDefaultAgentAction(body),
+  rename: (body) => settleAction(renameAgentLifeAction(body)),
+  pause: (body) => settleAction(pauseAgentAction(body)),
+  resume: (body) => settleAction(resumeAgentAction(body)),
+  archive: (body) => settleAction(archiveAgentWithAction(body)),
+  restore: (body) => settleAction(restoreAgentAction(body)),
+  makeDefault: (body) => settleAction(setDefaultAgentAction(body)),
 };
 
 /**

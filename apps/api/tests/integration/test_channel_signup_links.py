@@ -128,6 +128,9 @@ async def test_operator_link_connects_on_the_owners_device(
         "meta_graph_version": None,
         "meta_signup_version": None,
         "meta_page_config_id": None,
+        # Spec 097: only a calendar link fills these.
+        "staff_name": None,
+        "calendar": None,
     }
 
 

@@ -6,6 +6,7 @@ import { listTemplatesAction } from "@/app/(console)/clients/[ref]/channels/acti
 import { TemplatesSection } from "@/components/channels/templates-section";
 import { useT } from "@/i18n/client";
 import type { TemplateList } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 export type TemplateListState = {
   list: TemplateList | null;
@@ -29,7 +30,7 @@ export function useTemplateList(refId: string, enabled: boolean): TemplateListSt
   React.useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    void listTemplatesAction({ ref: refId })
+    void settleAction(listTemplatesAction({ ref: refId }))
       .catch(() => null)
       .then((res) => {
         if (!alive) return;

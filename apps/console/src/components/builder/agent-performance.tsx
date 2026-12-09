@@ -26,6 +26,7 @@ import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import { PERFORMANCE_PERIODS, type AgentConversationPage, type AgentPerformance, type PerformancePeriod } from "@/lib/backend/agent-improve-types";
 import type { Money } from "@/lib/backend/money-types";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { channelLabel, durationText, performanceColumns, reasonKey } from "./improve-model";
@@ -36,8 +37,8 @@ export type PerformanceActions = {
 };
 
 const SERVER_ACTIONS: PerformanceActions = {
-  load: (b) => performanceAction(b),
-  more: (b) => conversationsAction(b),
+  load: (b) => settleAction(performanceAction(b)),
+  more: (b) => settleAction(conversationsAction(b)),
 };
 
 /** El resumen de arriba es de 30 días (51.1 y 63.2), elija lo que elija la gráfica. */

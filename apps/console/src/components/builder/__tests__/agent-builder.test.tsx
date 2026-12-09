@@ -19,7 +19,7 @@ const render: typeof rtlRender = ((ui: React.ReactElement, opts?: Parameters<typ
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => router }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => router, useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/app/(console)/clients/[ref]/agents/quality-actions", () => ({}));
 vi.mock("@/app/(console)/clients/[ref]/agents/life-actions", () => ({}));
 vi.mock("@/app/(console)/clients/[ref]/agents/agenda-actions", () => ({}));
@@ -908,7 +908,7 @@ describe("la pantalla del agente · el canal dentro del agente (63.1)", () => {
     screenWith({}, { ...sections, channelConfig });
     await user.click(screen.getByRole("tab", { name: "Configuración" }));
     expect(screen.getByRole("tab", { name: "Configuración" })).toHaveAttribute("aria-selected", "true");
-    expect(router.replace).toHaveBeenCalledWith(`/clients/${REF}/agents/${AGENT}`, { scroll: false });
+    expect(router.replace).toHaveBeenCalledWith(`/clients/${REF}/agents/${AGENT}?tab=build`, { scroll: false });
     await user.click(screen.getByRole("tab", { name: "Canales" }));
     expect(document.querySelector("[data-slot=channel-page]")).toBeNull();
     expect(document.querySelector("[data-slot=agent-channels]")).toBeVisible();
@@ -933,7 +933,23 @@ describe("la pantalla del agente · el canal dentro del agente (63.1)", () => {
     expect(screen.getByRole("tab", { name: "Canales" })).toHaveAttribute("aria-selected", "true");
     expect(document.querySelector("[data-slot=channel-page]")).toBeNull();
     expect(document.querySelector("[data-slot=agent-channels]")).toBeVisible();
-    expect(router.replace).toHaveBeenCalledWith(`/clients/${REF}/agents/${AGENT}`, { scroll: false });
+    expect(router.replace).toHaveBeenCalledWith(`/clients/${REF}/agents/${AGENT}?tab=channels`, { scroll: false });
+  });
+
+  it("la pestaña elegida queda en `?tab=` sin añadir una entrada al historial (AU-8)", async () => {
+    const user = userEvent.setup();
+    const replace = vi.spyOn(window.history, "replaceState");
+    const push = vi.spyOn(window.history, "pushState");
+    try {
+      screenWith({}, sections);
+      await user.click(screen.getByRole("tab", { name: "Conectores" }));
+      expect(replace).toHaveBeenLastCalledWith(null, "", `/clients/${REF}/agents/${AGENT}?tab=connectors`);
+      expect(push).not.toHaveBeenCalled();
+    } finally {
+      replace.mockRestore();
+      push.mockRestore();
+      window.history.replaceState(null, "", "/");
+    }
   });
 });
 

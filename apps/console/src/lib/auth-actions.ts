@@ -43,8 +43,13 @@ export async function signInAction(raw: unknown): Promise<SignInResult> {
   }
 }
 
-/** Idempotent: kills the session in the API and drops the cookie either way. */
-export async function signOutAction(): Promise<void> {
+/**
+ * Idempotent: kills the session in the API and drops the cookie either way.
+ * Answers `{ ok: true }` so the browser can tell it apart from a call that
+ * never got here (`settleAction`): then the cookie is still there, and the
+ * screen must not pretend the session ended (AU-5, 2026-12-08).
+ */
+export async function signOutAction(): Promise<{ ok: true }> {
   const token = await getSessionToken();
   if (token) {
     try {
@@ -56,6 +61,7 @@ export async function signOutAction(): Promise<void> {
     }
   }
   await clearSessionToken();
+  return { ok: true };
 }
 
 /**
@@ -204,19 +210,21 @@ export async function finishPasswordResetAction(raw: unknown): Promise<FinishPas
  * es una ruta del servidor porque **Google redirige el navegador allí**, no a
  * una server action.
  *
- * **Si Google no está configurado o no responde, esto devuelve `null` y quien
- * llama no pinta el botón** (Requisito 5.6): el alta y el login con contraseña
- * tienen que seguir funcionando sin depender de un tercero.
+ * **Si Google no está configurado o no responde, esto devuelve `{ ok: false }`
+ * y quien llama lo dice** (Requisito 5.6): el alta y el login con contraseña
+ * tienen que seguir funcionando sin depender de un tercero. Antes era `null`;
+ * con `{ ok }` el navegador lo trata igual que una llamada que no llegó
+ * (AU-5, 2026-12-08).
  */
 export async function googleStartAction(
   intent: "login" | "signup",
   returnTo?: string,
-): Promise<string | null> {
+): Promise<{ ok: true; url: string } | { ok: false }> {
   try {
     const { authorization_url } = await consoleService.googleStart(intent, returnTo);
-    return authorization_url;
+    return { ok: true, url: authorization_url };
   } catch (err) {
-    if (err instanceof BackendError) return null;
+    if (err instanceof BackendError) return { ok: false };
     throw err;
   }
 }

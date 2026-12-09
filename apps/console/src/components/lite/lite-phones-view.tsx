@@ -10,6 +10,7 @@ import { Alert, AlertDescription, Button, ConfirmDialog, EmptyState, ErrorState,
 import { useLocale, useT } from "@/i18n/client";
 import type { ActionResult } from "@/lib/actions";
 import type { LitePhone } from "@/lib/backend/lite";
+import { settleAction } from "@/lib/settle-action";
 
 const PLATFORM: Record<LitePhone["platform"], string> = { ios: "iPhone", android: "Android" };
 
@@ -69,7 +70,7 @@ export function LitePhonesView({
     setFailed(null);
     startTransition(async () => {
       hide(phone.id);
-      const res = await closePhone({ id: phone.id });
+      const res = await settleAction(closePhone({ id: phone.id }));
       if (res.ok) {
         toast.success(t("lite.phones.closed", { name: phone.display_name }));
       } else {

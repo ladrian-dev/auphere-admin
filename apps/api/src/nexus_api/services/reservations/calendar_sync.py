@@ -75,6 +75,8 @@ from nexus_api.db.models import (
 )
 from nexus_api.db.models.connector import TenantConnectorStatus
 from nexus_api.services.connectors.composio_client import (
+    ComposioAuthConfigAmbiguous,
+    ComposioAuthConfigMissing,
     ComposioAuthExpired,
     ComposioError,
     ComposioNotFound,
@@ -223,6 +225,9 @@ class StaffCalendar:
     #: La conexión que funcionaba mientras se autoriza otra: se suelta cuando la nueva ya
     #: está, porque es la única que llega a los eventos de la cuenta vieja.
     previous: Connection | None = None
+    #: Spec 097 (T045): who started the connection in course (``link:<id>``,
+    #: ``client:<email>``, ``console:<email>``); ``None`` when not known.
+    started_by: str | None = None
 
     @property
     def syncs(self) -> bool:
@@ -260,6 +265,11 @@ class GoogleCalendarGateway(Protocol):
     ) -> str: ...
 
     async def delete_busy(self, conn: Connection, calendar_id: str, event_id: str) -> None: ...
+
+    async def configured(self) -> bool:
+        """El proveedor tiene la autorización de Google Calendar preparada. Uno que no
+        contesta no es «sin configurar»: eso lo dirá al conectar (spec 097, 7.6)."""
+        ...
 
 
 def _rfc3339(at: datetime) -> str:
@@ -373,6 +383,15 @@ class ComposioGoogleCalendar:
             allow_multiple=True,
         )
         return request.connection_id, request.redirect_url
+
+    async def configured(self) -> bool:
+        try:
+            await self._client.find_auth_config_id(TOOLKIT)
+        except (ComposioAuthConfigMissing, ComposioAuthConfigAmbiguous):
+            return False
+        except ComposioError:
+            return True  # no contesta: el enlace se puede mandar igual
+        return True
 
     async def account_state(self, connection_id: str) -> str:
         try:
@@ -558,8 +577,8 @@ async def staff_calendars(session: AsyncSession) -> list[StaffCalendar]:
     rows = await session.execute(
         sa.text(
             "SELECT staff_id, calendar_id, connection_id, connection_user_id, "
-            "connection_status, status_since, previous_connection_id, previous_user_id "
-            "FROM reservation_staff_calendars "
+            "connection_status, status_since, previous_connection_id, previous_user_id, "
+            "connection_started_by FROM reservation_staff_calendars "
             # Si dos autorizan la misma cuenta, el calendario es del primero que lo pidió.
             "ORDER BY status_since, staff_id"
         )
@@ -576,6 +595,7 @@ async def staff_calendars(session: AsyncSession) -> list[StaffCalendar]:
             previous=Connection(r.previous_user_id, r.previous_connection_id)
             if r.previous_connection_id and r.previous_user_id
             else None,
+            started_by=r.connection_started_by,
         )
         for r in rows.all()
     ]
@@ -596,14 +616,16 @@ async def start_connection(
     *,
     callback_url: str,
     now: datetime,
+    started_by: str | None = None,
 ) -> str:
     """Pide la autorización de un profesional y devuelve el enlace: solo a quien la pidió.
     Volver a conectar conserva su calendario y su conexión hasta que la nueva funcione; el
-    enlace caduca solo."""
+    enlace caduca solo. ``started_by`` (spec 097, T045) queda en la fila: solo el enlace
+    que la empezó elige calendario por su página, y si se anula, la autorización se suelta."""
     row = await staff_calendar(session, staff_id)
     if row is not None and row.status == DISCONNECTING:
         raise CalendarError(409, "calendar_disconnecting")
-    if row is not None and row.syncs and await _is_healthy(session, staff_id):
+    if await connection_works(session, staff_id, row=row):
         raise CalendarError(409, "calendar_already_connected")
     slug = await session.scalar(sa.select(Tenant.slug).where(Tenant.id == ctx.tenant_id))
     if not slug:
@@ -635,14 +657,16 @@ async def start_connection(
         sa.text(
             "INSERT INTO reservation_staff_calendars (tenant_id, staff_id, connection_id, "
             "connection_user_id, connection_status, status_since, previous_connection_id, "
-            "previous_user_id) VALUES (:t, :s, :c, :u, :pending, :now, :pc, :pu) "
+            "previous_user_id, connection_started_by) "
+            "VALUES (:t, :s, :c, :u, :pending, :now, :pc, :pu, :by) "
             "ON CONFLICT (tenant_id, staff_id) DO UPDATE SET "
             "connection_id = EXCLUDED.connection_id, "
             "connection_user_id = EXCLUDED.connection_user_id, "
             "connection_status = EXCLUDED.connection_status, "
             "status_since = EXCLUDED.status_since, "
             "previous_connection_id = EXCLUDED.previous_connection_id, "
-            "previous_user_id = EXCLUDED.previous_user_id, last_error = NULL"
+            "previous_user_id = EXCLUDED.previous_user_id, last_error = NULL, "
+            "connection_started_by = EXCLUDED.connection_started_by"
         ),
         {
             "t": ctx.tenant_id,
@@ -653,9 +677,56 @@ async def start_connection(
             "now": now,
             "pc": previous.connection_id if previous else None,
             "pu": previous.user_id if previous else None,
+            "by": started_by,
         },
     )
     return redirect_url
+
+
+async def connection_works(
+    session: AsyncSession, staff_id: uuid.UUID, *, row: StaffCalendar | None = None
+) -> bool:
+    """Conectado, con calendario y sin fallos: ni «Ir a Google» ni un enlace nuevo lo
+    sustituyen (043, 12.7; 097, 7.4). Para cambiar a otra persona, primero se
+    desconecta, y eso queda escrito aparte."""
+    row = row if row is not None else await staff_calendar(session, staff_id)
+    return row is not None and row.syncs and await _is_healthy(session, staff_id)
+
+
+async def _link_done(session: AsyncSession, staff_id: uuid.UUID) -> None:
+    """Spec 097 (D5): la fila quedó conectada con calendario, y el enlace vivo de ese
+    profesional queda usado, con la cuenta que entró. Lo llega a hacer la página del
+    enlace, la consola del cliente o la pasada del worker. En su propio punto de
+    guardado: un fallo aquí no tumba la pasada, y la siguiente lo vuelve a intentar.
+    Un enlace que la página tiene bloqueado se salta: lo consume ella."""
+    from nexus_api.services.channel_signup_links import consume_staff_link
+
+    tenant_id = await session.scalar(
+        sa.text("SELECT tenant_id FROM reservation_staff_calendars WHERE staff_id = :s"),
+        {"s": staff_id},
+    )
+    account = await session.scalar(
+        sa.text("SELECT account_label FROM reservation_staff_calendars WHERE staff_id = :s"),
+        {"s": staff_id},
+    )
+    if tenant_id is None:
+        return
+    try:
+        async with session.begin_nested():
+            await consume_staff_link(
+                session,
+                tenant_id=tenant_id,
+                staff_id=staff_id,
+                account=str(account) if account else None,
+                skip_locked=True,
+            )
+    except Exception as exc:
+        log.warning(
+            "reservation_calendar.link_not_consumed",
+            tenant_id=str(tenant_id),
+            staff_id=str(staff_id),
+            error_kind=type(exc).__name__,
+        )
 
 
 async def _forget_own_busy(session: AsyncSession, staff_id: uuid.UUID) -> None:
@@ -700,8 +771,12 @@ async def _settle_pending(
     now: datetime,
 ) -> None:
     """¿Terminó la autorización? Si sí, queda conectada y con calendario, si se puede. Si
-    falló o caducó, la fila vuelve a como estaba."""
+    falló o caducó, la fila vuelve a como estaba. Spec 097 (T045): si la empezó un enlace
+    que ya se anuló, tampoco sigue, aunque se haya terminado en Google."""
     assert row.connection is not None
+    if await _started_by_a_voided_link(session, row.started_by):
+        await _give_back(session, ctx, gateway, row, now)
+        return
     try:
         state = await gateway.account_state(row.connection.connection_id)
     except Exception as exc:
@@ -723,6 +798,23 @@ async def _settle_pending(
     await _give_back(session, ctx, gateway, row, now)
 
 
+async def _started_by_a_voided_link(session: AsyncSession, started_by: str | None) -> bool:
+    """The partner or the client voided the link that started this authorization
+    (or the client moved to another partner): whoever took it to Google no longer
+    may connect. A link that expired or was used still counts: those end on their
+    own and the authorization was theirs."""
+    if not started_by or not started_by.startswith("link:"):
+        return False
+    try:
+        link_id = uuid.UUID(started_by.removeprefix("link:"))
+    except ValueError:
+        return False
+    revoked = await session.scalar(
+        sa.text("SELECT revoked_at FROM channel_signup_links WHERE id = :i"), {"i": link_id}
+    )
+    return revoked is not None
+
+
 async def _give_back(
     session: AsyncSession,
     ctx: Ctx,
@@ -741,8 +833,8 @@ async def _give_back(
             sa.text(
                 "UPDATE reservation_staff_calendars SET connection_status = :s, "
                 "connection_id = :c, connection_user_id = :u, previous_connection_id = NULL, "
-                "previous_user_id = NULL, status_since = :now, last_error = :e "
-                "WHERE staff_id = :staff"
+                "previous_user_id = NULL, status_since = :now, last_error = :e, "
+                "connection_started_by = NULL WHERE staff_id = :staff"
             ),
             {
                 "s": CONNECTED,
@@ -758,7 +850,7 @@ async def _give_back(
             sa.text(
                 "UPDATE reservation_staff_calendars SET connection_status = :s, "
                 "connection_id = NULL, connection_user_id = NULL, status_since = :now, "
-                "last_error = :e WHERE staff_id = :staff"
+                "last_error = :e, connection_started_by = NULL WHERE staff_id = :staff"
             ),
             {"s": NEEDS_REAUTH, "now": now, "e": error, "staff": row.staff_id},
         )
@@ -823,6 +915,8 @@ async def _activated(
     await _bring_events_along(session, ctx, gateway, row, calendars, chosen, now)
     if row.previous is not None:
         await _revoke_quietly(ctx, gateway, row.staff_id, row.previous.connection_id)
+    if chosen is not None:
+        await _link_done(session, row.staff_id)
 
 
 async def _bring_events_along(
@@ -957,6 +1051,7 @@ async def choose_calendar(
         raise CalendarError(
             409, "calendar_in_use", used_by=await _using(session, calendar_id, staff_id)
         ) from None
+    await _link_done(session, staff_id)
 
 
 async def _events_leave_calendar(
@@ -1933,6 +2028,7 @@ __all__ = [
     "StaffCalendar",
     "calendars_of",
     "choose_calendar",
+    "connection_works",
     "default_gateway",
     "disconnect",
     "has_work",

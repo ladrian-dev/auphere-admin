@@ -21,6 +21,7 @@ import {
 } from "@nexus/ui";
 
 import { useT } from "@/i18n/client";
+import { settleAction } from "@/lib/settle-action";
 
 import { acceptInvitationAction } from "./actions";
 
@@ -46,7 +47,7 @@ export function AcceptForm({ token, email }: { token: string; email: string }) {
 
   function submit(values: Values) {
     startTransition(async () => {
-      const result = await acceptInvitationAction({ token, name: values.name, password: values.password });
+      const result = await settleAction(acceptInvitationAction({ token, name: values.name, password: values.password }), () => ({ ok: false as const, reason: "error" as const, message: undefined }));
       if (!result.ok) {
         const msg =
           result.reason === "account_exists"

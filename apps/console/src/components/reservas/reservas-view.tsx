@@ -9,9 +9,11 @@ import * as React from "react";
 import { Alert, AlertDescription, Button, Callout, EmptyState, ErrorState, PageHeader, StatusDot, buttonVariants, cn } from "@nexus/ui";
 
 import { getContactAction, reservasScreenAction } from "@/app/(console)/reservas/actions";
+import { LITE_SETTINGS_ACTIONS } from "@/app/(console)/reservas/settings-actions";
 import { useLocale, useT } from "@/i18n/client";
 import type { Booking } from "@/lib/backend/reservas";
 import { ActionError, keys, unwrap } from "@/lib/query";
+import { settleAction } from "@/lib/settle-action";
 
 import { BookingDetailSheet } from "./booking-detail";
 import { CancelDialog } from "./cancel-dialog";
@@ -28,6 +30,7 @@ import { isListed } from "./model/waitlist";
 import { ServicesBookingDialog } from "./services/booking-dialog";
 import { ServicesAgenda } from "./services/services-agenda";
 import { signInHref, useSomethingOpen } from "./session";
+import { ReservasSettingsActionsProvider } from "./settings/actions-context";
 import { CapacitySettings } from "./settings/capacity-settings";
 import { ServicesSettings } from "./settings/services-settings";
 import { WaitlistTab } from "./waitlist/waitlist-tab";
@@ -105,7 +108,7 @@ function useScreen(initial: ReservasInitial): {
   const key = keys.reservasScreen(urlKey(follows ? { ...initial.url, date: "today" } : initial.url));
   const q = useQuery({
     queryKey: key,
-    queryFn: async () => unwrap(await reservasScreenAction(follows ? { ...initial.url, date: null } : initial.url)),
+    queryFn: async () => unwrap(await settleAction(reservasScreenAction(follows ? { ...initial.url, date: null } : initial.url))),
     initialData: initial,
     initialDataUpdatedAt: () => Date.now(),
     staleTime: FRESH_MS,
@@ -299,7 +302,7 @@ function Loaded({
     let live = true;
     const land = (prefill: NewPrefill) =>
       setOverlay((now) => (now?.kind === "new" && now.prefill === arrival.open ? { kind: "new", prefill } : now));
-    getContactAction({ id: arrival.fetch }).then(
+    settleAction(getContactAction({ id: arrival.fetch })).then(
       (res) => {
         if (!live) return;
         if (!res.ok && res.code === SESSION_EXPIRED) {
@@ -380,59 +383,62 @@ function Loaded({
 
   return (
     <ReservasProvider value={ctx}>
-      <Header />
-      {signIn ? <SessionExpired href={signIn} /> : null}
-      {settings.hours_missing ? <HoursMissing /> : null}
-      {/* Always mounted, so a screen reader hears it when it appears (WCAG 4.1.3). */}
-      <p role="status" data-slot="reservas-stale-live" className="sr-only">
-        {stale ? t("reservas.stale") : ""}
-      </p>
-      {stale ? (
-        <Alert role="none">
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            {t("reservas.stale")}
-            <Button size="xs" variant="outline" onClick={ctx.refresh}>
-              {t("common.retry")}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {initial.errors.length > 0 ? (
-        <Alert role="status">
-          <AlertDescription className="flex flex-wrap items-center gap-2">
-            {t("reservas.partial")}
-            <Button size="xs" variant="outline" onClick={ctx.refresh}>
-              {t("common.retry")}
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <Tabs />
-      <div
-        aria-busy={pending || undefined}
-        className={cn("min-w-0 transition-opacity duration-(--duration-state)", pending && "opacity-60")}
-      >
-        {initial.url.tab === "waitlist" ? (
-          <WaitlistTab />
-        ) : initial.url.tab === "settings" ? (
-          settings.mode === "services" ? (
-            <ServicesSettings />
+      {/* Spec 097 (T015): the pieces of Ajustes take the lite's actions from here. */}
+      <ReservasSettingsActionsProvider value={LITE_SETTINGS_ACTIONS}>
+        <Header />
+        {signIn ? <SessionExpired href={signIn} /> : null}
+        {settings.hours_missing ? <HoursMissing /> : null}
+        {/* Always mounted, so a screen reader hears it when it appears (WCAG 4.1.3). */}
+        <p role="status" data-slot="reservas-stale-live" className="sr-only">
+          {stale ? t("reservas.stale") : ""}
+        </p>
+        {stale ? (
+          <Alert role="none">
+            <AlertDescription className="flex flex-wrap items-center gap-2">
+              {t("reservas.stale")}
+              <Button size="xs" variant="outline" onClick={ctx.refresh}>
+                {t("common.retry")}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {initial.errors.length > 0 ? (
+          <Alert role="status">
+            <AlertDescription className="flex flex-wrap items-center gap-2">
+              {t("reservas.partial")}
+              <Button size="xs" variant="outline" onClick={ctx.refresh}>
+                {t("common.retry")}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <Tabs />
+        <div
+          aria-busy={pending || undefined}
+          className={cn("min-w-0 transition-opacity duration-(--duration-state)", pending && "opacity-60")}
+        >
+          {initial.url.tab === "waitlist" ? (
+            <WaitlistTab />
+          ) : initial.url.tab === "settings" ? (
+            settings.mode === "services" ? (
+              <ServicesSettings />
+            ) : (
+              <CapacitySettings />
+            )
+          ) : settings.mode === "services" ? (
+            <ServicesAgenda />
           ) : (
-            <CapacitySettings />
-          )
-        ) : settings.mode === "services" ? (
-          <ServicesAgenda />
-        ) : (
-          <CapacityAgenda />
-        )}
-      </div>
-      <Overlays
-        overlay={overlay}
-        close={() => {
-          if (linked) router.replace(ctx.href({}), { scroll: false });
-          setOverlay(null);
-        }}
-      />
+            <CapacityAgenda />
+          )}
+        </div>
+        <Overlays
+          overlay={overlay}
+          close={() => {
+            if (linked) router.replace(ctx.href({}), { scroll: false });
+            setOverlay(null);
+          }}
+        />
+      </ReservasSettingsActionsProvider>
     </ReservasProvider>
   );
 }

@@ -8,6 +8,7 @@ const nav = vi.hoisted(() => ({ pathname: "/clients/barberia-cultor/business" })
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/app/(console)/clients/[ref]/client-v2-actions", () => ({
   archiveClientAction: vi.fn(),

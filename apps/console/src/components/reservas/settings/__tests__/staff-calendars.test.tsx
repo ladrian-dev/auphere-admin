@@ -1,8 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { axeViolations } from "@nexus/ui/test/axe";
+
+import { LocaleProvider } from "@/i18n/client";
+import type { StaffMember } from "@/lib/backend/reservas";
 
 import { ViewRef, a, renderView, resetMocks, router, toasts } from "../../__tests__/harness";
 import type { ReservasData } from "../../context";
@@ -13,9 +16,18 @@ vi.mock("@/app/(console)/reservas/templates-actions", async () => (await import(
 vi.mock("next/navigation", async () => (await import("../../__tests__/harness")).navigation);
 vi.mock("sonner", async () => (await import("../../__tests__/toasts")).sonner);
 ViewRef.current = (await import("../../reservas-view")).ReservasView;
+const { ReservasSettingsActionsProvider } = await import("../actions-context");
+const { ReservasPiecesProvider } = await import("../data-provider");
+const { StaffCalendarsSection } = await import("../staff-calendars");
+type Actions = import("../actions-context").ReservasSettingsActions;
 
 const SECRET = "token=abc123 Reunión con Ana";
 const LINK = "https://google.test/auth/ca_1";
+/** Spec 097 (7.1): the link to send, of 7 days and with its own page. */
+const SHARE = "https://console.test/connect/calendar/tok_7d";
+const DAY = 24 * 60 * 60 * 1000;
+/** A link that expires in `n` days, a minute short so «N días» is what is left. */
+const inDays = (n: number) => new Date(Date.now() + n * DAY - 60_000).toISOString();
 
 type Calendar = NonNullable<Parameters<typeof staff>[0]>["calendar"];
 
@@ -56,6 +68,7 @@ beforeEach(() => {
   vi.stubGlobal("location", Object.assign(new URL("https://console.test/reservas?tab=settings"), { assign }));
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   a.connectStaffCalendarAction.mockResolvedValue({ ok: true, data: { redirect_url: LINK } });
+  a.staffCalendarLinkAction.mockResolvedValue({ ok: true, data: { url: SHARE, expires_at: inDays(7) } });
 });
 
 afterEach(() => {
@@ -92,20 +105,58 @@ describe("Calendarios de Google, profesional por profesional", () => {
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Ir a Google" }));
 
-    await waitFor(() => expect(a.connectStaffCalendarAction).toHaveBeenCalledWith({ id: LUCIA, share: false }));
+    // «Ir a Google» sigue igual: el enlace de una hora del proveedor, para quien está delante.
+    await waitFor(() => expect(a.connectStaffCalendarAction).toHaveBeenCalledWith({ id: LUCIA }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith(LINK));
   });
 
-  it("copiar el enlace deja la fila esperando, para quien no está delante", async () => {
+  // Spec 097 (7.5): «Copiar enlace» da el enlace de 7 días con su página, no el del proveedor.
+  it("copiar el enlace da el de 7 días con su caducidad, y la fila lo relee", async () => {
     open();
     await userEvent.click(within(row()).getByRole("button", { name: "Conectar el calendario de Lucía" }));
     const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/caduca en 7 días/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Copiar enlace" }));
-    await waitFor(() => expect(a.connectStaffCalendarAction).toHaveBeenCalledWith({ id: LUCIA, share: true }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(LINK));
-    expect(toasts.success).toHaveBeenCalled();
+    await waitFor(() => expect(a.staffCalendarLinkAction).toHaveBeenCalledWith({ id: LUCIA }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(SHARE));
+    expect(toasts.success).toHaveBeenCalledWith("Enlace para Lucía copiado. Caduca en 7 días.");
+    expect(a.connectStaffCalendarAction).not.toHaveBeenCalled();
     expect(a.reservasScreenAction).toHaveBeenCalled();
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("con un enlace vivo: dice cuándo caduca, «Copiar de nuevo» crea otro y «Anular» lo deja sin valor", async () => {
+    a.revokeStaffCalendarLinkAction.mockResolvedValue({ ok: true, data: null });
+    open({ status: "none", link: { expires_at: inDays(5), created_by: "client:ana@cultor.cl" } });
+    expect(within(row()).getByText("Enlace enviado · caduca en 5 días")).toBeInTheDocument();
+    // data-model.md («Lo que ve cada uno»): who asked for the live link.
+    expect(within(row()).getByText("Lo pidió ana@cultor.cl")).toBeInTheDocument();
+    await userEvent.click(within(row()).getByRole("button", { name: "Copiar de nuevo el enlace de Lucía" }));
+    await waitFor(() => expect(a.staffCalendarLinkAction).toHaveBeenCalledWith({ id: LUCIA }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(SHARE));
+    const items = await menu();
+    expect(within(items).getByRole("menuitem", { name: "Conectar desde aquí" })).toBeInTheDocument();
+    await userEvent.click(within(items).getByRole("menuitem", { name: "Anular el enlace" }));
+    await waitFor(() => expect(a.revokeStaffCalendarLinkAction).toHaveBeenCalledWith({ id: LUCIA }));
+    expect(toasts.success).toHaveBeenCalledWith("Enlace anulado. El que se envió ya no sirve.");
+  });
+
+  // El enlace solo se gasta cuando queda conectado con calendario: puede convivir con cualquier otro estado.
+  it("enlace vivo sin calendario elegido: «Copiar de nuevo» delante y «Elegir calendario» sigue en el menú", async () => {
+    a.staffCalendarsAction.mockResolvedValue({ ok: true, data: { calendars: [{ id: "lucia@gmail.com", name: "lucia@gmail.com", primary: true, used_by: null }] } });
+    open({ status: "needs_calendar", account: "lucia@gmail.com", link: { expires_at: inDays(6), created_by: "client:ana@cultor.cl" } });
+    expect(within(row()).getByRole("button", { name: "Copiar de nuevo el enlace de Lucía" })).toBeInTheDocument();
+    const items = await menu();
+    await userEvent.click(within(items).getByRole("menuitem", { name: "Elegir calendario" }));
+    expect(await screen.findByRole("dialog", { name: /Lucía/ })).toBeInTheDocument();
+  });
+
+  it("enlace vivo mientras Google no termina: «Comprobar» sigue en el menú", async () => {
+    a.refreshStaffCalendarAction.mockResolvedValue({ ok: true, data: staff({ calendar: { status: "pending" } }) });
+    open({ status: "pending", link: { expires_at: inDays(6), created_by: "client:ana@cultor.cl" } });
+    const items = await menu();
+    await userEvent.click(within(items).getByRole("menuitem", { name: "Comprobar" }));
+    await waitFor(() => expect(a.refreshStaffCalendarAction).toHaveBeenCalledWith({ id: LUCIA }));
   });
 
   it("si no se puede copiar, enseña el enlace en vez de decir que se copió", async () => {
@@ -114,8 +165,13 @@ describe("Calendarios de Google, profesional por profesional", () => {
     await userEvent.click(within(row()).getByRole("button", { name: "Conectar el calendario de Lucía" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Copiar enlace" }));
-    expect(await within(dialog).findByDisplayValue(LINK)).toBeInTheDocument();
+    expect(await within(dialog).findByDisplayValue(SHARE)).toBeInTheDocument();
     expect(toasts.success).not.toHaveBeenCalled();
+    // Copiar otra vez el que está a la vista no pide otro: lo copia y dice cuándo caduca.
+    writeText.mockResolvedValue(undefined);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Copiar enlace" }));
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Enlace para Lucía copiado. Caduca en 7 días."));
+    expect(a.staffCalendarLinkAction).toHaveBeenCalledTimes(1);
   });
 
   it("el proveedor caído se dice en el diálogo y no se va a ningún sitio", async () => {
@@ -251,10 +307,12 @@ describe("Sin mezclar calendarios", () => {
 describe("Desconectar", () => {
   it("va en el menú, pide confirmación y dice qué pasa", async () => {
     a.staffCalendarAction.mockResolvedValue({ ok: true, data: staff() });
-    open({ status: "connected", calendar_name: "c", account: "c", last_sync_at: null, last_error: null });
+    open({ status: "connected", calendar_name: "lucia@gmail.com", account: "lucia@gmail.com", last_sync_at: null, last_error: null });
     const items = await menu();
     await userEvent.click(within(items).getByRole("menuitem", { name: "Desconectar" }));
     const dialog = await screen.findByRole("dialog", { name: "¿Desconectar el calendario de Lucía?" });
+    // Spec 097 (9.2): el nombre y la cuenta, y que sus citas dejarán de apuntarse allí.
+    expect(within(dialog).getByText(/Las citas de Lucía dejarán de apuntarse en el calendario de lucia@gmail\.com/)).toBeInTheDocument();
     expect(within(dialog).getByText(/quitaremos de él los «Ocupado»/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Desconectar" }));
     await waitFor(() => expect(a.staffCalendarAction).toHaveBeenCalledWith({ id: LUCIA, calendar_id: null }));
@@ -353,7 +411,7 @@ describe("Los otros estados de la sección", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: /Copiar/ }));
     const input = await within(dialog).findByLabelText("Enlace para Lucía");
-    expect(input).toHaveValue(LINK);
+    expect(input).toHaveValue(SHARE);
     expect(within(dialog).getByText("Enlace para Lucía").tagName).toBe("LABEL");
   });
 
@@ -390,5 +448,155 @@ describe("Avisos de los datos", () => {
     open({ status: "none" }, { staff: [staff({ warnings: ["no_hours"] })] });
     const box = section(/Equipo/);
     expect(within(box).getByText(/No trabaja ningún día/)).toBeInTheDocument();
+  });
+});
+
+/**
+ * Spec 097 (T029; requisitos 7.3, 9.2, 9.3 y 10.3): la fila del calendario en
+ * Negocio del partner. Envía un enlace de 7 días, lo anula o lo copia de nuevo,
+ * y desconecta con confirmación; nunca va a Google ni elige calendario
+ * (decisión 4), y sus textos no le piden que elija.
+ */
+describe("Variante del partner", () => {
+  const ANDREA = "00000000-0000-4000-8000-0000000000cc";
+
+  function partner(members: StaffMember[], actions: Actions) {
+    const refresh = vi.fn();
+    const view = render(
+      <LocaleProvider locale="es">
+        <ReservasSettingsActionsProvider value={actions}>
+          <ReservasPiecesProvider settings={servicesSettings()} staff={members} refresh={refresh}>
+            <StaffCalendarsSection />
+          </ReservasPiecesProvider>
+        </ReservasSettingsActionsProvider>
+      </LocaleProvider>,
+    );
+    return { ...view, refresh };
+  }
+
+  function writer() {
+    return {
+      linkStaffCalendar: vi.fn(async () => ({ ok: true as const, data: { url: SHARE, expires_at: inDays(7) } })),
+      revokeStaffCalendarLink: vi.fn(async () => ({ ok: true as const, data: null })),
+      disconnectStaffCalendar: vi.fn(async () => ({ ok: true as const, data: null })),
+      refreshStaffCalendar: vi.fn(async () => ({ ok: true as const, data: staff() })),
+    } satisfies Actions;
+  }
+
+  const LINKED = { status: "none" as const, link: { expires_at: inDays(3), created_by: "console:pedro@agencia.cl" } };
+  const CONNECTED = { status: "connected" as const, account: "andrea@gmail.com", calendar_name: "andrea@gmail.com", last_sync_at: null };
+
+  it("sin conectar: «Enviar enlace» lo copia, dice que caduca en 7 días y relee; sin «Ir a Google» ni «Elegir»", async () => {
+    const actions = writer();
+    const { refresh, container } = partner([staff()], actions);
+    expect(await axeViolations(container)).toEqual([]);
+    await userEvent.click(within(row()).getByRole("button", { name: "Enviar enlace a Lucía" }));
+    await waitFor(() => expect(actions.linkStaffCalendar).toHaveBeenCalledWith({ id: LUCIA }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(SHARE));
+    expect(toasts.success).toHaveBeenCalledWith("Enlace para Lucía copiado. Caduca en 7 días.");
+    expect(refresh).toHaveBeenCalled();
+    expect(a.staffCalendarLinkAction).not.toHaveBeenCalled();
+    expect(within(section()).queryByRole("button", { name: /Google|Conectar|Elegir/ })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("sin portapapeles: enseña el enlace a quien lo pidió, sin decir que se copió", async () => {
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    partner([staff()], writer());
+    await userEvent.click(within(row()).getByRole("button", { name: "Enviar enlace a Lucía" }));
+    expect(await within(row()).findByLabelText("Enlace para Lucía")).toHaveValue(SHARE);
+    expect(toasts.success).not.toHaveBeenCalled();
+  });
+
+  it("con un enlace vivo: «Enlace enviado · caduca en N días», «Copiar de nuevo» y «Anular»", async () => {
+    const actions = writer();
+    const { refresh } = partner([staff({ calendar: LINKED })], actions);
+    expect(within(row()).getByText("Enlace enviado · caduca en 3 días")).toBeInTheDocument();
+    expect(within(row()).getByText("Lo pidió pedro@agencia.cl")).toBeInTheDocument();
+    await userEvent.click(within(row()).getByRole("button", { name: "Copiar de nuevo el enlace de Lucía" }));
+    await waitFor(() => expect(actions.linkStaffCalendar).toHaveBeenCalledWith({ id: LUCIA }));
+    const items = await menu();
+    expect(within(items).queryByRole("menuitem", { name: /Conectar|Cambiar|Elegir/ })).toBeNull();
+    await userEvent.click(within(items).getByRole("menuitem", { name: "Anular el enlace" }));
+    await waitFor(() => expect(actions.revokeStaffCalendarLink).toHaveBeenCalledWith({ id: LUCIA }));
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("enlace vivo con la conexión rota: «Reintentar» sigue en el menú, y «Comprobar» si Google no terminó", async () => {
+    const actions = writer();
+    partner(
+      [
+        staff({ calendar: { status: "error", last_error: "read", account: "lucia@gmail.com", link: LINKED.link } }),
+        staff({ id: ANDREA, name: "Andrea", calendar: { status: "pending", link: LINKED.link } }),
+      ],
+      actions,
+    );
+    expect(within(row()).getByRole("button", { name: "Copiar de nuevo el enlace de Lucía" })).toBeInTheDocument();
+    await userEvent.click(within(await menu()).getByRole("menuitem", { name: "Reintentar" }));
+    await waitFor(() => expect(actions.refreshStaffCalendar).toHaveBeenCalledWith({ id: LUCIA }));
+    await userEvent.click(within(await menu("Andrea")).getByRole("menuitem", { name: "Comprobar" }));
+    await waitFor(() => expect(actions.refreshStaffCalendar).toHaveBeenCalledWith({ id: ANDREA }));
+  });
+
+  it("conectado: la cuenta, y «Desconectar» con el nombre y la cuenta en la confirmación", async () => {
+    const actions = writer();
+    partner([staff({ id: ANDREA, name: "Andrea", calendar: CONNECTED })], actions);
+    expect(within(row("Andrea")).getByText("andrea@gmail.com")).toBeInTheDocument();
+    expect(within(row("Andrea")).queryByRole("button", { name: /Enviar enlace/ })).toBeNull();
+    const items = await menu("Andrea");
+    expect(within(items).queryByRole("menuitem", { name: /Cambiar|Elegir|Conectar/ })).toBeNull();
+    await userEvent.click(within(items).getByRole("menuitem", { name: "Desconectar" }));
+    const dialog = await screen.findByRole("dialog", { name: "¿Desconectar el calendario de Andrea?" });
+    expect(within(dialog).getByText(/Las citas de Andrea dejarán de apuntarse en el calendario de andrea@gmail\.com/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Desconectar" }));
+    await waitFor(() => expect(actions.disconnectStaffCalendar).toHaveBeenCalledWith({ id: ANDREA }));
+    expect(a.staffCalendarAction).not.toHaveBeenCalled();
+  });
+
+  it("sin calendario elegido: dice que lo termine en su página o que se le reenvíe el enlace, y no ofrece elegir", () => {
+    partner(
+      [
+        staff({ calendar: { status: "needs_calendar", account: "lucia@gmail.com" } }),
+        staff({ id: ANDREA, name: "Andrea", calendar: { status: "error", last_error: "calendar_gone", account: "andrea@gmail.com" } }),
+        staff({ id: "00000000-0000-4000-8000-0000000000dd", name: "Pablo", calendar: { status: "needs_reauth", account: "pablo@gmail.com" } }),
+      ],
+      writer(),
+    );
+    expect(within(row()).getByText(/tiene que elegir qué calendario usar en su página/)).toBeInTheDocument();
+    expect(within(section()).queryByText(/^Elige/)).toBeNull();
+    for (const name of ["Lucía", "Andrea", "Pablo"]) {
+      expect(within(row(name)).getByRole("button", { name: `Enviar enlace a ${name}` })).toBeInTheDocument();
+    }
+    expect(within(row("Andrea")).getByText(/Envíale un enlace para que elija otro/)).toBeInTheDocument();
+  });
+
+  it("los 409 de pedir el enlace, con su frase", async () => {
+    const actions = writer();
+    actions.linkStaffCalendar
+      .mockResolvedValueOnce({ ok: false, status: 409, message: SECRET, code: "calendar_unavailable" } as never)
+      .mockResolvedValueOnce({ ok: false, status: 409, message: "", code: "calendar_already_connected" } as never);
+    partner([staff()], actions);
+    await userEvent.click(within(row()).getByRole("button", { name: "Enviar enlace a Lucía" }));
+    expect(await within(row()).findByRole("alert")).toHaveTextContent("Conectar Google no está disponible ahora. Inténtalo más tarde.");
+    await userEvent.click(within(row()).getByRole("button", { name: "Enviar enlace a Lucía" }));
+    expect(await within(row()).findByText(/ya tiene un calendario que funciona/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("abc123");
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("el analista ve el estado y la cuenta, sin ningún botón ni que se le pida enviar nada", () => {
+    partner(
+      [
+        staff({ calendar: LINKED }),
+        staff({ id: ANDREA, name: "Andrea", calendar: CONNECTED }),
+        staff({ id: "00000000-0000-4000-8000-0000000000dd", name: "Pablo", calendar: { status: "needs_reauth", account: "pablo@gmail.com" } }),
+      ],
+      {},
+    );
+    expect(within(row("Andrea")).getByText("andrea@gmail.com")).toBeInTheDocument();
+    expect(within(row()).getByText("Enlace enviado · caduca en 3 días")).toBeInTheDocument();
+    expect(within(row("Pablo")).getByText(/Hay que volver a conectar la cuenta/)).toBeInTheDocument();
+    expect(within(section()).queryByText(/Envíale/)).toBeNull();
+    expect(within(section()).queryByRole("button")).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import { reviewAction } from "@/app/(console)/clients/[ref]/agents/quality-actio
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { AgentReview, ReviewCheck, ReviewFinding } from "@/lib/backend/agent-quality-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { NotReadyList } from "./agenda-row";
 import { groupNoPrice } from "./agent-proto-model";
@@ -26,8 +27,8 @@ export type ReviewActions = {
 };
 
 const SERVER_ACTIONS: ReviewActions = {
-  load: (body) => reviewAction(body),
-  decide: (body) => decideProposalAction(body),
+  load: (body) => settleAction(reviewAction(body)),
+  decide: (body) => settleAction(decideProposalAction(body)),
 };
 
 const CHECKS = new Set([

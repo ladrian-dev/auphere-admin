@@ -34,6 +34,7 @@ import { adsMessages } from "./lanes/ads";
 import { clientAccessMessages } from "./lanes/client-access";
 import { clientsProtoMessages } from "./lanes/clients-proto";
 import { companionMessages } from "./lanes/companion";
+import { connectCalendarMessages } from "./lanes/connect-calendar";
 import { connectorToolsMessages } from "./lanes/connector-tools";
 import { homeUsageMessages } from "./lanes/home-usage";
 import { inboxMessages } from "./lanes/inbox";
@@ -645,6 +646,8 @@ const messages = {
   ...schedulesMessages,
   // Spec 087: los tickets de partners.
   ...supportMessages,
+  // Spec 097: la página pública donde un profesional conecta su calendario.
+  ...connectCalendarMessages,
 } as const;
 
 export type MessageKey = keyof typeof messages;

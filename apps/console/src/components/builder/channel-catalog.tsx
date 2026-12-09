@@ -10,6 +10,7 @@ import { CatalogPicker, catalogFailureKey } from "@/components/channels/catalog-
 import { CatalogRow } from "@/components/channels/channel-card";
 import { useT } from "@/i18n/client";
 import type { ChannelPage } from "@/lib/backend/channel-config-types";
+import { settleAction } from "@/lib/settle-action";
 
 /**
  * Spec 022 en la página del número (spec 050 research D11): la misma fila
@@ -40,7 +41,7 @@ export function ChannelCatalogSection({
 
   function clear() {
     startTransition(async () => {
-      const res = await clearCatalogAction({ ref: refId, channelId: page.id });
+      const res = await settleAction(clearCatalogAction({ ref: refId, channelId: page.id }));
       if (!res.ok) return void toast.error(res.message);
       setClearing(false);
       if (res.data.catalog_error) {

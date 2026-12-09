@@ -1,9 +1,11 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { Badge, Card, PageHeader } from "@nexus/ui";
 
 import { RunThread } from "@/components/schedules/run-thread";
+import { CrumbName } from "@/components/shell/crumb-names";
+import { scheduleCrumb } from "@/components/shell/crumbs-v2";
+import { ShellBackButton } from "@/components/shell/shell-back-button";
 import { atTheBusiness } from "@/components/schedules/when-model";
 import { ScheduleActions } from "@/components/schedules/schedule-actions";
 import { pageTitle } from "@/i18n/metadata";
@@ -60,19 +62,17 @@ export default async function ScheduleDetailPage({
 
   return (
     <>
+      <CrumbName id={client} label={detail?.name ?? client} />
+      <CrumbName id={scheduleCrumb(id)} label={schedule.name} />
       <PageHeader
         size="display"
+        back={<ShellBackButton />}
         title={schedule.name}
         description={t("schedules.detail.of", { agent: schedule.agent.name })}
         actions={
           writes ? <ScheduleActions refId={client} schedule={schedule} /> : undefined
         }
       />
-      <p className="mb-4 text-sm">
-        <Link href={`/schedules?client=${encodeURIComponent(client)}`} className="underline-offset-2 hover:underline">
-          {t("schedules.detail.back")}
-        </Link>
-      </p>
 
       <Card className="mb-6 space-y-2 p-4">
         <p className="text-sm">«{schedule.instruction}»</p>

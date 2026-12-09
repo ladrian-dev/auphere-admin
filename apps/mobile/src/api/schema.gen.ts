@@ -1682,11 +1682,39 @@ export interface paths {
         put?: never;
         /**
          * Connect Staff Calendar
-         * @description El enlace para que ese profesional autorice **su** cuenta. Se devuelve una vez, a
-         *     quien lo pidió.
+         * @description «Ir a Google» desde la consola: el enlace para que ese profesional autorice **su**
+         *     cuenta, ahora y aquí. Se devuelve una vez, a quien lo pidió.
+         *
+         *     Spec 097 (7.5): el enlace para mandárselo a otro ya no es este, que dura una hora y
+         *     cae en una página sin dueño, sino ``calendar/link``, de 7 días y con su página.
          */
         post: operations["connect_staff_calendar_console_lite_reservas_staff__staff_id__calendar_connect_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/lite/reservas/staff/{staff_id}/calendar/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Staff Calendar
+         * @description Spec 097 (7.1, 7.5): «Copiar enlace». El enlace de 7 días y un uso para mandárselo
+         *     al profesional; el anterior deja de servir. Se enseña una sola vez.
+         */
+        post: operations["link_staff_calendar_console_lite_reservas_staff__staff_id__calendar_link_post"];
+        /**
+         * Revoke Staff Calendar Link
+         * @description Spec 097 (7.3): «Anular». Sin enlace vivo, también 204.
+         */
+        delete: operations["revoke_staff_calendar_link_console_lite_reservas_staff__staff_id__calendar_link_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2322,10 +2350,34 @@ export interface components {
             /** Used By */
             used_by?: string | null;
         };
+        /** CalendarLinkInfo */
+        CalendarLinkInfo: {
+            /** Created By */
+            created_by: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
         /** CalendarLinkOut */
         CalendarLinkOut: {
             /** Redirect Url */
             redirect_url: string;
+        };
+        /**
+         * CalendarShareOut
+         * @description Spec 097 (7.1): el enlace para mandar al profesional. Se enseña una vez, a
+         *     quien lo pidió: solo se guarda su huella.
+         */
+        CalendarShareOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Url */
+            url: string;
         };
         /**
          * CalendarStatus
@@ -2349,6 +2401,7 @@ export interface components {
             last_error?: string | null;
             /** Last Sync At */
             last_sync_at?: string | null;
+            link?: components["schemas"]["CalendarLinkInfo"] | null;
             /**
              * Status
              * @enum {string}
@@ -3674,6 +3727,11 @@ export interface components {
             staff: "all" | string[];
             /** Used By */
             used_by: components["schemas"]["AgentRef"][];
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: ("no_staff" | "does_not_fit")[];
         };
         /** NoteIn */
         NoteIn: {
@@ -8680,6 +8738,79 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CalendarLinkOut"];
                 };
+            };
+            /** @description use_calendar_link: the link to send is calendar/link */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    link_staff_calendar_console_lite_reservas_staff__staff_id__calendar_link_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path: {
+                staff_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarShareOut"];
+                };
+            };
+            /** @description calendar_already_connected, calendar_disconnecting or calendar_unavailable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_staff_calendar_link_console_lite_reservas_staff__staff_id__calendar_link_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path: {
+                staff_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

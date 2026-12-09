@@ -15,3 +15,8 @@ export function clientHref(ref: string, tab: ClientTab = "panel"): string {
 export function agentHref(ref: string, agentId: string): string {
   return `${clientHref(ref, "agents")}/${encodeURIComponent(agentId)}`;
 }
+
+/** Negocio › Documentos y webs: el conocimiento del negocio (AU-8: antes, la pantalla antigua). */
+export function businessSourcesHref(ref: string): string {
+  return `${clientHref(ref, "business")}#business-sources`;
+}

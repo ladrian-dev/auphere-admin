@@ -35,6 +35,7 @@ import type {
   InstagramComments,
   Recipient,
 } from "@/lib/backend/channel-config-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { AdMeasurementSection, type ReconnectOutcome } from "./ad-measurement-section";
 import { triggerText } from "./block-view";
@@ -85,12 +86,12 @@ export type ChannelPageActions = {
 };
 
 export const CHANNEL_PAGE_ACTIONS: ChannelPageActions = {
-  save: (body) => saveChannelConfigAction(body),
-  undo: (body) => undoChannelConfigAction(body),
-  reload: (body) => channelPageAction(body),
-  history: (body) => channelHistoryAction(body),
-  comments: (body) => instagramCommentsAction(body),
-  adMeasurement: (body) => adMeasurementAction(body),
+  save: (body) => settleAction(saveChannelConfigAction(body)),
+  undo: (body) => settleAction(undoChannelConfigAction(body)),
+  reload: (body) => settleAction(channelPageAction(body)),
+  history: (body) => settleAction(channelHistoryAction(body)),
+  comments: (body) => settleAction(instagramCommentsAction(body)),
+  adMeasurement: (body) => settleAction(adMeasurementAction(body)),
   reconnect: (body) => runWhatsAppSignup(body),
 };
 

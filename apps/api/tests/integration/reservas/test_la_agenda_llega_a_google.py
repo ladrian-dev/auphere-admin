@@ -698,6 +698,7 @@ async def test_someone_who_never_connected_says_so(client, db_session, console_w
         "last_sync_at": None,
         "last_error": None,
         "business_busy": False,
+        "link": None,
     }
     answer = await client.get(f"{BASE}/staff/{shop['lucia']}/calendars", headers=shop["headers"]())
     assert answer.status_code == 409

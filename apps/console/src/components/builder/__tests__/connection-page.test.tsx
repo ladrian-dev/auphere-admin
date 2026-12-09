@@ -87,12 +87,12 @@ describe("la página de un conector · leer (36.1)", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  it("sin cuenta, sin comprobar y sin agentes lo dice; desde fuera de un agente vuelve a Conectores", () => {
+  it("sin cuenta, sin comprobar y sin agentes lo dice; desde fuera de un agente vuelve a sus agentes (AU-8)", () => {
     view(connectionPage({ account: null, last_checked_at: null, agents: [] }), {}, { fromAgent: null });
     expect(screen.getByText("El servicio no dice qué cuenta es")).toBeVisible();
     expect(screen.getByText("Aún sin comprobar")).toBeVisible();
     expect(screen.getByText("Ningún agente lo usa todavía. Se activa desde la sección Conectores de cada agente.")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Volver a los Conectores" })).toHaveAttribute("href", `/clients/${REF}/integrations`);
+    expect(screen.getByRole("link", { name: "Volver a los agentes" })).toHaveAttribute("href", `/clients/${REF}/agents`);
   });
 
   it("caducada: «Hay que volver a autorizar», arriba y con su arreglo (36.3)", () => {

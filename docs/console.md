@@ -130,21 +130,49 @@ apaga por partner son los módulos (spec 032).
 worker. `/console/me` devuelve `console_version` (`v1` | `v2`) y
 `app/(console)/layout.tsx` elige el marco:
 - **`v1`** (`components/shell/console-shell-v1.tsx`): el de antes. Solo lo ve un
-  partner sin la marca (en producción ya no hay ninguno) o cuando `/console/me`
-  falla.
+  partner sin la marca (en producción ya no hay ninguno). Si `/console/me` falla,
+  el marco es el nuevo y la página dice su error: caer a la de antes en silencio
+  llevaba a sus pantallas (AU-8, 2026-12-07; también `getConsoleVersionCached`).
 - **`v2`** (`console-shell-v2.tsx`): barra lateral plegable a 64 px con tooltip y
   solo el grupo «Operar» (`nav-v2.ts`; plegada, la etiqueta solo la leen los
   lectores de pantalla). Equipo, Facturación y API («Cuenta») viven en el menú del
   perfil; el tema es un interruptor junto a la campana (`theme-switch.tsx`); un
-  botón redondo de vidrio vuelve a la miga anterior (`shell-back-button.tsx`, un
-  enlace, no el historial), junto al título de cada página que tiene a dónde volver
-  (`PageHeader back`, la cabecera del cliente y las del agente); el botón del menú
+  botón redondo de vidrio vuelve a la pantalla de la que se viene
+  (`shell-back-button.tsx` y `back-target.ts`: la entrada anterior del historial que
+  sea otra pantalla de la consola, por la Navigation API; un filtro o una pestaña no
+  cuentan, un canal abierto sí; si no la hay, como al llegar por un enlace de fuera o
+  recargar, la miga anterior), junto al título de cada página que tiene a dónde volver
+  (`PageHeader back`, la cabecera del cliente, las del agente y Rutinas). Hasta AU-8
+  (2026-12-07) iba siempre a la miga anterior: desde Rutinas a un agente, volver
+  acababa en la pestaña Agentes del cliente. El botón del menú
   queda a plomo con el borde del lienzo, y al plegar solo se desliza el ancho: los
   iconos no se mueven y los textos se desvanecen (Andrés, 2026-10-28). `nav.ts` no cambia: la app de escritorio compara con él.
   Migas con el último elemento sin enlace
-  (`crumbs-v2.ts`), la campana con los 5 últimos avisos, «Marcar todo como leído»
+  (`crumbs-v2.ts`: las secciones salen de `NAV`, más las que no están en el menú; una
+  prueba recorre las carpetas de `(console)` y falla si una sección se queda sin
+  migas), la campana con los 5 últimos avisos, «Marcar todo como leído»
   y «Ver todas», el menú de perfil con el tema (que se queda en móvil) y cada
-  pantalla con su URL en el historial. Las rutas de la v2 viven en `routes-v2.ts`.
+  pantalla con su URL en el historial. La pestaña del agente va en `?tab=`
+  (`replaceState`: no añade entradas, y «volver» no recorre pestañas). Las rutas de la
+  v2 viven en `routes-v2.ts`.
+
+**Las pantallas de la consola de antes (AU-8, 2026-12-07).** Siguen existiendo, bajo
+la cabecera nueva del cliente, mientras la nueva no tenga todo lo que hacen. Ninguna
+pantalla de la nueva enlaza a ellas salvo donde se dice:
+
+| Pantalla de antes | Su sitio en la nueva | Qué pasa |
+|---|---|---|
+| `/clients/{ref}/playground` | Configuración del agente (`#agente-borrador`) | redirige |
+| `/clients/{ref}/knowledge` | Negocio › Documentos y webs | se queda: la nueva no enseña el medidor del prompt |
+| `/clients/{ref}/agent` | la pantalla del agente | se queda: revisores de pagos, horario y mensaje fuera de horario solo están aquí |
+| `/clients/{ref}/capabilities` | Conectores del agente | se queda: las habilidades y el catálogo del sector solo están aquí |
+| `/clients/{ref}/channels`, `…/diagnostics` | Canales del agente, Comprobaciones del canal | se queda: la prueba de envío solo está aquí |
+| `/clients/{ref}/conversations` | Rendimiento del agente | se queda: no hay lista del cliente ni sus filtros |
+| `/clients/{ref}/integrations` | Conectores del agente y la página de cada conexión | se queda y la enlazan «Reconectar» y conectar sin agente: no hay lista del cliente |
+| `/clients/{ref}/workstation` | — | se queda |
+
+Los arreglos de «Necesita tu atención» llevan al agente cuando lo causa uno solo
+(`services/attention.py`, `AGENT_FIXES`), y si no, a la pestaña Agentes.
 
 **⌘K** busca en `GET /console/search?q=` a través de `app/api/search/route.ts`:
 el principal se resuelve en el servidor y cada llamada lleva su token de 60 s, como
@@ -678,6 +706,17 @@ simulada: `pnpm exec playwright test -c e2e/fabrica.config.ts` (proyectos `lite`
 teclado, «Reducir transparencia y movimiento», sus estados y textos largos en
 alemán (`e2e/fabrica-audit.ts`).
 
+## Reservas del cliente en Negocio (spec 097)
+
+Spec [097](../specs/097-reservas-del-partner/spec.md). Con Reservas encendido, Negocio gana dos
+secciones: **Equipo** (en modo servicios: profesionales con su horario, y el calendario de cada uno
+por un enlace de 7 días que el partner manda) y **Reservas** (recordatorios, lista de espera,
+confirmación y antelación; en modo mesas, también capacidad, turnos y bloqueos; y el estado de las
+plantillas). «Quién lo hace» de cada servicio se elige en Servicios. Edita quien tiene
+`clients:write` (owner, admin, builder); el analista solo lee. El partner no elige el calendario
+de nadie ni ve las reservas: la agenda sigue en la consola del cliente y en la app. La tarjeta de la
+agenda de un agente lleva a Equipo o a Reservas cuando falta algo (12.1).
+
 ## Acceso del cliente
 
 Spec [056](../specs/056-correcciones-levantamiento-qa/spec.md), requisitos 3 y 4
@@ -959,6 +998,47 @@ cada cosa.
 - **Sin permiso, el control no existe** —no se muestra deshabilitado.
 - **La pantalla no miente** (§V): un estado que la API no puede leer se pinta
   como error o ausencia, nunca como «todo bien» ni como «agotado».
+- **Una pestaña, una cuenta** (AU-5, 2026-12-07). La cookie de sesión es una por
+  navegador. `TabGuard` (`components/shell/tab-guard.tsx`, en el layout raíz)
+  guarda en `localStorage` un hash de para quién se pintó la página. Si otra
+  pestaña entra con otra cuenta, o sale, las demás se recargan, al momento o al
+  volver al frente. Sin esto, una pestaña vieja seguía con el lateral de una
+  cuenta y los datos de la otra.
+- **Una acción de servidor no lanza al navegador.** `run()` (`lib/actions.ts`)
+  responde `{ok: false}` también con un fallo que no es de la API: 500
+  `unexpected`, con su línea `console.request_error`. Solo pasan `redirect()` y
+  `notFound()`. Un diálogo que no se cierra mientras está ocupado libera ese
+  estado en un `finally`.
+- **Una llamada que no llega al servidor tampoco deja un botón ocupado**
+  (AU-5, 2026-12-08). Sin red, con una página de error del borde o desde una
+  pestaña de un despliegue anterior, la promesa se rechaza en el navegador, antes
+  de `run()`.
+  - `settleAction()` (`lib/settle-action.ts`) convierte ese rechazo en
+    `{ok: false, status: 0}` (`unreachable` o `stale_build`), y la rama `!res.ok`
+    de quien llama lo dice y libera el botón.
+  - Su `message` ya es una frase para la persona, «No se pudo hablar con el
+    servidor.», en el idioma de la página: unas 40 pantallas enseñan `message`
+    tal cual. Lo que lanzó el navegador queda en `info.cause`.
+  - `stale_build` además hace que la pestaña ofrezca recargar
+    (`lib/stale-build.ts`).
+  - Las acciones con otro vocabulario de fallos (el `reason` de entrar y del
+    alta) pasan un segundo argumento que dice qué es para ellas no tener
+    respuesta.
+  - **Toda llamada a una acción desde el navegador va envuelta.** La regla de
+    lint `console/settle-server-actions` (`eslint/settle-server-actions.mjs`) lo
+    pide. Una acción es lo que se importa de un módulo `"use server"`, llamada
+    directamente, por un espacio de nombres o con `(inyectada ?? acción)(…)`.
+    Tiene corrector: con `eslint --fix` envolvió las 359 llamadas que había.
+  - Lo que la regla no ve se envuelve a mano: una acción que llega por props
+    (de una página del servidor o en un objeto `actions`), o un alias.
+  - En el servidor (un componente de servidor que llama a una acción) no hay
+    botón que liberar: `settleAction` deja pasar el error tal cual.
+  - `signOutAction` y `googleStartAction` devuelven `{ ok }`. Al cerrar sesión
+    sin respuesta, la cookie sigue ahí: la pantalla lo dice y no lleva a
+    `/login`.
+- **«Reintentar» vuelve a pedir al servidor**: `router.refresh()` y luego
+  `reset()`. Una pestaña de una versión anterior (sus Server Actions ya no
+  existen tras las 12 h de Skew Protection) avisa una vez y ofrece recargar.
 - **Las acciones nuevas se auditan** con vocabulario sembrado
   (`console_audit_vocabulary`; migración de datos por spec) y sin secretos en
   `after_json` (`tests/unit/test_console_audit_vocab_016.py`).

@@ -9,6 +9,7 @@ import { capacitySlotsAction, createBookingAction, moveBookingAction } from "@/a
 import { useDiscardGuard } from "@/components/use-discard-guard";
 import type { MessageKey } from "@/i18n/messages";
 import type { Booking, CapacitySlot } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { ContactField, useContactChoice } from "../contact-field";
 import { useReservas, useWords, type NewPrefill } from "../context";
@@ -67,7 +68,7 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
   // −/+ moves fast: the read waits a beat so each click does not ask again.
   const slots = useActionLoad(
     `${date}|${people}|${booking?.id ?? ""}|${reload}`,
-    () => capacitySlotsAction({ date, party_size: people, exclude: booking?.id }),
+    () => settleAction(capacitySlotsAction({ date, party_size: people, exclude: booking?.id })),
     { delayMs: 200 },
   );
 
@@ -90,7 +91,7 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
     try {
       const nextNote = note.trim() || null;
       const res = booking
-        ? await moveBookingAction({
+        ? await settleAction(moveBookingAction({
             id: booking.id,
             version: booking.version,
             date,
@@ -98,7 +99,7 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
             party_size: people,
             ...(nextNote !== (booking.note?.trim() || null) ? { note: nextNote } : {}),
             notify: !!booking.contact.phone,
-          })
+          }))
         : await (() => {
             const payload = {
               date,
@@ -109,7 +110,7 @@ export function CapacityBookingDialog({ booking, prefill, onClose }: { booking: 
               join_waitlist: false,
               notify: true,
             };
-            return createBookingAction({ ...payload, idempotencyKey: key.take(payload) });
+            return settleAction(createBookingAction({ ...payload, idempotencyKey: key.take(payload) }));
           })();
       if (res.ok) {
         key.done();

@@ -24,6 +24,7 @@ import {
 
 import { useT } from "@/i18n/client";
 import { finishPasswordResetAction } from "@/lib/auth-actions";
+import { settleAction } from "@/lib/settle-action";
 
 type Values = { password: string; confirm: string };
 
@@ -72,7 +73,7 @@ export function ResetForm({ token }: { token: string }) {
 
   function submit(values: Values) {
     startTransition(async () => {
-      const result = await finishPasswordResetAction({ token, password: values.password });
+      const result = await settleAction(finishPasswordResetAction({ token, password: values.password }), () => ({ ok: false as const, reason: "error" as const }));
       if (result.ok) {
         setOutcome("done");
         return;

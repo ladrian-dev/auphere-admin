@@ -7,6 +7,7 @@ import { Button } from "@nexus/ui";
 
 import { useT } from "@/i18n/client";
 import { SignupError, loginWithMeta, type SignupMode, type SignupVersion } from "@/lib/meta-fb-sdk";
+import { settleAction } from "@/lib/settle-action";
 
 import { ownerConnectAction } from "./actions";
 
@@ -57,7 +58,7 @@ export function OwnerConnect({
     try {
       const envelope = await loginWithMeta({ appId, version, configId, mode: sdkModeOf(mode), signupVersion });
       // The token is not here: the server action reads it from the cookie.
-      const res = await ownerConnectAction(envelope);
+      const res = await settleAction(ownerConnectAction(envelope), () => ({ ok: false as const, reason: "error" as const }));
       if (res.ok) {
         setDone({ phone: res.phone });
         return;

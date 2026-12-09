@@ -319,6 +319,9 @@ class ServiceOut(_Out):
     #: «Lo usan» (requisito 11.2).
     used_by: list[AgentRef]
     archived: bool
+    #: Spec 097 (3.2), con Reservas en modo servicios: ``no_staff``, no lo hace nadie en
+    #: activo; ``does_not_fit``, no cabe en el horario de quien lo hace.
+    warnings: list[Literal["no_staff", "does_not_fit"]] = []
 
 
 class ServicesOut(_Section):

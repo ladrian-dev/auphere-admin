@@ -12,7 +12,11 @@ import { CH, CH2, LINK, RECEPCION, REF, VENTAS, channels, fail, ok, page } from 
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), warning: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
+// Lo real, salvo el router: `settleAction` usa `unstable_rethrow` y la detección de despliegue viejo.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock("@/app/(console)/clients/[ref]/agents/channel-actions", () => ({}));
 vi.mock("@/app/(console)/clients/[ref]/channels/actions", () => ({
   listTemplatesAction: vi.fn(async () => ({ ok: true, data: { items: [], approved: 0, rejected: 0, pending: 0 } })),
@@ -167,6 +171,37 @@ describe("la sección Canales del agente", () => {
     expect(await screen.findByRole("textbox", { name: "Enlace para el dueño" })).toHaveValue(url);
   });
 
+  it("AU-1: el foco no se pierde en la tarjeta del enlace: «Crear otro enlace», «Cancelar» y «Revocar»", async () => {
+    const user = userEvent.setup();
+    const revoke = vi.fn(async () => ok(null));
+    const data = channels({
+      meta_social: { app_id: "app", graph_version: "v26.0", channels: [{ kind: "instagram", config_id: "IG" }] },
+      pending_links: [{ id: LINK, mode: "meta_login", expires_at: "2026-11-02T10:00:00Z", channel: "instagram" }],
+    });
+    render(
+      <LocaleProvider locale="es">
+        <AgentChannelsPanel
+          refId={REF}
+          agentId={RECEPCION}
+          channels={data}
+          pages={{ [CH]: page(), [CH2]: null }}
+          canWrite
+          actions={{ reload: vi.fn(async () => ok(data)), ownerLink: { create: vi.fn(), revoke } }}
+        />
+      </LocaleProvider>,
+    );
+    const card = screen.getByRole("region", { name: "Enlace enviado al cliente · Instagram" });
+    await user.click(within(card).getByRole("button", { name: "Crear otro enlace" }));
+    expect(within(card).getByRole("button", { name: "Revocar y crear" })).toHaveFocus();
+    await user.click(within(card).getByRole("button", { name: "Cancelar" }));
+    expect(within(card).getByRole("button", { name: "Crear otro enlace" })).toHaveFocus();
+    await user.click(within(card).getByRole("button", { name: "Revocar" }));
+    const dialog = await screen.findByRole("dialog", { name: "¿Revocar el enlace?" });
+    await user.click(within(dialog).getByRole("button", { name: "Revocar" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Enlace enviado al cliente · Instagram" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Añadir otro canal" })).toHaveFocus());
+  });
+
   it("si no se pudieron leer los números, lo dice y deja reintentar", async () => {
     const user = userEvent.setup();
     const { actions } = panel(null);
@@ -205,6 +240,8 @@ describe("el enlace del dueño (31)", () => {
     await user.click(screen.getByRole("button", { name: "Crear enlace" }));
     expect(actions.create).toHaveBeenCalledWith({ ref: REF, agent: RECEPCION, mode: "cloud_api" });
     expect(screen.getByText(/Cópialo ahora: por seguridad no se vuelve a enseñar/)).toBeVisible();
+    // «Crear enlace» se fue: el foco pasa a lo siguiente que se hace, no al vacío (AU-1, puertas de 2026-12-08).
+    expect(screen.getByRole("button", { name: "Copiar enlace" })).toHaveFocus();
     expect(screen.getByRole("textbox", { name: "Enlace para el dueño" })).toHaveValue("https://consola.auphere.com/connect/whatsapp/tok_abcdefghijklmnop");
     await user.click(screen.getByRole("button", { name: "Copiar enlace" }));
     expect(writeText).toHaveBeenCalledWith("https://consola.auphere.com/connect/whatsapp/tok_abcdefghijklmnop");
@@ -257,6 +294,22 @@ describe("el enlace del dueño (31)", () => {
     expect(screen.queryByRole("radio", { name: /WhatsApp login/ })).toBeNull();
     expect(screen.getByRole("radio", { name: /Ya usa la app WhatsApp Business/ })).toBeChecked();
     expect(document.body.textContent).not.toMatch(/sin Facebook/i);
+  });
+
+  it("AU-5: si la llamada no llega al servidor, lo dice y el botón vuelve; revocar también", async () => {
+    const user = userEvent.setup();
+    const create = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    linkPanel(null, { create });
+    await user.click(screen.getByRole("button", { name: "Crear enlace" }));
+    expect(await screen.findByText("No se pudo hacer. Inténtalo de nuevo.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Crear enlace" })).toBeEnabled();
+
+    const revoke = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    linkPanel({ id: LINK, mode: "coexistence", expires_at: "2026-11-03T10:00:00Z" }, { revoke });
+    await user.click(screen.getByRole("button", { name: "Revocar" }));
+    const dialog = await screen.findByRole("dialog", { name: "¿Revocar el enlace?" });
+    await user.click(within(dialog).getByRole("button", { name: "Revocar" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("No se pudo hacer. Inténtalo de nuevo."));
   });
 
   it("«desde su teléfono» solo con la bandera (31.3)", () => {

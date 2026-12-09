@@ -83,6 +83,7 @@ export function ShiftEditor({
               return (
                 <div key={s.key} className="flex min-w-0 flex-wrap items-start gap-2">
                   <TimeField
+                    step={30}
                     id={openId}
                     label={t("business.hours.open", { n })}
                     hideLabel
@@ -96,6 +97,7 @@ export function ShiftEditor({
                     {DASH}
                   </span>
                   <TimeField
+                    step={30}
                     id={closeId}
                     label={t("business.hours.close", { n })}
                     hideLabel

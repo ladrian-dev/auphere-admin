@@ -9,6 +9,7 @@ import { loadHoursAction, saveHoursAction } from "@/app/(console)/clients/[ref]/
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { Day, Hours, HoursBody, Layout, Location, SectionState } from "@/lib/backend/business-sections";
+import { settleAction } from "@/lib/settle-action";
 
 import { blockRows, blocksLoss, bodyFromDraft, draftFromHours, readRows, reviewDays, shiftsText, toBlocks, validateDraft, type HoursDraft } from "./hours-model";
 import { ConflictNotice, EditAction, ReadList, SectionFrame, problemOf, useReportState, useSectionEdit, type Result } from "./section-frame";
@@ -35,8 +36,8 @@ export function HoursSection({
   hours: initial,
   locations,
   canWrite,
-  save = (b) => saveHoursAction(b),
-  load = (b) => loadHoursAction(b),
+  save = (b) => settleAction(saveHoursAction(b)),
+  load = (b) => settleAction(loadHoursAction(b)),
   children,
   confirmable = false,
   onStateChange,

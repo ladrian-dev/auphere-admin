@@ -7,6 +7,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 
 import { addWaitlistAction } from "@/app/(console)/reservas/actions";
 import { useDiscardGuard } from "@/components/use-discard-guard";
+import { settleAction } from "@/lib/settle-action";
 
 import { ContactField, useContactChoice } from "../contact-field";
 import { useReservas } from "../context";
@@ -81,7 +82,7 @@ export function AddWaitlistDialog({ onClose }: { onClose: () => void }) {
         until,
         ...(choice.customerId ? { customer_id: choice.customerId } : {}),
       };
-      const res = await addWaitlistAction({ ...payload, idempotencyKey: key.take(payload) });
+      const res = await settleAction(addWaitlistAction({ ...payload, idempotencyKey: key.take(payload) }));
       if (res.ok) {
         key.done();
         toast.success(t("reservas.wl.add.done", { name: payload.name }));

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Fragment } from "react";
 
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator, cn } from "@nexus/ui";
@@ -19,8 +19,9 @@ import { crumbsFor, type CrumbLabel } from "./crumbs-v2";
 export function ShellBreadcrumbs({ className }: { className?: string }) {
   const t = useT();
   const pathname = usePathname();
+  const search = useSearchParams();
   const names = useCrumbNames();
-  const crumbs = crumbsFor(pathname, names);
+  const crumbs = crumbsFor(pathname, names, search);
   if (crumbs.length === 0) return null;
   const text = (label: CrumbLabel) => ("text" in label ? label.text : t(label.key, label.vars));
   const keepFrom = crumbs.length - 2;

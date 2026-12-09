@@ -2,18 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { draftFromHours } from "@/components/business/sections/hours-model";
 
-import { changedDays, dayValid, emptyWeek, hoursPatch, rangesLabel, reviewDays, sameWeek, scheduleValid, timeChoices, timeOptions, weekInvalidDays } from "../hours";
+import { changedDays, dayValid, emptyWeek, hoursPatch, rangesLabel, reviewDays, sameWeek, scheduleValid, weekInvalidDays } from "../hours";
 import { fichaHours, weekHours } from "./fixtures";
 
 /** Spec 043 (T025): the hours editors validate as the API does, before saving. */
 describe("hours", () => {
-  it("offers the half hours of the day", () => {
-    const opts = timeOptions();
-    expect(opts[0]).toBe("05:00");
-    expect(opts[opts.length - 1]).toBe("23:30");
-    expect(opts).toContain("13:30");
-  });
-
   it("a day has up to two ranges, in order, each closing after it opens", () => {
     expect(dayValid([])).toBe(true);
     expect(dayValid([{ from: "09:00", to: "14:00" }, { from: "15:00", to: "19:00" }])).toBe(true);
@@ -74,35 +67,5 @@ describe("the ficha's week from Reservas", () => {
     expect(reviewDays({ days })).toEqual(["mon", "thu"]);
     expect(reviewDays(fichaHours())).toEqual([]);
     expect(reviewDays({ days: { ...fichaHours().days, fri: [shift("00:00", "24:00")] } })).toEqual([]);
-  });
-});
-
-/** Spec 091 (T029): the from–to dropdowns keep `HH:MM` as their value and say it in the business's format. */
-describe("the choices of a from–to", () => {
-  it("in 12 h, the label is «3:00 p. m.» and the value «15:00»", () => {
-    const choices = timeChoices({ clock: "12h", language: "es" });
-    expect(choices.map((c) => c.value)).toEqual(timeOptions());
-    expect(choices.find((c) => c.value === "15:00")?.label).toBe("3:00 p. m.");
-    expect(choices[0]).toEqual({ value: "05:00", label: "5:00 a. m." });
-    expect(timeChoices({ clock: "12h", language: "en" }, 60, 12 * 60, 13 * 60)).toEqual([
-      { value: "12:00", label: "12:00 PM" },
-      { value: "13:00", label: "1:00 PM" },
-    ]);
-  });
-
-  it("in 24 h, label and value are the same", () => {
-    const choices = timeChoices({ clock: "24h", language: "es" }, 15, 0, 23 * 60 + 45);
-    expect(choices.every((c) => c.label === c.value)).toBe(true);
-    expect(choices[0]).toEqual({ value: "00:00", label: "00:00" });
-  });
-
-  it("a saved value off the list is kept in its place, also with its label", () => {
-    const choices = timeChoices({ clock: "12h", language: "es" }, 30, 9 * 60, 10 * 60, "09:10");
-    expect(choices).toEqual([
-      { value: "09:00", label: "9:00 a. m." },
-      { value: "09:10", label: "9:10 a. m." },
-      { value: "09:30", label: "9:30 a. m." },
-      { value: "10:00", label: "10:00 a. m." },
-    ]);
   });
 });

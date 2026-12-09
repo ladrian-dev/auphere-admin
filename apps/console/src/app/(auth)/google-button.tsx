@@ -8,6 +8,7 @@ import { Button } from "@nexus/ui";
 import { GoogleMark } from "@/components/auth/google-mark";
 import { useT } from "@/i18n/client";
 import { googleStartAction } from "@/lib/auth-actions";
+import { settleAction } from "@/lib/settle-action";
 
 /**
  * «Continuar con Google» — spec 006, Requisito 5.6.
@@ -47,12 +48,12 @@ export function GoogleButton({
 
   function go() {
     startTransition(async () => {
-      const url = await googleStartAction(intent, returnTo);
-      if (!url) {
+      const res = await settleAction(googleStartAction(intent, returnTo));
+      if (!res.ok) {
         toast.error(t("common.error.backend"));
         return;
       }
-      window.location.assign(url);
+      window.location.assign(res.url);
     });
   }
 

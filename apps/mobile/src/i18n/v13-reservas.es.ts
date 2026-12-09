@@ -18,6 +18,7 @@ export const v13ReservasEs = {
   "reservas.calendar.needs_calendar": "Falta elegir qué calendario usar",
   "reservas.calendar.needs_reauth": "Hay que volver a conectar su calendario",
   "reservas.calendar.error": "No pudimos sincronizar su calendario",
+  "reservas.calendar.withAccount": "{state} · {account}",
   "reservas.calendar.withBusy": "{state} · Algunas horas siguen bloqueadas por el Google del negocio",
   "reservas.calendar.attention": "Calendario de {name}: {state}. Hasta que se arregle, lo que tenga en Google puede no bloquear huecos.",
   "reservas.calendar.attention.open": "Ver en Ajustes de reservas",

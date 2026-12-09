@@ -93,6 +93,8 @@ class AttentionReason:
 
     code: str
     count: int = 1
+    #: El agente, cuando es uno solo el que lo causa: el arreglo lleva a él (AU-8).
+    agent_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -125,6 +127,8 @@ def attention(client: ClientFacts) -> Attention:
     capped = 0
     without_channel = 0
     live_agents = 0
+    # Los agentes que causan cada motivo: si es uno, el arreglo lleva a él.
+    agents_of: dict[str, set[str | None]] = {}
     for agent in client.agents:
         for channel in agent.channels:
             state = channel_visible_state(channel)
@@ -132,14 +136,17 @@ def attention(client: ClientFacts) -> Attention:
                 state.code == "disconnected" and not channel.disconnected_on_request
             ):
                 channel_problems += 1
+                agents_of.setdefault("channel_problem", set()).add(agent.agent_id)
         visible = agent_visible_state(agent)
         if visible.code == "archived":
             continue
         live_agents += 1
         if visible.code == "paused" and visible.reason == "agent_cap":
             capped += 1
+            agents_of.setdefault("agent_cap", set()).add(agent.agent_id)
         elif visible.code in ("ready_no_channel", "testing"):
             without_channel += 1
+            agents_of.setdefault("agent_without_channel", set()).add(agent.agent_id)
 
     found: dict[str, int] = {}
     if client.bag_empty:
@@ -158,8 +165,19 @@ def attention(client: ClientFacts) -> Attention:
     if live_agents == 0:
         found["no_agents"] = 1
     return Attention(
-        tuple(AttentionReason(code, found[code]) for code in ATTENTION_REASONS if code in found)
+        tuple(
+            AttentionReason(code, found[code], _only(agents_of.get(code)))
+            for code in ATTENTION_REASONS
+            if code in found
+        )
     )
+
+
+def _only(agents: set[str | None] | None) -> str | None:
+    """El agente, si es uno solo y se sabe cuál."""
+    if not agents or len(agents) != 1:
+        return None
+    return next(iter(agents))
 
 
 def _days_key(client: ClientFacts) -> float:
@@ -291,15 +309,24 @@ def partner_attention(facts: PartnerFacts) -> tuple[AttentionReason, ...]:
 # ── las filas ──────────────────────────────────────────────────────────────────
 
 #: El arreglo de cada motivo de un cliente: la acción que se pinta y adónde lleva.
-#: ``{ref}`` es la referencia del cliente.
+#: ``{ref}`` es la referencia del cliente. Todo lleva a la consola nueva (AU-8,
+#: 2026-12-07): los canales eran la lista de la consola de antes. Solo
+#: «Reconectar» sigue en ella, porque la nueva no tiene una lista de las
+#: integraciones del cliente.
 FIXES: Final[dict[str, tuple[str, str]]] = {
     "no_balance": ("assign_balance", "/clients/{ref}?assign=1"),
     "low_balance": ("assign_balance", "/clients/{ref}?assign=1"),
-    "channel_problem": ("fix_channel", "/clients/{ref}/channels"),
+    "channel_problem": ("fix_channel", "/clients/{ref}/agents"),
     "integration_reauth": ("reconnect", "/clients/{ref}/integrations"),
     "agent_cap": ("raise_cap", "/clients/{ref}/agents"),
-    "agent_without_channel": ("connect_channel", "/clients/{ref}/channels"),
+    "agent_without_channel": ("connect_channel", "/clients/{ref}/agents"),
     "no_agents": ("new_agent", "/clients/{ref}/agents/new"),
+}
+#: Cuando lo causa un solo agente, el arreglo lleva a su pestaña.
+AGENT_FIXES: Final[dict[str, str]] = {
+    "channel_problem": "/clients/{ref}/agents/{agent}?tab=channels",
+    "agent_cap": "/clients/{ref}/agents/{agent}?tab=advanced",
+    "agent_without_channel": "/clients/{ref}/agents/{agent}?tab=channels",
 }
 #: Quien no puede asignar pide (45.7).
 REQUEST_INSTEAD: Final = frozenset({"no_balance", "low_balance"})
@@ -408,6 +435,8 @@ def client_items(
     out: list[AttentionItem] = []
     for reason in found.reasons:
         action, href = FIXES[reason.code]
+        if reason.agent_id and reason.code in AGENT_FIXES:
+            href = AGENT_FIXES[reason.code]
         if reason.code in REQUEST_INSTEAD and not can_assign:
             action = "request_balance"
         data: dict[str, Any] = {}
@@ -425,7 +454,7 @@ def client_items(
                 name=name,
                 count=reason.count,
                 action=action,
-                href=href.format(ref=ref),
+                href=href.format(ref=ref, agent=reason.agent_id),
                 data=data,
             )
         )

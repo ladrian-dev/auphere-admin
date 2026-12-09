@@ -120,7 +120,7 @@ ACTIVATED_NOTICES: Mapping[str, NoticeText] = MappingProxyType(
             ),
         ),
         "whatsapp": _partner(
-            "/clients/{ref}/channels",
+            "/clients/{ref}/agents",
             es=(
                 _ACTIVATED_HEADING[0],
                 "El agente ya está publicado, pero falta conectar su número de WhatsApp.",
@@ -157,7 +157,8 @@ _OPEN_CHANNEL = ("Abrir el canal", "Open channel")
 _VIEW_NOTICES = ("Ver tus avisos", "View your notifications")
 
 #: Catálogo §18: el aviso al partner, por tipo. Las rutas son de la consola del
-#: partner.
+#: partner. Los de modelos no son de un cliente: van a los avisos, donde cada agente
+#: afectado tiene su enlace (AU-8: iban a ``/agentes``, que no existe).
 PARTNER_NOTICES: Mapping[str, NoticeText] = MappingProxyType(
     {
         # Spec 087 (D6): los tickets ya no mandan correo; sus avisos van solo a
@@ -167,7 +168,7 @@ PARTNER_NOTICES: Mapping[str, NoticeText] = MappingProxyType(
         # puede leer qué falta.
         "client.activated": ACTIVATED_NOTICES["both"],
         "model.retirement": _partner(
-            "/agentes",
+            "/notifications",
             es=(
                 "El modelo {model} dejará de estar disponible en {days} días",
                 "Los agentes que lo usan tienen que pasar a otro modelo antes de esa fecha "
@@ -181,7 +182,7 @@ PARTNER_NOTICES: Mapping[str, NoticeText] = MappingProxyType(
             ),
         ),
         "model.price_change": _partner(
-            "/agentes",
+            "/notifications",
             es=(
                 "El precio del modelo {model} sube un {percent} %",
                 "El cambio se aplica desde el {date} y afecta al consumo de los agentes que "

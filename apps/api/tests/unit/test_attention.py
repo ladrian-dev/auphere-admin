@@ -264,3 +264,26 @@ def test_bags_in_different_currencies_compare_by_days_never_by_amount() -> None:
     eur_big = _client("eur-big", pct_left=50.0, days_left=10.0)
     usd_small = _client("usd-small", pct_left=50.0, days_left=4.0)
     assert _refs([eur_big, usd_small]) == ["usd-small", "eur-big"]
+
+
+# ── el arreglo lleva a la consola nueva (AU-8) ─────────────────────────────
+
+
+def test_au8_the_fix_goes_to_the_one_agent_and_never_to_the_old_channel_list() -> None:
+    from nexus_api.services.attention import client_items
+
+    broken = ChannelFacts(status="degraded", audience_mode="everyone", problem_reason="quality")
+    one = AgentFacts(life="published", channels=(broken,), agent_id="a-1")
+    other = AgentFacts(life="published", channels=(broken,), agent_id="a-2")
+
+    def href(*agents: AgentFacts) -> str:
+        found = attention(_client(agents=agents))
+        item = next(
+            i
+            for i in client_items("flor", None, found, can_assign=True)
+            if i.code == "channel_problem"
+        )
+        return item.href
+
+    assert href(one) == "/clients/flor/agents/a-1?tab=channels"
+    assert href(one, other) == "/clients/flor/agents"

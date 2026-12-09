@@ -140,7 +140,14 @@ export type StaffCalendar = {
   last_error?: string | null;
   /** Hours of theirs blocked by the business's Google calendar, until they connect their own. */
   business_busy?: boolean;
+  /**
+   * Spec 097 (7.3): the live link sent to them, if any — when it expires and who
+   * asked for it (`console:<correo>` or `client:<correo>`). The token is never shown again.
+   */
+  link?: { expires_at: string; created_by: string } | null;
 };
+/** Spec 097 (7.1): the link to send, shown once to whoever asked for it; 7 days, single use. */
+export type StaffCalendarShare = { url: string; expires_at: string };
 /** `GET …/staff/{id}/calendars`: that person's calendars one can write to. `used_by`: who else on the team has it. */
 export type StaffCalendarOption = { id: string; name: string; primary: boolean; used_by: string | null };
 export type StaffInput = { name: string; email: string | null; hours: WeekHours | null };
@@ -420,8 +427,13 @@ export function reservasApi(call: Call) {
     reservasArchiveService: (id: string) => call<null>(`${R}/services/${enc(id)}/archive`, { method: "POST" }),
 
     // §8 each professional's calendar (R12)
-    reservasConnectStaffCalendar: (id: string, share: boolean) =>
-      call<{ redirect_url: string }>(`${R}/staff/${enc(id)}/calendar/connect`, { method: "POST", body: { share } }),
+    /** «Ir a Google», for whoever is in front of the console now. The link to send is `calendar/link` (spec 097, 7.5). */
+    reservasConnectStaffCalendar: (id: string) =>
+      call<{ redirect_url: string }>(`${R}/staff/${enc(id)}/calendar/connect`, { method: "POST", body: {} }),
+    /** 201; 409 `calendar_already_connected`, `calendar_disconnecting` or `calendar_unavailable`. */
+    reservasStaffCalendarLink: (id: string) => call<StaffCalendarShare>(`${R}/staff/${enc(id)}/calendar/link`, { method: "POST" }),
+    /** 204: the live link stops working. */
+    reservasRevokeStaffCalendarLink: (id: string) => call<null>(`${R}/staff/${enc(id)}/calendar/link`, { method: "DELETE" }),
     reservasRefreshStaffCalendar: (id: string) => call<StaffMember>(`${R}/staff/${enc(id)}/calendar/refresh`, { method: "POST" }),
     reservasStaffCalendars: (id: string) => call<{ calendars: StaffCalendarOption[] }>(`${R}/staff/${enc(id)}/calendars`),
     reservasSetStaffCalendar: (id: string, calendarId: string | null) =>

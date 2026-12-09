@@ -239,6 +239,12 @@ class BusinessHoursPatchIn(_In):
 # ── equipo y servicios ──────────────────────────────────────────────────────
 
 
+class CalendarLinkInfo(BaseModel):
+    expires_at: datetime
+    #: ``console:<correo>`` (el partner) o ``client:<correo>`` (el cliente).
+    created_by: str
+
+
 class CalendarStatus(BaseModel):
     """El calendario de un profesional. ``pending``: se pidió la autorización y no ha
     terminado. ``needs_calendar``: conectado y sin calendario que usar. ``needs_reauth``:
@@ -253,6 +259,9 @@ class CalendarStatus(BaseModel):
     #: Hay horas suyas que bloquea el Google del negocio, hasta que conecte el suyo.
     business_busy: bool = False
     last_error: str | None = None
+    #: Spec 097 (7.3): el enlace vivo que se le mandó, si lo hay: cuándo caduca y
+    #: quién lo pidió. El token no se vuelve a enseñar.
+    link: CalendarLinkInfo | None = None
 
 
 class StaffOut(BaseModel):
@@ -730,6 +739,14 @@ class CalendarConnectIn(_In):
 
 class CalendarLinkOut(BaseModel):
     redirect_url: str
+
+
+class CalendarShareOut(BaseModel):
+    """Spec 097 (7.1): el enlace para mandar al profesional. Se enseña una vez, a
+    quien lo pidió: solo se guarda su huella."""
+
+    url: str
+    expires_at: datetime
 
 
 class StaffCalendarIn(_In):

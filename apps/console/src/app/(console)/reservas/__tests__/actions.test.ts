@@ -177,10 +177,13 @@ describe("reservas actions", () => {
 
   it("each professional's calendar: connect, look again, list, choose and let go", async () => {
     h.setClient(["reservas"]);
-    await actions.connectStaffCalendarAction({ id: STAFF, share: false });
-    expect(h.backend.reservasConnectStaffCalendar).toHaveBeenCalledWith(STAFF, false);
-    await actions.connectStaffCalendarAction({ id: STAFF, share: true });
-    expect(h.backend.reservasConnectStaffCalendar).toHaveBeenCalledWith(STAFF, true);
+    await actions.connectStaffCalendarAction({ id: STAFF });
+    expect(h.backend.reservasConnectStaffCalendar).toHaveBeenCalledWith(STAFF);
+    // Spec 097 (7.5): the link to send is the 7-day one, with its own page; it can be voided.
+    await actions.staffCalendarLinkAction({ id: STAFF });
+    expect(h.backend.reservasStaffCalendarLink).toHaveBeenCalledWith(STAFF);
+    await actions.revokeStaffCalendarLinkAction({ id: STAFF });
+    expect(h.backend.reservasRevokeStaffCalendarLink).toHaveBeenCalledWith(STAFF);
     await actions.refreshStaffCalendarAction({ id: STAFF });
     expect(h.backend.reservasRefreshStaffCalendar).toHaveBeenCalledWith(STAFF);
     await actions.staffCalendarsAction({ id: STAFF });
@@ -190,10 +193,13 @@ describe("reservas actions", () => {
     await actions.staffCalendarAction({ id: STAFF, calendar_id: null });
     expect(h.backend.reservasSetStaffCalendar).toHaveBeenCalledWith(STAFF, null);
     await expect(actions.staffCalendarAction({ id: "nope", calendar_id: null })).rejects.toThrow();
-    await expect(actions.connectStaffCalendarAction({ id: "nope", share: false })).rejects.toThrow();
+    await expect(actions.connectStaffCalendarAction({ id: "nope" })).rejects.toThrow();
+    await expect(actions.staffCalendarLinkAction({ id: "nope" })).rejects.toThrow();
 
     h.setClient(["panel"]);
-    await expect(actions.connectStaffCalendarAction({ id: STAFF, share: false })).resolves.toEqual(forbidden);
+    await expect(actions.connectStaffCalendarAction({ id: STAFF })).resolves.toEqual(forbidden);
+    await expect(actions.staffCalendarLinkAction({ id: STAFF })).resolves.toEqual(forbidden);
+    await expect(actions.revokeStaffCalendarLinkAction({ id: STAFF })).resolves.toEqual(forbidden);
     await expect(actions.refreshStaffCalendarAction({ id: STAFF })).resolves.toEqual(forbidden);
     await expect(actions.staffCalendarsAction({ id: STAFF })).resolves.toEqual(forbidden);
     await expect(actions.staffCalendarAction({ id: STAFF, calendar_id: null })).resolves.toEqual(forbidden);

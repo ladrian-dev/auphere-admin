@@ -210,6 +210,7 @@ async def read_client(
                 )
                 for status, stored, strict in by_agent.get(a.id, [])
             ),
+            agent_id=str(a.id),
         )
         out.agents.append(
             AgentState(

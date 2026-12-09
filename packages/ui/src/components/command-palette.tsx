@@ -1,11 +1,12 @@
 "use client";
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { Loader2, SearchIcon } from "lucide-react";
+import { Loader2, SearchIcon, XIcon } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "../lib/utils";
-import { Kbd } from "./kbd";
+import { Button } from "./button";
+import { useUiCopy } from "./ui-copy";
 
 /**
  * Command palette (⌘K). A dialog with a combobox: the input owns the
@@ -64,6 +65,7 @@ function CommandPalette({
   hint,
   className,
 }: CommandPaletteProps) {
+  const copy = useUiCopy();
   const listId = React.useId();
   const [active, setActive] = React.useState(0);
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -151,7 +153,15 @@ function CommandPalette({
               onKeyDown={onKeyDown}
               className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
-            <Kbd>Esc</Kbd>
+            {/* AU-6 (2026-12-04): every modal has its ×. It replaces the «Esc»
+                hint, which a touch screen cannot press; Escape still closes. */}
+            <DialogPrimitive.Close
+              data-slot="command-palette-close"
+              render={<Button variant="ghost" size="icon-sm" className="-mr-1 shrink-0" title={`${copy.close} (Esc)`} />}
+            >
+              <XIcon aria-hidden="true" />
+              <span className="sr-only">{copy.close}</span>
+            </DialogPrimitive.Close>
           </div>
           <div id={listId} role="listbox" aria-label={title} aria-busy={loading || undefined} className="max-h-[50svh] overflow-y-auto p-2">
             {error ? (

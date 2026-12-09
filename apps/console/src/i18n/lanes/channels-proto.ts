@@ -81,7 +81,6 @@ export const channelsProtoMessages = {
   "channels.proto.linkCard.title": { es: "Enlace enviado al cliente · WhatsApp", en: "Link sent to the client · WhatsApp" },
   // Spec 085: el mismo enlace para Instagram y Messenger.
   "channels.proto.linkCard.title.social": { es: "Enlace enviado al cliente · {channel}", en: "Link sent to the client · {channel}" },
-  "channels.proto.link.social.ask": { es: "¿Prefieres que lo conecte el cliente?", en: "Would you rather the client connected it?" },
   "channels.proto.linkCard.note": {
     es: "Caduca el {date}. Cuando el cliente termine en Meta, el canal aparece aquí y te avisamos. Si el enlace se perdió, crea otro: no se puede volver a enseñar.",
     en: "Expires on {date}. When the client finishes at Meta, the channel shows up here and we let you know. If the link got lost, create another one: it cannot be shown again.",
@@ -96,6 +95,23 @@ export const channelsProtoMessages = {
   "channels.proto.connect.body.noName": {
     es: "Elige cómo se conecta el número del negocio. Al continuar se abre la ventana de Meta.",
     en: "Choose how the business’s number connects. When you continue, Meta’s window opens.",
+  },
+  // AU-1 (2026-12-04): Instagram y Messenger, el mismo diálogo que WhatsApp.
+  "channels.proto.connect.instagram.body": {
+    es: "Conecta el Instagram de {name}. Al continuar se abre la ventana de Meta.",
+    en: "Connect {name}’s Instagram. When you continue, Meta’s window opens.",
+  },
+  "channels.proto.connect.instagram.body.noName": {
+    es: "Conecta el Instagram del negocio. Al continuar se abre la ventana de Meta.",
+    en: "Connect the business’s Instagram. When you continue, Meta’s window opens.",
+  },
+  "channels.proto.connect.messenger.body": {
+    es: "Conecta la Página de Facebook de {name} para responder por Messenger. Al continuar se abre la ventana de Meta.",
+    en: "Connect {name}’s Facebook Page to answer on Messenger. When you continue, Meta’s window opens.",
+  },
+  "channels.proto.connect.messenger.body.noName": {
+    es: "Conecta la Página de Facebook del negocio para responder por Messenger. Al continuar se abre la ventana de Meta.",
+    en: "Connect the business’s Facebook Page to answer on Messenger. When you continue, Meta’s window opens.",
   },
   "channels.proto.connect.modes": { es: "Modo de conexión", en: "Connection mode" },
   "channels.proto.connect.coexistence": { es: "Coexistencia", en: "Coexistence" },

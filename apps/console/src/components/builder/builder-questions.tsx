@@ -10,6 +10,7 @@ import { answerDraftJobAction } from "@/app/(console)/clients/[ref]/agents/build
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { AnswersResult, BuilderAnswer, BuilderQuestion, QuestionScope } from "@/lib/backend/builder-types";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 
@@ -30,7 +31,7 @@ export type PendingQuestionsView = {
 
 export type AnswerQuestion = (body: { ref: string; job: string; answers: BuilderAnswer[] }) => Promise<Result<AnswersResult>>;
 
-export const answerQuestion: AnswerQuestion = (body) => answerDraftJobAction(body);
+export const answerQuestion: AnswerQuestion = (body) => settleAction(answerDraftJobAction(body));
 
 type Answered = Record<string, { value: string; scope: QuestionScope }>;
 

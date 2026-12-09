@@ -21,14 +21,6 @@ import {
   Switch,
 } from "@nexus/ui";
 
-import {
-  archiveServiceAction,
-  archiveStaffAction,
-  createServiceAction,
-  createStaffAction,
-  updateServiceAction,
-  updateStaffAction,
-} from "@/app/(console)/reservas/actions";
 import { DURATIONS, byCategory, categoriesOf, priceText, samePrice } from "@/components/business/sections/services-model";
 import { currencyOptions, displayName } from "@/components/clients/client-modal-model";
 import { useDiscardGuard } from "@/components/use-discard-guard";
@@ -37,6 +29,7 @@ import { amountInput, minorDigits, parseAmount } from "@/lib/amount";
 import type { Price, PriceKind } from "@/lib/backend/business-sections";
 import type { ReservasNotices, ReservasNoticesPatch, ReservasService, ServicePatch, StaffMember, WeekHours } from "@/lib/backend/reservas";
 import { CATEGORY_MAX, NAME_MAX } from "@/lib/business-rules";
+import { settleAction } from "@/lib/settle-action";
 
 import { useReservas, useWords } from "../context";
 import { formatMinutes } from "../model/dates";
@@ -44,9 +37,19 @@ import { sameWeek, weekInvalidDays } from "../model/hours";
 import { useIdempotencyKey } from "../model/idempotency";
 import { failureMessage } from "../model/vocab";
 import { Initials } from "../shared";
+import { useReservasSettingsActions } from "./actions-context";
 import { HoursEditor } from "./hours-editor";
 import { ReservasTemplatesSection } from "./reservas-templates";
-import { AgentNoticeSettings, BusinessHoursSection, SwitchRow, WaitlistSettings, useSettingsPatch } from "./shared-sections";
+import {
+  AgentNoticeSettings,
+  BusinessHoursSection,
+  ReadRow,
+  SwitchRow,
+  WaitlistSettings,
+  usePieceLayout,
+  useSettingsPatch,
+  useYesNo,
+} from "./shared-sections";
 import { StaffCalendarsSection } from "./staff-calendars";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -94,11 +97,13 @@ export function ServicesSettings() {
  * Recordatorios (spec 043; spec 091, requisito 5): the two switches of today
  * decide *what* a notice says (5.2); «Cuándo avisar», *when* it goes out.
  */
-function Reminders() {
+export function Reminders() {
   const { t, settings } = useReservas();
-  const { patch, busy } = useSettingsPatch();
+  const { patch, busy, canPatch } = useSettingsPatch();
+  const yesNo = useYesNo();
+  const layout = usePieceLayout();
   return (
-    <Section title={t("reservas.settings.reminders.title")}>
+    <Section title={t("reservas.settings.reminders.title")} {...layout}>
       <SwitchRow
         id="reservas-reminder"
         label={t("reservas.settings.reminder")}
@@ -106,6 +111,7 @@ function Reminders() {
         checked={settings.reminder_enabled}
         disabled={busy}
         onChange={(on) => void patch({ reminder_enabled: on })}
+        readValue={canPatch ? undefined : yesNo(settings.reminder_enabled)}
       />
       <SwitchRow
         id="reservas-ask-confirm"
@@ -114,6 +120,7 @@ function Reminders() {
         checked={settings.confirmation.enabled}
         disabled={busy}
         onChange={(on) => void patch({ confirmation: { enabled: on } })}
+        readValue={canPatch ? undefined : yesNo(settings.confirmation.enabled)}
       />
       {settings.notices ? <WhenToNotify notices={settings.notices} /> : null}
     </Section>
@@ -157,7 +164,8 @@ function useChosen(current: number) {
 function WhenToNotify({ notices }: { notices: ReservasNotices }) {
   const { t } = useReservas();
   const words = useWords();
-  const { patch, busy, refused } = useSettingsPatch({ inline: inlineNoticeField });
+  const { patch, busy, refused, canPatch } = useSettingsPatch({ inline: inlineNoticeField });
+  const yesNo = useYesNo();
   // What the last save sent: a 422 on `notices.second.hours` says one of two things.
   const [sent, setSent] = React.useState<ReservasNoticesPatch>({});
   const first = useChosen(notices.first.hours);
@@ -213,6 +221,7 @@ function WhenToNotify({ notices }: { notices: ReservasNotices }) {
         disabled={busy}
         onChange={(on) => save({ [name]: { enabled: on } })}
         error={error}
+        readValue={canPatch ? undefined : n.enabled ? t("reservas.settings.notices.hours", { hours: n.hours }) : yesNo(false)}
         control={
           <NativeSelect
             aria-labelledby={`${id}-label`}
@@ -244,6 +253,7 @@ function WhenToNotify({ notices }: { notices: ReservasNotices }) {
     const q = notices.quiet;
     const pick = chosen[name];
     const [min, max] = name === "from" ? [q.from_min, q.from_max] : [q.until_min, q.until_max];
+    if (!canPatch) return <ReadRow label={t(`reservas.settings.quiet.${name}`)} value={words.time(hourOf(q[name]))} />;
     return (
       <Field label={t(`reservas.settings.quiet.${name}`)} error={errorFor(`notices.quiet.${name}`)}>
         {(a11y) => (
@@ -319,8 +329,15 @@ function useArchive() {
   return { run, error, clear: () => setError(null) };
 }
 
-function TeamSection() {
+/**
+ * «Equipo y horarios»: the people who attend, with their hours. Spec 097
+ * (T015): what it can do comes from the actions injected (`actions-context`);
+ * each button is there only if its action is. `headingLevel` and `flat` let it
+ * live inside another card (the partner's Negocio › Equipo).
+ */
+export function TeamSection({ headingLevel = 2, flat = false }: { headingLevel?: 2 | 3; flat?: boolean } = {}) {
   const { t, data, settings } = useReservas();
+  const { createStaff, updateStaff, archiveStaff } = useReservasSettingsActions();
   const [editing, setEditing] = React.useState<StaffMember | "new" | null>(null);
   const [archiving, setArchiving] = React.useState<StaffMember | null>(null);
   const archive = useArchive();
@@ -328,12 +345,16 @@ function TeamSection() {
   return (
     <Section
       title={t("reservas.team.title")}
+      headingLevel={headingLevel}
+      flat={flat}
       description={staff ? (staff.length === 1 ? t("reservas.count.people.one") : t("reservas.count.people.other", { count: staff.length })) : undefined}
       actions={
-        <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
-          <Plus aria-hidden="true" />
-          {t("reservas.team.add")}
-        </Button>
+        createStaff ? (
+          <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
+            <Plus aria-hidden="true" />
+            {t("reservas.team.add")}
+          </Button>
+        ) : undefined
       }
     >
       {staff === null ? (
@@ -355,14 +376,20 @@ function TeamSection() {
                 </span>
                 {s.warnings?.includes("no_hours") ? <span className="text-xs text-pretty text-warning">{t("reservas.team.warning.noHours")}</span> : null}
               </span>
-              <span className="flex shrink-0 gap-1">
-                <Button size="xs" variant="ghost" aria-label={t("reservas.team.edit.aria", { name: s.name })} onClick={() => setEditing(s)}>
-                  {t("reservas.settings.hours.edit")}
-                </Button>
-                <Button size="xs" variant="ghost" aria-label={t("reservas.team.archive.aria", { name: s.name })} onClick={() => setArchiving(s)}>
-                  {t("reservas.team.archive")}
-                </Button>
-              </span>
+              {updateStaff || archiveStaff ? (
+                <span className="flex shrink-0 gap-1">
+                  {updateStaff ? (
+                    <Button size="xs" variant="ghost" aria-label={t("reservas.team.edit.aria", { name: s.name })} onClick={() => setEditing(s)}>
+                      {t("reservas.settings.hours.edit")}
+                    </Button>
+                  ) : null}
+                  {archiveStaff ? (
+                    <Button size="xs" variant="ghost" aria-label={t("reservas.team.archive.aria", { name: s.name })} onClick={() => setArchiving(s)}>
+                      {t("reservas.team.archive")}
+                    </Button>
+                  ) : null}
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -383,15 +410,22 @@ function TeamSection() {
         destructive
         error={archive.error}
         onConfirm={async () => {
-          if (archiving && (await archive.run(() => archiveStaffAction({ id: archiving.id }), t("reservas.team.archived")))) setArchiving(null);
+          if (!archiving || !archiveStaff) return;
+          if (await archive.run(() => settleAction(archiveStaff({ id: archiving.id })), t("reservas.team.archived"))) setArchiving(null);
         }}
       />
     </Section>
   );
 }
 
-function StaffDialog({ member, onClose }: { member: StaffMember | null; onClose: () => void }) {
+/**
+ * A person of the team, new (`member: null`) or to edit: name, optional e-mail
+ * and their own week or the business's. Saves through the injected action;
+ * without it, there is nothing to open this from.
+ */
+export function StaffDialog({ member, onClose }: { member: StaffMember | null; onClose: () => void }) {
   const { t, settings, refresh } = useReservas();
+  const { createStaff, updateStaff } = useReservasSettingsActions();
   const key = useIdempotencyKey();
   const [name, setName] = React.useState(member?.name ?? "");
   const [email, setEmail] = React.useState(member?.email ?? "");
@@ -412,12 +446,14 @@ function StaffDialog({ member, onClose }: { member: StaffMember | null; onClose:
     setTouched(true);
     setError(null);
     if (!ready) return;
-    setBusy(true);
     const body = { name: name.trim(), email: email.trim() || null, hours: ownHours ? week : null };
+    const call = member
+      ? updateStaff && (() => updateStaff({ id: member.id, ...body }))
+      : createStaff && (() => createStaff({ ...body, idempotencyKey: key.take(body) }));
+    if (!call) return;
+    setBusy(true);
     try {
-      const res = member
-        ? await updateStaffAction({ id: member.id, ...body })
-        : await createStaffAction({ ...body, idempotencyKey: key.take(body) });
+      const res = await settleAction(call());
       if (res.ok) {
         key.done();
         toast.success(t("reservas.settings.saved"));
@@ -484,6 +520,7 @@ function StaffDialog({ member, onClose }: { member: StaffMember | null; onClose:
 
 function ServicesSection() {
   const { t, locale, data } = useReservas();
+  const { createService, updateService, archiveService } = useReservasSettingsActions();
   const [editing, setEditing] = React.useState<ReservasService | "new" | null>(null);
   const [archiving, setArchiving] = React.useState<ReservasService | null>(null);
   const archive = useArchive();
@@ -493,10 +530,12 @@ function ServicesSection() {
     <Section
       title={t("reservas.svc.title")}
       actions={
-        <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
-          <Plus aria-hidden="true" />
-          {t("reservas.svc.add")}
-        </Button>
+        createService ? (
+          <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
+            <Plus aria-hidden="true" />
+            {t("reservas.svc.add")}
+          </Button>
+        ) : undefined
       }
     >
       {services === null ? (
@@ -525,14 +564,20 @@ function ServicesSection() {
                 {s.warnings?.includes("no_staff") ? <span className="text-xs text-pretty text-warning">{t("reservas.svc.warning.noStaff")}</span> : null}
                 {s.warnings?.includes("does_not_fit") ? <span className="text-xs text-pretty text-warning">{t("reservas.svc.warning.doesNotFit")}</span> : null}
               </span>
-              <span className="flex shrink-0 gap-1">
-                <Button size="xs" variant="ghost" aria-label={t("reservas.svc.edit.aria", { name: s.name })} onClick={() => setEditing(s)}>
-                  {t("reservas.settings.hours.edit")}
-                </Button>
-                <Button size="xs" variant="ghost" aria-label={t("reservas.svc.archive.aria", { name: s.name })} onClick={() => setArchiving(s)}>
-                  {t("reservas.team.archive")}
-                </Button>
-              </span>
+              {updateService || archiveService ? (
+                <span className="flex shrink-0 gap-1">
+                  {updateService ? (
+                    <Button size="xs" variant="ghost" aria-label={t("reservas.svc.edit.aria", { name: s.name })} onClick={() => setEditing(s)}>
+                      {t("reservas.settings.hours.edit")}
+                    </Button>
+                  ) : null}
+                  {archiveService ? (
+                    <Button size="xs" variant="ghost" aria-label={t("reservas.svc.archive.aria", { name: s.name })} onClick={() => setArchiving(s)}>
+                      {t("reservas.team.archive")}
+                    </Button>
+                  ) : null}
+                </span>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -556,7 +601,8 @@ function ServicesSection() {
         destructive
         error={archive.error}
         onConfirm={async () => {
-          if (archiving && (await archive.run(() => archiveServiceAction({ id: archiving.id }), t("reservas.svc.archived")))) setArchiving(null);
+          if (!archiving || !archiveService) return;
+          if (await archive.run(() => settleAction(archiveService({ id: archiving.id })), t("reservas.svc.archived"))) setArchiving(null);
         }}
       />
     </Section>
@@ -572,6 +618,7 @@ function ServicesSection() {
  */
 function ServiceDialog({ service, onClose }: { service: ReservasService | null; onClose: () => void }) {
   const { t, locale, data, settings, refresh } = useReservas();
+  const { createService, updateService } = useReservasSettingsActions();
   const key = useIdempotencyKey();
   // Spec 055 (requisitos 3.1 y 3.2): un importe es de la moneda del negocio; sin
   // ninguna, se elige aquí y queda para todos sus precios.
@@ -631,22 +678,25 @@ function ServiceDialog({ service, onClose }: { service: ReservasService | null; 
     setRefusal(null);
     if (!ready || !price) return;
     if (service && Object.keys(changes).length === 0) return onClose();
-    setBusy(true);
     const currencyChoice = unset && kind === "amount" ? { price_currency: chosen } : {};
+    const call = service
+      ? updateService && (() => updateService({ id: service.id, ...changes, ...(changes.price ? currencyChoice : {}) }))
+      : createService &&
+        (() => {
+          const body = {
+            name: name.trim(),
+            duration_minutes: duration,
+            price,
+            staff_ids: who === "all" ? null : some,
+            category: category.trim() || null,
+            ...currencyChoice,
+          };
+          return createService({ ...body, idempotencyKey: key.take(body) });
+        });
+    if (!call) return;
+    setBusy(true);
     try {
-      const res = service
-        ? await updateServiceAction({ id: service.id, ...changes, ...(changes.price ? currencyChoice : {}) })
-        : await (() => {
-            const body = {
-              name: name.trim(),
-              duration_minutes: duration,
-              price,
-              staff_ids: who === "all" ? null : some,
-              category: category.trim() || null,
-              ...currencyChoice,
-            };
-            return createServiceAction({ ...body, idempotencyKey: key.take(body) });
-          })();
+      const res = await settleAction(call());
       if (res.ok) {
         key.done();
         toast.success(t("reservas.settings.saved"));

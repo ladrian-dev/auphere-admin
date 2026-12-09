@@ -48,6 +48,7 @@ export function HoursField({ value, onChange, clock }: { value: Hours; onChange:
         <div className="flex flex-wrap items-start gap-2">
           <span className="w-32 shrink-0 pt-2 text-sm">{t("wizard.hours.everyDay")}</span>
           <TimeField
+            step={30}
             {...time}
             value={primero.from}
             label={t("wizard.hours.opens")}
@@ -55,6 +56,7 @@ export function HoursField({ value, onChange, clock }: { value: Hours; onChange:
           />
           <span className="pt-2 text-sm text-muted-foreground">{t("wizard.hours.to")}</span>
           <TimeField
+            step={30}
             {...time}
             value={primero.to}
             label={t("wizard.hours.closes")}
@@ -72,6 +74,7 @@ export function HoursField({ value, onChange, clock }: { value: Hours; onChange:
                 {slot ? (
                   <>
                     <TimeField
+                      step={30}
                       {...time}
                       value={slot.from}
                       label={t("wizard.hours.dayOpens", { day: nombre })}
@@ -79,6 +82,7 @@ export function HoursField({ value, onChange, clock }: { value: Hours; onChange:
                     />
                     <span className="pt-2 text-sm text-muted-foreground">{t("wizard.hours.to")}</span>
                     <TimeField
+                      step={30}
                       {...time}
                       value={slot.to}
                       label={t("wizard.hours.dayCloses", { day: nombre })}

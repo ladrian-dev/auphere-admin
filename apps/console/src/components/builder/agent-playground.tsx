@@ -14,6 +14,7 @@ import {
 } from "@/app/(console)/clients/[ref]/agents/quality-actions";
 import { useLocale, useT } from "@/i18n/client";
 import type { PlaygroundReply, PlaygroundSession, PlaygroundTurn, SimBooking } from "@/lib/backend/agent-quality-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { AnsweredBy } from "./answered-by";
 import type { Result } from "./builder-model";
@@ -28,10 +29,10 @@ export type PlaygroundActions = {
 };
 
 const SERVER_ACTIONS: PlaygroundActions = {
-  open: (body) => openPlaygroundAction(body),
-  send: (body) => sendPlaygroundAction(body),
-  setTime: (body) => setPlaygroundTimeAction(body),
-  close: (body) => closePlaygroundAction(body),
+  open: (body) => settleAction(openPlaygroundAction(body)),
+  send: (body) => settleAction(sendPlaygroundAction(body)),
+  setTime: (body) => settleAction(setPlaygroundTimeAction(body)),
+  close: (body) => settleAction(closePlaygroundAction(body)),
 };
 
 const MAX_TEXT = 1000;

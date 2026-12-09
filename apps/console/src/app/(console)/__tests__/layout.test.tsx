@@ -95,10 +95,10 @@ describe("(console)/layout — qué marco ve cada partner", () => {
     expect(shell()).toBe("v1");
   });
 
-  it("si `/console/me` falla, la consola de hoy: nunca la nueva por un error", async () => {
+  it("si `/console/me` falla, la consola nueva: desde la 0204 no hay otra para un partner (AU-8)", async () => {
     state.me.mockRejectedValue(new Error("502"));
     await paint();
-    expect(shell()).toBe("v1");
+    expect(shell()).toBe("v2");
   });
 
   it("una persona de cliente sigue en su consola y no se pregunta la versión", async () => {

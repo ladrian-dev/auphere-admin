@@ -20,6 +20,7 @@ import { getHistoryAction, undoChangeAction } from "@/app/(console)/clients/[ref
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { Change, Section } from "@/lib/backend/client-records";
+import { settleAction } from "@/lib/settle-action";
 
 type Failed = { ok: false; status: number; message: string; code?: string | null };
 type Result<T> = { ok: true; data: T } | Failed;
@@ -30,8 +31,8 @@ export type SectionHistoryActions = {
 };
 
 const DEFAULT_ACTIONS: SectionHistoryActions = {
-  load: (b) => getHistoryAction(b),
-  undo: (b) => undoChangeAction(b),
+  load: (b) => settleAction(getHistoryAction(b)),
+  undo: (b) => settleAction(undoChangeAction(b)),
 };
 
 /**

@@ -28,6 +28,7 @@ import { buyCreditAction } from "@/app/(console)/billing/actions";
 import { AmountOption } from "@/components/money/amount-option";
 import { useLocale, useT } from "@/i18n/client";
 import { formatUnits } from "@/lib/amount";
+import { settleAction } from "@/lib/settle-action";
 
 /** Los mismos límites que valida la API, en unidades enteras de la moneda del cobro. */
 const MIN_AMOUNT = 5;
@@ -88,7 +89,7 @@ export function BuyCreditForm({
       return;
     }
     start(async () => {
-      const res = await buyCreditAction({ amount_cents: amount * 100 });
+      const res = await settleAction(buyCreditAction({ amount_cents: amount * 100 }));
       if (!res.ok) {
         // Nunca el mensaje crudo del backend: la pantalla escribe la frase.
         // Y "no puedes" no es "no funciona": un rol sin permiso lo oye claro.

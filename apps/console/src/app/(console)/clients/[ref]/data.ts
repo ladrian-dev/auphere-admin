@@ -10,11 +10,17 @@ import type { Principal } from "@/lib/principal";
 /** One fetch per request for layout + metadata + page. */
 export const getClientCached = cache(async (principal: Principal, ref: string) => backendFor(principal).getClient(ref));
 
-/** Spec 047: qué consola ve el partner (una lectura por petición). Lo que no
- *  se sabe con certeza es la de hoy. */
-export const getConsoleVersionCached = cache(async (principal: Principal) =>
-  resolveConsoleVersion(await backendFor(principal).me().catch(() => null)),
-);
+/** Spec 047: qué consola ve el partner (una lectura por petición). Si
+ *  `/console/me` no responde, la nueva: desde la 0204 es la de todos, y caer a
+ *  la de antes en silencio llevaba a sus pantallas (AU-8, 2026-12-07). Lo mismo
+ *  que el marco (`console-frame.tsx`). */
+export const getConsoleVersionCached = cache(async (principal: Principal) => {
+  try {
+    return resolveConsoleVersion(await backendFor(principal).me());
+  } catch {
+    return "v2" as const;
+  }
+});
 
 /** Spec 047: la cabecera del cliente con la consola nueva (modal, ciclo de vida y revisión). */
 export const getClientV2Cached = cache(async (principal: Principal, ref: string) =>

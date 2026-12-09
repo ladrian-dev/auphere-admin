@@ -145,7 +145,7 @@ export const builderConnectorsMessages = {
   // ── La página de cada conexión (36.1) ──────────────────────────────────
   "connPage.title": { es: "Conector", en: "Connector" },
   "connPage.back.agent": { es: "Volver al agente", en: "Back to the agent" },
-  "connPage.back.client": { es: "Volver a los Conectores", en: "Back to Connectors" },
+  "connPage.back.client": { es: "Volver a los agentes", en: "Back to agents" },
   "connPage.details": { es: "La conexión", en: "The connection" },
   "connPage.account": { es: "Cuenta conectada", en: "Connected account" },
   "connPage.account.none": { es: "El servicio no dice qué cuenta es", en: "The service does not say which account it is" },

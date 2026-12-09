@@ -63,7 +63,7 @@ describe("la revisión (22.2, 22.3)", () => {
     await screen.findByRole("list", { name: "Hallazgos" });
     expect(within(finding("La habilidad Reservas necesita Google Calendar y no está conectada.")).getByRole("link", { name: "Ir a Conectores" })).toHaveAttribute(
       "href",
-      `/clients/${REF}/integrations`,
+      `/clients/${REF}/agents/${AGENT}?tab=integrations`,
     );
     expect(within(finding("El servicio Tinte no tiene precio.")).getByRole("link", { name: "Ir a Servicios" })).toHaveAttribute(
       "href",
@@ -192,7 +192,9 @@ describe("la revisión · la agenda (spec 057)", () => {
     const row = finding("A Reservas le falta algo para tomar citas.");
     expect(within(row).getByText("Avisa")).toBeVisible();
     expect(within(row).getByText("Nadie del equipo está dado de alta en Reservas.")).toBeVisible();
-    expect(within(row).getByText("Lo completa el cliente en Reservas, en Ajustes.")).toBeVisible();
+    // Spec 097 (12.1): the partner sets the team up in Negocio › Equipo.
+    expect(within(row).getByRole("link", { name: "Ir a Equipo" })).toHaveAttribute("href", `/clients/${REF}/business#business-team`);
+    expect(within(row).queryByText("Lo completa el cliente en Reservas, en Ajustes.")).toBeNull();
     expect(within(row).getByRole("link", { name: "Ir a Horario" })).toHaveAttribute("href", `/clients/${REF}/business#business-hours`);
     expect(within(finding("El negocio no tiene horario.")).getByText("Avisa")).toBeVisible();
   });

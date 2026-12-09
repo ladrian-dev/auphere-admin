@@ -10,6 +10,7 @@ import { Button, ConfirmDialog, Label, NativeSelect, StatusBadge } from "@nexus/
 import { linkClientAction, unlinkClientAction } from "@/app/(console)/workstation/actions";
 import { useT } from "@/i18n/client";
 import type { MachineClientOut } from "@/lib/backend/workstation";
+import { settleAction } from "@/lib/settle-action";
 
 export type ClientOption = { ref: string; name: string };
 
@@ -44,7 +45,7 @@ export function MachineClients({
     if (!chosen) return;
     const option = available.find((o) => o.ref === chosen);
     startTransition(async () => {
-      const res = await linkClientAction({ id: machineId, ref: chosen });
+      const res = await settleAction(linkClientAction({ id: machineId, ref: chosen }));
       if (!res.ok) {
         toast.error(res.message);
         return;
@@ -57,7 +58,7 @@ export function MachineClients({
 
   function unlink(client: MachineClientOut) {
     startTransition(async () => {
-      const res = await unlinkClientAction({ id: machineId, ref: client.ref });
+      const res = await settleAction(unlinkClientAction({ id: machineId, ref: client.ref }));
       setRemoving(null);
       if (!res.ok) {
         toast.error(res.message);

@@ -1,10 +1,12 @@
 "use client";
 
+import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import * as React from "react";
 
 import { ErrorState } from "@nexus/ui";
 
 import { useT } from "@/i18n/client";
+import { reloadPage } from "@/lib/reload-page";
 
 /**
  * Who is looking at the console: a partner member or the person of a client
@@ -33,6 +35,13 @@ export function ViewerKindProvider({ kind, children }: { kind: "partner" | "clie
  * still turns it off for the pages someone reaches before proving to be
  * anyone. The ``digest`` goes to the server log (``instrumentation.ts``), which
  * is where it helps.
+ *
+ * **Reintentar asks the server again** (AU-5, 2026-12-07): ``router.refresh()``
+ * and then ``reset()``, in one transition — what Next's ``unstable_retry``
+ * does. ``reset()`` alone only drew the segment again with the payload that
+ * had failed, so the same error came back without a single request and the
+ * console looked frozen. An error from an older deployment (a Server Action
+ * this build no longer has) cannot be retried: Reintentar reloads the page.
  */
 export function RouteError({
   error,
@@ -46,13 +55,22 @@ export function RouteError({
   showMessage?: boolean;
 }) {
   const t = useT();
+  const router = useRouter();
+  const [, startRetry] = React.useTransition();
   const viewer = React.useContext(ViewerKindContext);
   const technical = showMessage && viewer === "partner" && !error.digest ? error.message : "";
+  const retry = unstable_isUnrecognizedActionError(error)
+    ? reloadPage
+    : () =>
+        startRetry(() => {
+          router.refresh();
+          reset();
+        });
   return (
     <ErrorState
       title={t(titleKey ?? "shell.error.load.title")}
       description={technical || t("shell.error.load.body")}
-      onRetry={reset}
+      onRetry={retry}
       retryLabel={t("common.retry")}
     />
   );

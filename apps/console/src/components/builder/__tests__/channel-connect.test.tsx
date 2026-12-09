@@ -538,6 +538,9 @@ describe("spec 049: Instagram y Messenger para un partner con el canal en beta",
     expect(cards[1]!.firstElementChild).toHaveAttribute("aria-disabled", "true");
 
     await userEvent.click(instagram);
+    // AU-1: the same dialog as «Conectar WhatsApp»; «Conectar» opens Meta.
+    const dialog = await screen.findByRole("dialog", { name: "Conectar Instagram" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Conectar" }));
 
     await waitFor(() => expect(sdk.metaSocialConnectAction).toHaveBeenCalledWith({ ref: REF, kind: "instagram", code: "CODE" }));
     expect(sdk.loginForCode).toHaveBeenCalledWith({ appId: "123", version: "v26.0", configId: "cfg-ig", prompt: "login" });
@@ -553,6 +556,7 @@ describe("spec 049: Instagram y Messenger para un partner con el canal en beta",
     panel(empty({ meta_social: OFFER }));
 
     await userEvent.click(within(grid()).getByRole("button", { name: /Instagram/ }));
+    await userEvent.click(within(await screen.findByRole("dialog", { name: "Conectar Instagram" })).getByRole("button", { name: "Conectar" }));
     expect(await screen.findByText("Estamos en la ventana de Meta")).toBeInTheDocument();
     expect(steps()[1]).toHaveAttribute("aria-current", "step");
 
@@ -565,6 +569,49 @@ describe("spec 049: Instagram y Messenger para un partner con el canal en beta",
     await new Promise((r) => setTimeout(r, 0));
     // Este fichero no limpia los mocks entre pruebas: lo que importa es el código tardío.
     expect(sdk.metaSocialConnectAction).not.toHaveBeenCalledWith(expect.objectContaining({ code: "LATE" }));
+  });
+
+  // AU-1 (2026-12-04): el enlace del dueño estaba en una línea bajo la
+  // rejilla, fuera de la vista. Ahora se llega como en WhatsApp: desde el
+  // diálogo de la tarjeta, «Compartir un enlace».
+  it("AU-1: «Compartir un enlace» desde «Conectar Instagram» crea el enlace de Instagram; ya no hay línea bajo la rejilla", async () => {
+    const user = userEvent.setup();
+    const url = "https://consola.auphere.com/connect/instagram/tok_abcdefghijklmnop";
+    const create = vi.fn(async () => ok({ id: LINK, url, mode: "meta_login" as const, expires_at: "2026-11-03T10:00:00Z", channel: "instagram" as const }));
+    const { container } = panel(empty({ meta_social: OFFER }), { ownerLink: { create, revoke: vi.fn(async () => ok(null)) } });
+    expect(container.querySelector("[data-slot=social-owner-links]")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Enviar enlace de Instagram/ })).toBeNull();
+
+    await user.click(within(grid()).getByRole("button", { name: /Instagram/ }));
+    await user.click(within(await screen.findByRole("dialog", { name: "Conectar Instagram" })).getByRole("button", { name: "Compartir un enlace" }));
+    const dialog = await screen.findByRole("dialog", { name: "Enlace para el cliente" });
+    await user.click(within(dialog).getByRole("button", { name: "Crear enlace" }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ ref: REF, agent: RECEPCION, channel: "instagram" }));
+    await user.click(screen.getByRole("button", { name: "Listo, ya lo compartí" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("region", { name: "Enlace enviado al cliente · Instagram" })).toBeVisible();
+  });
+
+  it("AU-1: con un enlace de Instagram pendiente, su tarjeta avisa como la de WhatsApp y no abre nada", async () => {
+    const user = userEvent.setup();
+    panel(empty({ meta_social: OFFER, pending_links: [{ id: LINK, mode: "meta_login", expires_at: "2026-11-03T10:00:00Z", channel: "instagram" }] }));
+    await user.click(within(grid()).getByRole("button", { name: /Instagram/ }));
+    expect(toast.warning).toHaveBeenCalledWith("Ya hay un enlace pendiente para este canal. Revócalo para empezar otra conexión.");
+    expect(screen.queryByRole("dialog", { name: "Conectar Instagram" })).toBeNull();
+  });
+
+  it("AU-1: Instagram con su Página pregunta cómo se entra en el mismo diálogo y abre Meta con esa configuración", async () => {
+    const user = userEvent.setup();
+    sdk.loginForCode.mockImplementationOnce(() => new Promise<string>(() => {}));
+    const withPage = { ...OFFER, channels: [{ kind: "instagram" as const, config_id: "cfg-ig", page_config_id: "cfg-page" }] };
+    panel(empty({ meta_social: withPage }));
+    await user.click(within(grid()).getByRole("button", { name: /Instagram/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Conectar Instagram" });
+    expect(within(dialog).getByRole("radio", { name: /Con Facebook y tu Página/ })).toBeChecked();
+    await user.click(within(dialog).getByRole("radio", { name: /Con Instagram/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Conectar" }));
+    await waitFor(() => expect(sdk.loginForCode).toHaveBeenLastCalledWith({ appId: "123", version: "v26.0", configId: "cfg-ig", prompt: "login" }));
+    expect(screen.queryByRole("dialog", { name: "¿Cómo entras a Meta?" })).toBeNull();
   });
 });
 

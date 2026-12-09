@@ -21,7 +21,7 @@ describe("Input keeps the focus ring", () => {
   });
 
   it("TimeField gets it from Input, without a ring of its own", () => {
-    render(<TimeField label="Abre" value="09:00" onValueChange={() => {}} clock="24h" language="es" />);
+    render(<TimeField step={30} label="Abre" value="09:00" onValueChange={() => {}} clock="24h" language="es" />);
     const cls = screen.getByLabelText("Abre").className;
     expect(cls).toContain("focus-visible:outline-2");
     expect(cls).not.toContain("outline-solid");

@@ -1,5 +1,7 @@
 import type { MessageKey } from "@/i18n/messages";
 
+import { NAV } from "./nav";
+
 /**
  * Spec 047 (R47.1; `01` §1.4) — las migas de la consola nueva, como función
  * pura de la ruta. El último elemento nunca es un enlace (`href: null`).
@@ -12,22 +14,34 @@ import type { MessageKey } from "@/i18n/messages";
  * Un cliente se lee «Clientes › {cliente}» en todas sus pestañas; un agente,
  * «Clientes › {cliente} › {agente}», y pulsar el cliente lleva a su pestaña
  * Agentes, de donde se viene.
+ *
+ * Una rutina se lee «Rutinas › {cliente} › {rutina}»: vive dentro de un
+ * cliente, que viaja en `?client=` (spec 082, 14.2), y por eso estas migas
+ * leen también la consulta.
  */
 export type CrumbLabel = { key: MessageKey; vars?: Record<string, string> } | { text: string };
 export type Crumb = { href: string | null; label: CrumbLabel };
 
-/** Las secciones de primer nivel y su nombre. */
-const SECTION: Record<string, MessageKey> = {
-  usage: "nav.metrics",
-  audit: "nav.audit",
-  knowledge: "nav.knowledge",
-  workstation: "nav.workstation",
-  team: "nav.team",
-  billing: "nav.billing",
-  keys: "nav.keys",
+/**
+ * Las secciones de primer nivel y su nombre: las del menú (`NAV`), sacadas de
+ * él para que una sección nueva no se quede sin migas (Rutinas se quedó, AU-8,
+ * 2026-12-07), y las que no están en el menú. Inicio y Clientes van aparte.
+ */
+const OFF_MENU: Record<string, MessageKey> = {
+  // Rutinas está en el menú de develop, pero main la saca de él mientras está
+  // apagada (d7350401) y sus pantallas siguen ahí: sus migas no dependen del menú.
+  schedules: "nav.schedules",
   notifications: "notif.title",
   // Spec 087: Soporte, y dentro un ticket por su AU-n.
   soporte: "support.page.title",
+};
+const SECTION: Record<string, MessageKey> = {
+  ...Object.fromEntries(
+    NAV.flatMap((group) => group.items)
+      .filter((item) => /^\/[^/]+$/.test(item.href) && item.href !== "/clients")
+      .map((item) => [item.href.slice(1), item.labelKey]),
+  ),
+  ...OFF_MENU,
 };
 
 /** Subpáginas con nombre propio dentro de una sección. */
@@ -49,7 +63,16 @@ function lastIsHere(crumbs: Crumb[]): Crumb[] {
   return crumbs;
 }
 
-export function crumbsFor(pathname: string, names: Readonly<Record<string, string>>): Crumb[] {
+/** La clave con la que el detalle de una rutina anuncia su nombre. */
+export function scheduleCrumb(id: string): string {
+  return `rutina@${id}`;
+}
+
+export function crumbsFor(
+  pathname: string,
+  names: Readonly<Record<string, string>>,
+  search?: Pick<URLSearchParams, "get"> | null,
+): Crumb[] {
   const segments = pathname.split("/").filter(Boolean);
   const [first, ...rest] = segments;
   if (!first) return [{ href: null, label: { key: "nav.home" } }];
@@ -86,6 +109,14 @@ export function crumbsFor(pathname: string, names: Readonly<Record<string, strin
   const section = SECTION[first];
   if (!section) return [];
   const out: Crumb[] = [{ href: `/${first}`, label: { key: section } }];
+  if (first === "schedules") {
+    const client = search?.get("client");
+    if (!client) return lastIsHere(out);
+    out.push({ href: `/schedules?client=${encodeURIComponent(client)}`, label: { text: names[client] ?? client } });
+    const id = rest[0];
+    if (id) out.push({ href: null, label: names[scheduleCrumb(decode(id))] ? { text: names[scheduleCrumb(decode(id))]! } : { key: "shell.crumbs.schedule" } });
+    return lastIsHere(out);
+  }
   if (first === "soporte" && rest[0]) return lastIsHere([...out, { href: null, label: { text: decode(rest[0]) } }]);
   const subpage = rest[0] ? SUBPAGE[first]?.[rest[0]] : undefined;
   if (subpage) out.push({ href: null, label: { key: subpage } });
