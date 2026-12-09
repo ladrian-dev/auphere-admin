@@ -2,6 +2,7 @@ import type { Call } from "../backend";
 import {
   reservasQuery,
   type BlockCreated,
+  type CenterCalendar,
   type BlockInput,
   type ReservasBlock,
   type ReservasSettings,
@@ -32,6 +33,10 @@ import type { ReservasTemplates } from "./reservas-templates";
  * Each professional's calendar (H3): the 7-day link, voiding it, disconnecting
  * and looking again. Never «Ir a Google», the account's calendars nor choosing
  * one (decision 4, spec 9.3): the partner's API has none of them.
+ *
+ * Spec 100: the all-bookings calendar («calendario del centro») has the same four,
+ * under `…/reservas/center-calendar`, and nothing to list or choose (6.4). Its
+ * status comes with `calendar_name: null`.
  */
 export function reservasPartnerApi(call: Call) {
   const enc = encodeURIComponent;
@@ -68,5 +73,13 @@ export function reservasPartnerApi(call: Call) {
     partnerDisconnectStaffCalendar: (ref: string, id: string) => call<null>(`${base(ref)}/staff/${enc(id)}/calendar`, { method: "DELETE" }),
     partnerRefreshStaffCalendar: (ref: string, id: string) =>
       call<StaffMember>(`${base(ref)}/staff/${enc(id)}/calendar/refresh`, { method: "POST" }),
+
+    /** Spec 100 (4.1, 4.2): 201; 409 `calendar_already_connected`, `calendar_disconnecting` or `calendar_unavailable`. */
+    partnerCenterCalendarLink: (ref: string) => call<StaffCalendarShare>(`${base(ref)}/center-calendar/link`, { method: "POST" }),
+    /** 204, also with no live link. */
+    partnerRevokeCenterCalendarLink: (ref: string) => call<null>(`${base(ref)}/center-calendar/link`, { method: "DELETE" }),
+    /** 204 (7.1); 404 with no calendar of the centre. */
+    partnerDisconnectCenterCalendar: (ref: string) => call<null>(`${base(ref)}/center-calendar`, { method: "DELETE" }),
+    partnerRefreshCenterCalendar: (ref: string) => call<CenterCalendar>(`${base(ref)}/center-calendar/refresh`, { method: "POST" }),
   };
 }

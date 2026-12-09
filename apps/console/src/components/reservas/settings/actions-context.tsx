@@ -8,6 +8,7 @@ import type {
   BlockCreated,
   BlockInput,
   BusinessHoursPatch,
+  CenterCalendar,
   ReservasService,
   ReservasSettings,
   ReservasSettingsPatch,
@@ -79,6 +80,21 @@ export type ReservasSettingsActions = {
   staffCalendars?: Act<{ id: string }, { calendars: StaffCalendarOption[] }>;
   /** Choose a calendar (the client's console only: the partner never chooses, spec 9.3). */
   setStaffCalendar?: Act<{ id: string; calendar_id: string | null }, StaffMember>;
+  // ── the all-bookings calendar (spec 100), one per client: no id ───────
+  /** «Ir a Google» (the client's console only, 4.5). */
+  connectCenterCalendar?: () => Promise<SettingsResult<{ redirect_url: string }>>;
+  /** The 7-day link («Enviar enlace», «Copiar enlace», «Copiar de nuevo»), for the partner and the client (4.1 to 4.3). */
+  linkCenterCalendar?: () => Promise<SettingsResult<StaffCalendarShare>>;
+  /** «Anular»: the live link stops working. */
+  revokeCenterCalendarLink?: () => Promise<SettingsResult<null>>;
+  /** «Desconectar» (7.1): the partner's own route; the client's chooses none. */
+  disconnectCenterCalendar?: () => Promise<SettingsResult<unknown>>;
+  /** «Comprobar», «Reintentar», and the look on coming back from Google. */
+  refreshCenterCalendar?: () => Promise<SettingsResult<CenterCalendar>>;
+  /** The account's calendars, each with who uses it: only with `setCenterCalendar` (the partner has neither, 6.4). */
+  centerCalendars?: () => Promise<SettingsResult<{ items: StaffCalendarOption[] }>>;
+  /** Choose or change the calendar (the client's console only, 6.5). */
+  setCenterCalendar?: Act<{ calendar_id: string | null }, CenterCalendar>;
 };
 
 const Ctx = React.createContext<ReservasSettingsActions>({});

@@ -107,8 +107,53 @@ export const connectCalendarMessages = {
     es: "Ese calendario ya no está en tu cuenta. Elige otro de la lista.",
     en: "That calendar is no longer in your account. Choose another one from the list.",
   },
+  // Spec 100 (6.1): el calendario del centro no puede ser el de un profesional.
+  "connect.calendar.usedBy.center": { es: "Lo usa el calendario del centro", en: "Used by the all-bookings calendar" },
+  "connect.calendar.error.inUse.center": {
+    es: "Ese calendario lo usa el calendario del centro. Elige otro.",
+    en: "The all-bookings calendar uses that calendar. Choose another one.",
+  },
   "connect.calendar.error.slow": {
     es: "Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.",
     en: "Too many attempts in a row. Wait a minute and try again.",
+  },
+  // ── Spec 100 (requisito 5): el enlace del calendario del centro, que abre el dueño ──
+  "connect.calendar.center.title": { es: "Conecta el calendario del centro", en: "Connect the all-bookings calendar" },
+  "connect.calendar.center.for": {
+    es: "Este enlace es para conectar el calendario del centro de {business}.",
+    en: "This link is for connecting the all-bookings calendar of {business}.",
+  },
+  "connect.calendar.center.account": {
+    es: "Entra con la cuenta de Google del negocio, no con una personal.",
+    en: "Sign in with the business's Google account, not a personal one.",
+  },
+  "connect.calendar.center.shows": {
+    es: "En ese calendario se verán todas las reservas, con el nombre de cada cliente.",
+    en: "Every booking will show up in that calendar, with each client's name.",
+  },
+  "connect.calendar.center.mirror": {
+    es: "Solo escribimos en él. Lo que se ponga allí no cambia las reservas.",
+    en: "We only write to it. What is put there doesn't change the bookings.",
+  },
+  "connect.calendar.center.choose.title": { es: "Elige el calendario del centro", en: "Choose the all-bookings calendar" },
+  "connect.calendar.center.choose.body": {
+    es: "Ahí se apuntarán todas las reservas. Solo salen los de la cuenta en los que se puede escribir.",
+    en: "Every booking will be written there. Only the calendars of the account that can be written to are listed.",
+  },
+  "connect.calendar.center.choose.notice": {
+    es: "Mejor uno solo para las reservas, no el que usas para otras cosas: se llenará con todas las citas del negocio.",
+    en: "Better one just for bookings, not the one you use for other things: it will fill up with every appointment of the business.",
+  },
+  "connect.calendar.center.done.title": {
+    es: "¡Listo! El calendario del centro está conectado",
+    en: "Done! The all-bookings calendar is connected",
+  },
+  "connect.calendar.center.done.body": {
+    es: "Todas las reservas se apuntarán allí. Puedes cerrar esta página.",
+    en: "Every booking will be written there. You can close this page.",
+  },
+  "connect.calendar.center.already.title": {
+    es: "El calendario del centro ya está conectado",
+    en: "The all-bookings calendar is already connected",
   },
 } as const;

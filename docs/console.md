@@ -709,10 +709,15 @@ alemán (`e2e/fabrica-audit.ts`).
 ## Reservas del cliente en Negocio (spec 097)
 
 Spec [097](../specs/097-reservas-del-partner/spec.md). Con Reservas encendido, Negocio gana dos
-secciones: **Equipo** (en modo servicios: profesionales con su horario, y el calendario de cada uno
-por un enlace de 7 días que el partner manda) y **Reservas** (recordatorios, lista de espera,
-confirmación y antelación; en modo mesas, también capacidad, turnos y bloqueos; y el estado de las
-plantillas). «Quién lo hace» de cada servicio se elige en Servicios. Edita quien tiene
+secciones:
+- **Equipo**, en modo servicios: los profesionales con su horario.
+- **Reservas**: recordatorios, lista de espera, confirmación y antelación; en modo mesas, también
+  capacidad, turnos y bloqueos; y el estado de las plantillas.
+- Al final de Reservas, el bloque **Calendarios de Google**. Su primera fila es el **calendario
+  del centro** (spec 100): un Google del negocio con todas las reservas, en los dos modos; en
+  aforo es la única fila. Después, en modo servicios, el calendario de
+  cada profesional, por un enlace de 7 días que el partner manda. Estaba en Equipo hasta la spec
+  [100](../specs/100-calendario-del-centro/spec.md) (requisito 1). Sin equipo, lleva a Equipo. «Quién lo hace» de cada servicio se elige en Servicios. Edita quien tiene
 `clients:write` (owner, admin, builder); el analista solo lee. El partner no elige el calendario
 de nadie ni ve las reservas: la agenda sigue en la consola del cliente y en la app. La tarjeta de la
 agenda de un agente lleva a Equipo o a Reservas cuando falta algo (12.1).

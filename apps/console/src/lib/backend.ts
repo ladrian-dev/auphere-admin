@@ -854,8 +854,9 @@ export type ChannelSignupLinkInfo = {
   state: "valid" | "used" | "expired" | "revoked" | "unknown";
   business_name: string | null;
   /** Spec 085: the channel the link connects (`null` on a dead link).
-   *  Spec 097: `calendar`, a professional's own Google Calendar. */
-  channel?: "whatsapp" | "instagram" | "messenger" | "calendar" | null;
+   *  Spec 097: `calendar`, a professional's own Google Calendar.
+   *  Spec 100: `calendar_center`, the business's all-bookings calendar (no `staff_name`). */
+  channel?: "whatsapp" | "instagram" | "messenger" | "calendar" | "calendar_center" | null;
   /** Spec 047 (31.5): `whatsapp_login` solo si Auphere activó la beta para el
    *  país del negocio. Spec 085: Instagram and Messenger are `meta_login`. */
   mode: "cloud_api" | "coexistence" | "whatsapp_login" | "meta_login" | null;
@@ -881,7 +882,10 @@ export type ChannelSignupCalendar = {
   calendar_name: string | null;
 };
 
-/** Spec 097: one calendar of the professional's account. `used_by`: who on the team already uses it. */
+/**
+ * Spec 097: one calendar of the account. `used_by`: who on the team already uses it; on a
+ * professional's link, `"center"` when it is the all-bookings calendar (spec 100, 6.1).
+ */
 export type ChannelSignupCalendarItem = { id: string; name: string; primary: boolean; used_by: string | null };
 
 /** Spec 097: how the calendar stands after the professional's pass; the calendars only with `needs_calendar`. */

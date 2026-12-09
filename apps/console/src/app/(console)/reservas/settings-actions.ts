@@ -4,14 +4,20 @@ import { settleAction } from "@/lib/settle-action";
 import {
   archiveServiceAction,
   archiveStaffAction,
+  centerCalendarAction,
+  centerCalendarLinkAction,
+  centerCalendarsAction,
+  connectCenterCalendarAction,
   connectStaffCalendarAction,
   createBlockAction,
   createServiceAction,
   createStaffAction,
   patchBusinessHoursAction,
   patchSettingsAction,
+  refreshCenterCalendarAction,
   refreshStaffCalendarAction,
   removeBlockAction,
+  revokeCenterCalendarLinkAction,
   revokeStaffCalendarLinkAction,
   staffCalendarAction,
   staffCalendarLinkAction,
@@ -47,4 +53,12 @@ export const LITE_SETTINGS_ACTIONS: ReservasSettingsActions = {
   revokeStaffCalendarLink: revokeStaffCalendarLinkAction,
   // The client's console lets the calendar go by choosing none; the partner's has its own route.
   disconnectStaffCalendar: (input) => settleAction(staffCalendarAction({ ...input, calendar_id: null })),
+  // Spec 100: the all-bookings calendar, all of it from here (4.5, 6.5, 7.1).
+  connectCenterCalendar: connectCenterCalendarAction,
+  linkCenterCalendar: centerCalendarLinkAction,
+  revokeCenterCalendarLink: revokeCenterCalendarLinkAction,
+  refreshCenterCalendar: refreshCenterCalendarAction,
+  centerCalendars: centerCalendarsAction,
+  setCenterCalendar: centerCalendarAction,
+  disconnectCenterCalendar: () => settleAction(centerCalendarAction({ calendar_id: null })),
 };

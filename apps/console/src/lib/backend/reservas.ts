@@ -71,6 +71,13 @@ export type ReservasSettings = {
    * screen then shows no «Cuándo avisar».
    */
   notices?: ReservasNotices;
+  /**
+   * Spec 100 (9.1, contracts/center-calendar.md): the all-bookings calendar
+   * («calendario del centro»), in both modes. The partner's read always has
+   * `calendar_name: null` (097, 11.3). An API from before 100 leaves it out:
+   * the screen then shows no row for it.
+   */
+  center_calendar?: CenterCalendar;
   version: number;
 };
 
@@ -146,9 +153,19 @@ export type StaffCalendar = {
    */
   link?: { expires_at: string; created_by: string } | null;
 };
+/**
+ * Spec 100: the all-bookings calendar has the same shape as a professional's.
+ * `business_busy` is always false, and `last_error` also says `slow`: a whole
+ * pass of the centre could not get through in its time.
+ */
+export type CenterCalendar = StaffCalendar;
 /** Spec 097 (7.1): the link to send, shown once to whoever asked for it; 7 days, single use. */
 export type StaffCalendarShare = { url: string; expires_at: string };
-/** `GET …/staff/{id}/calendars`: that person's calendars one can write to. `used_by`: who else on the team has it. */
+/**
+ * `GET …/staff/{id}/calendars`: that person's calendars one can write to. `used_by`: who else
+ * on the team has it, or `"center"` (`USED_BY_CENTER` in `calendar-shared.tsx`) when it is the all-bookings calendar
+ * (spec 100, 6.1). In `GET …/center-calendar/calendars` it is always a professional's name.
+ */
 export type StaffCalendarOption = { id: string; name: string; primary: boolean; used_by: string | null };
 export type StaffInput = { name: string; email: string | null; hours: WeekHours | null };
 export type StaffPatch = Partial<StaffInput & { position: number }>;
@@ -438,6 +455,20 @@ export function reservasApi(call: Call) {
     reservasStaffCalendars: (id: string) => call<{ calendars: StaffCalendarOption[] }>(`${R}/staff/${enc(id)}/calendars`),
     reservasSetStaffCalendar: (id: string, calendarId: string | null) =>
       call<StaffMember>(`${R}/staff/${enc(id)}/calendar`, { method: "PUT", body: { calendar_id: calendarId } }),
+
+    // Spec 100: the all-bookings calendar («calendario del centro»), one per client, in both modes.
+    /** «Ir a Google» here and now; the way back is `/reservas?tab=settings&calendar_return=center`. No `share`: that is the link (422 `use_calendar_link`). */
+    reservasConnectCenterCalendar: () => call<{ redirect_url: string }>(`${R}/center-calendar/connect`, { method: "POST", body: {} }),
+    /** 201; 409 `calendar_already_connected`, `calendar_disconnecting` or `calendar_unavailable`. The earlier link stops working. */
+    reservasCenterCalendarLink: () => call<StaffCalendarShare>(`${R}/center-calendar/link`, { method: "POST" }),
+    /** 204, also with no live link. */
+    reservasRevokeCenterCalendarLink: () => call<null>(`${R}/center-calendar/link`, { method: "DELETE" }),
+    reservasRefreshCenterCalendar: () => call<CenterCalendar>(`${R}/center-calendar/refresh`, { method: "POST" }),
+    /** The account's calendars one can write to, each with the professional that uses it; 409 `calendar_not_connected`. */
+    reservasCenterCalendars: () => call<{ items: StaffCalendarOption[] }>(`${R}/center-calendar/calendars`),
+    /** `null` disconnects; 409 `calendar_in_use` with `used_by`, 422 `unknown_calendar`. */
+    reservasSetCenterCalendar: (calendarId: string | null) =>
+      call<CenterCalendar>(`${R}/center-calendar`, { method: "PUT", body: { calendar_id: calendarId } }),
 
     // §4 bookings
     reservasBookings: (p: BookingsQuery) => call<BookingsPage>(`${R}/bookings${reservasQuery(p)}`),

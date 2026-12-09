@@ -4,16 +4,26 @@ import * as React from "react";
 
 import {
   createPartnerBlockAction,
+  disconnectPartnerCenterCalendarAction,
+  disconnectPartnerStaffCalendarAction,
+  partnerCenterCalendarLinkAction,
+  partnerStaffCalendarLinkAction,
   partnerTemplatesAction,
   patchPartnerSettingsAction,
+  refreshPartnerCenterCalendarAction,
+  refreshPartnerStaffCalendarAction,
   removePartnerBlockAction,
+  revokePartnerCenterCalendarLinkAction,
+  revokePartnerStaffCalendarLinkAction,
 } from "@/app/(console)/clients/[ref]/business/reservas-actions";
 import { ReservasSettingsActionsProvider, type ReservasSettingsActions } from "@/components/reservas/settings/actions-context";
 import { BlocksSection, CapacityNumbers, ConfirmationSection, ScheduleSection } from "@/components/reservas/settings/capacity-settings";
+import { CenterCalendarSection } from "@/components/reservas/settings/center-calendar";
 import { ReservasPiecesProvider } from "@/components/reservas/settings/data-provider";
 import { ReservasTemplatesSection } from "@/components/reservas/settings/reservas-templates";
 import { Reminders } from "@/components/reservas/settings/services-settings";
 import { AgentNoticeSettings, PieceLayoutProvider, WaitlistSettings } from "@/components/reservas/settings/shared-sections";
+import { StaffCalendarsSection } from "@/components/reservas/settings/staff-calendars";
 import { useT } from "@/i18n/client";
 import type { SectionState } from "@/lib/backend/business-sections";
 import { settleAction } from "@/lib/settle-action";
@@ -29,12 +39,18 @@ const LAYOUT = { headingLevel: 3, flat: true } as const;
  * and the partner's actions, bound to this client. Only with Reservas on (the
  * page decides), in either mode:
  *
- * - Servicios: the agent's notice, the waitlist, the reminders and the templates;
+ * - Servicios: the agent's notice, the waitlist, the reminders, the templates and,
+ *   last, «Calendarios de Google» (spec 100, 1.1 and 1.2): first the all-bookings
+ *   calendar, then one row per person, with «Enviar enlace», «Anular», «Copiar de
+ *   nuevo», «Comprobar» and «Desconectar», never «Ir a Google» nor «Elegir
+ *   calendario» (097, decision 4; 100, 6.4). With nobody in the team, the
+ *   professionals' part leads to Equipo (1.3);
  * - Aforo: the capacity, the booking hours, the confirmation, the agent's
- *   notice, the waitlist, the templates and the blocks.
+ *   notice, the waitlist, the templates, the blocks and, last, «Calendarios de
+ *   Google» with only the all-bookings calendar (spec 100, 1.2).
  *
  * Not here: the business's week (Negocio › Horario edits it), the team (its
- * own section), the services (Negocio › Servicios), the mode (Acceso, 1.5), and
+ * own section, though each one's calendar is here), the services (Negocio › Servicios), the mode (Acceso, 1.5), and
  * nothing of bookings, the waitlist's people nor offers (spec 11.1).
  *
  * The analyst gets only the read of the templates: every piece then shows its
@@ -72,6 +88,16 @@ export function ReservasBusinessSection({
       patchSettings: (input) => settleAction(patchPartnerSettingsAction({ ref: refId, ...input })),
       createBlock: (input) => settleAction(createPartnerBlockAction({ ref: refId, ...input })),
       removeBlock: (input) => settleAction(removePartnerBlockAction({ ref: refId, ...input })),
+      // 097, decision 4: the link, voiding it, disconnecting and looking — never «Ir a Google» nor choosing.
+      linkStaffCalendar: (input) => settleAction(partnerStaffCalendarLinkAction({ ref: refId, ...input })),
+      revokeStaffCalendarLink: (input) => settleAction(revokePartnerStaffCalendarLinkAction({ ref: refId, ...input })),
+      disconnectStaffCalendar: (input) => settleAction(disconnectPartnerStaffCalendarAction({ ref: refId, ...input })),
+      refreshStaffCalendar: (input) => settleAction(refreshPartnerStaffCalendarAction({ ref: refId, ...input })),
+      // Spec 100 (6.4): the same four for the all-bookings calendar — never «Ir a Google», listing nor choosing.
+      linkCenterCalendar: () => settleAction(partnerCenterCalendarLinkAction({ ref: refId })),
+      revokeCenterCalendarLink: () => settleAction(revokePartnerCenterCalendarLinkAction({ ref: refId })),
+      disconnectCenterCalendar: () => settleAction(disconnectPartnerCenterCalendarAction({ ref: refId })),
+      refreshCenterCalendar: () => settleAction(refreshPartnerCenterCalendarAction({ ref: refId })),
     };
   }, [refId, canWrite]);
 
@@ -95,6 +121,7 @@ export function ReservasBusinessSection({
                     <WaitlistSettings />
                     <Reminders />
                     <ReservasTemplatesSection />
+                    <StaffCalendarsSection headingLevel={3} flat teamHref="#business-team" />
                   </>
                 ) : (
                   <>
@@ -106,6 +133,7 @@ export function ReservasBusinessSection({
                     <WaitlistSettings />
                     <ReservasTemplatesSection />
                     <BlocksSection />
+                    <CenterCalendarSection headingLevel={3} flat />
                   </>
                 )}
               </div>

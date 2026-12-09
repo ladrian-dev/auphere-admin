@@ -35,7 +35,8 @@ const dead = { ok: false, status: 404, message: "link_unknown", code: "link_unkn
 async function orDone(value: string, res: ActionResult<ChannelSignupCalendarNow>): Promise<ActionResult<ChannelSignupCalendarNow>> {
   if (res.ok || res.status !== 410 || res.code !== "link_used") return res;
   const info = await consoleService.channelSignupInfo(value).catch(() => null);
-  const calendar = info?.channel === "calendar" ? info.calendar : null;
+  // Spec 100: the all-bookings calendar's link (`calendar_center`) says it the same way.
+  const calendar = info?.channel === "calendar" || info?.channel === "calendar_center" ? info.calendar : null;
   if (calendar?.status !== "connected") return res;
   return { ok: true, data: { status: "connected", account: calendar.account, calendar_name: calendar.calendar_name, calendars: null } };
 }

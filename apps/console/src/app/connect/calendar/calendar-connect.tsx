@@ -30,6 +30,11 @@ type View =
 
 type Failure = Extract<ActionResult<unknown>, { ok: false }> | UnsettledCall;
 type T = ReturnType<typeof useT>;
+/** Whose calendar the link connects: a professional's (097) or the all-bookings one (spec 100, `calendar_center`). */
+export type CalendarTarget = "staff" | "center";
+
+/** Spec 100 (6.1): what `used_by` says when the all-bookings calendar uses it. */
+const USED_BY_CENTER = "center";
 
 /** The link stopped working while the page was open: spec 040's words. */
 const DEAD: Partial<Record<string, Dead>> = {
@@ -57,6 +62,8 @@ function sentence(res: Failure, t: T): string {
   if (res.status === 429) return t("connect.calendar.error.slow");
   if (res.code === "calendar_in_use") {
     const name = res.info?.used_by;
+    // Spec 100 (6.1): a professional's link can't take the all-bookings calendar, and it is said so, never «center».
+    if (name === USED_BY_CENTER) return t("connect.calendar.error.inUse.center");
     return typeof name === "string" && name ? t("connect.calendar.error.inUse", { name }) : t("connect.calendar.error.inUse.anon");
   }
   if (res.code === "unknown_calendar") return t("connect.calendar.error.unknownCalendar");
@@ -83,13 +90,21 @@ const BODY = "text-sm text-pretty text-muted-foreground";
  * cookie. `initial` is what the server read from the link: `check` when the
  * professional comes back from Google (`?vuelta=1`) or the account still has
  * to choose a calendar.
+ *
+ * Spec 100 (5.1 to 5.5): `target: "center"` is the owner opening the link of
+ * the all-bookings calendar: the business's account, every booking with its
+ * client, and choosing with nothing picked and the advice of one calendar just
+ * for bookings. A calendar a professional uses is there, without being
+ * choosable, with their name.
  */
 export function CalendarConnect({
+  target = "staff",
   staffName,
   businessName,
   expiresAt,
   initial,
 }: {
+  target?: CalendarTarget;
   staffName: string | null;
   businessName: string | null;
   expiresAt: string | null;
@@ -179,6 +194,7 @@ export function CalendarConnect({
     }
   }
 
+  const center = target === "center";
   const alert = error ? (
     <p role="alert" className="text-sm text-pretty text-destructive">
       {error}
@@ -218,10 +234,12 @@ export function CalendarConnect({
         <section className="flex min-w-0 flex-col gap-6">
           <div className="flex min-w-0 flex-col gap-2">
             <h1 ref={heading} tabIndex={-1} className={HEADING}>
-              {t("connect.calendar.choose.title")}
+              {t(center ? "connect.calendar.center.choose.title" : "connect.calendar.choose.title")}
             </h1>
-            <p className={BODY}>{t("connect.calendar.choose.body")}</p>
+            <p className={BODY}>{t(center ? "connect.calendar.center.choose.body" : "connect.calendar.choose.body")}</p>
           </div>
+          {/* Nothing comes picked, not even the primary (5.3): each one is chosen with its own button. */}
+          {center ? <Callout tone="info">{t("connect.calendar.center.choose.notice")}</Callout> : null}
           <ul
             aria-label={t("connect.calendar.choose.list")}
             className="flex min-w-0 flex-col divide-y divide-border rounded-md border border-border bg-card"
@@ -232,7 +250,9 @@ export function CalendarConnect({
                   <span className="text-sm font-medium break-words">{c.name}</span>
                   {c.primary ? <span className="text-xs text-muted-foreground">{t("connect.calendar.primary")}</span> : null}
                   {c.used_by ? (
-                    <span className="text-xs break-words text-muted-foreground">{t("connect.calendar.usedBy", { name: c.used_by })}</span>
+                    <span className="text-xs break-words text-muted-foreground">
+                      {c.used_by === USED_BY_CENTER ? t("connect.calendar.usedBy.center") : t("connect.calendar.usedBy", { name: c.used_by })}
+                    </span>
                   ) : null}
                 </div>
                 {/* One calendar, one professional (043, 12.4): one already in use is not offered. */}
@@ -260,14 +280,20 @@ export function CalendarConnect({
       );
 
     case "done":
-      return <CalendarDone account={view.account} calendarName={view.calendarName} headingRef={heading} />;
+      return <CalendarDone target={target} account={view.account} calendarName={view.calendarName} headingRef={heading} />;
 
     case "already":
       return (
         <Notice
           icon={CalendarCheck}
           headingRef={heading}
-          title={staffName ? t("connect.calendar.already.title.named", { name: staffName }) : t("connect.calendar.already.title")}
+          title={
+            center
+              ? t("connect.calendar.center.already.title")
+              : staffName
+                ? t("connect.calendar.already.title.named", { name: staffName })
+                : t("connect.calendar.already.title")
+          }
           body={t("connect.calendar.already.body")}
         />
       );
@@ -306,20 +332,35 @@ export function CalendarConnect({
         <section className="flex min-w-0 flex-col gap-6">
           <div className="flex min-w-0 flex-col gap-2">
             <h1 ref={heading} tabIndex={-1} className={HEADING}>
-              {t("connect.calendar.title")}
+              {t(center ? "connect.calendar.center.title" : "connect.calendar.title")}
             </h1>
-            <ForWhom staffName={staffName} businessName={businessName} />
+            {center ? (
+              businessName ? (
+                <p className={BODY}>{t("connect.calendar.center.for", { business: businessName })}</p>
+              ) : null
+            ) : (
+              <ForWhom staffName={staffName} businessName={businessName} />
+            )}
           </div>
           {view.note ? (
             <Callout tone="warning">
               {t(view.note === "noCalendars" ? "connect.calendar.noCalendars" : "connect.calendar.unfinished")}
             </Callout>
           ) : null}
-          <ul className="flex min-w-0 list-disc flex-col gap-2 pl-5 text-sm text-pretty">
-            <li className="font-medium">{t("connect.calendar.personal")}</li>
-            <li className="text-muted-foreground">{t("connect.calendar.reads")}</li>
-            <li className="text-muted-foreground">{t("connect.calendar.writes")}</li>
-          </ul>
+          {center ? (
+            // Spec 100 (5.1): the business's account, and every booking with its client's name.
+            <ul className="flex min-w-0 list-disc flex-col gap-2 pl-5 text-sm text-pretty">
+              <li className="font-medium">{t("connect.calendar.center.account")}</li>
+              <li className="text-muted-foreground">{t("connect.calendar.center.shows")}</li>
+              <li className="text-muted-foreground">{t("connect.calendar.center.mirror")}</li>
+            </ul>
+          ) : (
+            <ul className="flex min-w-0 list-disc flex-col gap-2 pl-5 text-sm text-pretty">
+              <li className="font-medium">{t("connect.calendar.personal")}</li>
+              <li className="text-muted-foreground">{t("connect.calendar.reads")}</li>
+              <li className="text-muted-foreground">{t("connect.calendar.writes")}</li>
+            </ul>
+          )}
           {expiresAt ? <Expiry iso={expiresAt} /> : null}
           {alert}
           <Button size="lg" onClick={() => void start()} disabled={busy !== null} aria-busy={busy === "start"}>
@@ -332,10 +373,12 @@ export function CalendarConnect({
 
 /** «¡Listo!» with the account and the calendar (8.4). Also what a used link says when opened again. */
 export function CalendarDone({
+  target = "staff",
   account,
   calendarName,
   headingRef,
 }: {
+  target?: CalendarTarget;
   account: string | null;
   calendarName: string | null;
   headingRef?: React.Ref<HTMLHeadingElement>;
@@ -349,7 +392,7 @@ export function CalendarDone({
     <section className="flex min-w-0 flex-col gap-4">
       <CheckCircle2 className="size-10 text-status-positive-text" aria-hidden="true" />
       <h1 ref={headingRef} tabIndex={-1} className={HEADING}>
-        {t("connect.calendar.done.title")}
+        {t(target === "center" ? "connect.calendar.center.done.title" : "connect.calendar.done.title")}
       </h1>
       <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
         {rows.map(([label, value]) =>
@@ -361,7 +404,7 @@ export function CalendarDone({
           ) : null,
         )}
       </dl>
-      <p className={BODY}>{t("connect.calendar.done.body")}</p>
+      <p className={BODY}>{t(target === "center" ? "connect.calendar.center.done.body" : "connect.calendar.done.body")}</p>
     </section>
   );
 }

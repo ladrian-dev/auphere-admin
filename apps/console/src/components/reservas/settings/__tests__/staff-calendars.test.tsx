@@ -278,6 +278,29 @@ describe("Sin mezclar calendarios", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Ese calendario ya lo usa Marcos Ibáñez.");
   });
 
+  // Spec 100 (6.1): el calendario del centro tampoco se puede usar para un profesional, y se dice así, no «center».
+  it("el calendario del centro sale sin poder elegirse, con «Lo usa el calendario del centro», y su 409 lo dice igual", async () => {
+    a.staffCalendarsAction.mockResolvedValue({
+      ok: true,
+      data: {
+        calendars: [
+          { id: "negocio@gmail.com", name: "negocio@gmail.com", primary: true, used_by: "center" },
+          { id: "sala@group", name: "Sala de arriba", primary: false, used_by: null },
+        ],
+      },
+    });
+    a.staffCalendarAction.mockResolvedValue({ ok: false, status: 409, message: "", code: "calendar_in_use", info: { used_by: "center" } });
+    open({ status: "needs_calendar", calendar_name: null, account: "negocio@gmail.com", last_sync_at: null, last_error: null });
+    await userEvent.click(within(row()).getByRole("button", { name: "Elegir el calendario de Lucía" }));
+    const dialog = await screen.findByRole("dialog", { name: "Calendario de Lucía" });
+    expect(await within(dialog).findByRole("radio", { name: /negocio@gmail.com/ })).toBeDisabled();
+    expect(within(dialog).getByText("Lo usa el calendario del centro")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/center/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole("radio", { name: /Sala de arriba/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Guardar" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Ese calendario lo usa el calendario del centro.");
+  });
+
   it("una cuenta sin calendarios en los que escribir pide otra", () => {
     open({ status: "needs_calendar", calendar_name: null, account: null, last_sync_at: null, last_error: "no_calendar" });
     expect(within(row()).getByText(/no tiene calendarios en los que se pueda escribir/)).toBeInTheDocument();

@@ -129,6 +129,20 @@ describe("las acciones del enlace del calendario", () => {
     expect(h.api.channelSignupInfo).toHaveBeenCalledWith(TOKEN);
   });
 
+  // Spec 100 (5.4): lo mismo con el enlace del calendario del centro.
+  it("el enlace del centro que la pasada ya usó también dice que ya está, con su cuenta", async () => {
+    h.api.channelSignupCalendarRefresh.mockRejectedValue(new h.FakeBackendError(410, { detail: { code: "link_used" } }));
+    h.api.channelSignupInfo.mockResolvedValue({
+      state: "used",
+      channel: "calendar_center",
+      calendar: { status: "connected", account: "negocio@gmail.com", calendar_name: "Reservas" },
+    });
+    expect(await calendarRefreshAction()).toEqual({
+      ok: true,
+      data: { status: "connected", account: "negocio@gmail.com", calendar_name: "Reservas", calendars: null },
+    });
+  });
+
   it("un enlace usado sin calendario conectado sigue siendo «ya se usó»", async () => {
     h.api.channelSignupCalendarChoose.mockRejectedValue(new h.FakeBackendError(410, { detail: { code: "link_used" } }));
     h.api.channelSignupInfo.mockResolvedValue({ state: "used", channel: "calendar", calendar: { status: "none", account: null, calendar_name: null } });

@@ -42,6 +42,11 @@ const partner = vi.hoisted(() => ({
   revokePartnerStaffCalendarLinkAction: vi.fn(),
   disconnectPartnerStaffCalendarAction: vi.fn(),
   refreshPartnerStaffCalendarAction: vi.fn(),
+  // Spec 100: el calendario del centro, con las mismas cuatro que el de un profesional.
+  partnerCenterCalendarLinkAction: vi.fn(),
+  revokePartnerCenterCalendarLinkAction: vi.fn(),
+  disconnectPartnerCenterCalendarAction: vi.fn(),
+  refreshPartnerCenterCalendarAction: vi.fn(),
 }));
 vi.mock("@/app/(console)/clients/[ref]/business/reservas-actions", () => partner);
 // Las de la lite no pueden llamarse desde Negocio: si alguna pieza las usara, la prueba lo vería.
@@ -55,6 +60,12 @@ const lite = vi.hoisted(() => ({
   refreshStaffCalendarAction: vi.fn(),
   staffCalendarsAction: vi.fn(),
   staffCalendarAction: vi.fn(),
+  connectCenterCalendarAction: vi.fn(),
+  centerCalendarLinkAction: vi.fn(),
+  revokeCenterCalendarLinkAction: vi.fn(),
+  refreshCenterCalendarAction: vi.fn(),
+  centerCalendarsAction: vi.fn(),
+  centerCalendarAction: vi.fn(),
   patchSettingsAction: vi.fn(),
   patchBusinessHoursAction: vi.fn(),
   createBlockAction: vi.fn(),
@@ -199,44 +210,16 @@ describe("Negocio › Equipo", () => {
     expect(await within(await within(equipo()).findByRole("region", { name: "Equipo y horarios" })).findByText("Marta")).toBeInTheDocument();
   });
 
-  // Spec 097 (T035, decisión 4): la fila del calendario envía el enlace y desconecta; nunca va a Google ni elige.
-  it("ideal: el equipo con su horario y su calendario, sin «Ir a Google» ni «Elegir calendario»", async () => {
+  // Spec 100 (1.1): los calendarios ya no están en Equipo, sino al final de Reservas.
+  it("ideal: el equipo con su horario, sin calendarios", async () => {
     const { container } = page({ state: "services", settings: SVC, staff: [staff(), TOMAS] });
     const team = within(equipo()).getByRole("region", { name: "Equipo y horarios" });
     expect(within(team).getByText("Lucía")).toBeInTheDocument();
     expect(within(team).getByRole("button", { name: "Añadir persona" })).toBeInTheDocument();
     expect(within(team).getByRole("button", { name: "Editar a Tomás" })).toBeInTheDocument();
-    const calendars = within(equipo()).getByRole("region", { name: "Calendarios de Google" });
-    expect(within(calendars).getByText("tomas@gmail.com")).toBeInTheDocument();
-    expect(within(calendars).getByRole("button", { name: "Enviar enlace a Lucía" })).toBeInTheDocument();
-    expect(within(calendars).getByRole("button", { name: "Más opciones del calendario de Tomás" })).toBeInTheDocument();
-    // Decisión 4: ni conectar desde aquí, ni elegir, ni «Ir a Google»; tampoco un enlace muerto (`href()` es "#").
-    expect(within(equipo()).queryAllByRole("link")).toEqual([]);
-    expect(within(equipo()).queryByRole("button", { name: /Google|^Conectar|Elegir/ })).toBeNull();
+    expect(within(equipo()).queryByRole("region", { name: "Calendarios de Google" })).toBeNull();
+    expect(within(equipo()).queryByText("tomas@gmail.com")).toBeNull();
     expect(await axeViolations(container)).toEqual([]);
-  });
-
-  it("ideal: «Enviar enlace» y «Desconectar» van por las acciones del partner, con el cliente y el profesional", async () => {
-    partner.partnerStaffCalendarLinkAction.mockResolvedValue({
-      ok: true,
-      data: { url: "https://console.test/connect/calendar/t", expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString() },
-    });
-    partner.disconnectPartnerStaffCalendarAction.mockResolvedValue({ ok: true, data: null });
-    partner.partnerReservasAction.mockResolvedValue({ ok: true, data: { state: "services", settings: SVC, staff: [staff(), TOMAS] } });
-    page({ state: "services", settings: SVC, staff: [staff(), TOMAS] });
-    const calendars = () => within(equipo()).getByRole("region", { name: "Calendarios de Google" });
-    await userEvent.click(within(calendars()).getByRole("button", { name: "Enviar enlace a Lucía" }));
-    await waitFor(() => expect(partner.partnerStaffCalendarLinkAction).toHaveBeenCalledWith({ ref: "barberia-cultor", id: LUCIA }));
-    await waitFor(() => expect(partner.partnerReservasAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
-
-    await userEvent.click(within(calendars()).getByRole("button", { name: "Más opciones del calendario de Tomás" }));
-    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Desconectar" }));
-    const confirm = await screen.findByRole("dialog", { name: "¿Desconectar el calendario de Tomás?" });
-    await userEvent.click(within(confirm).getByRole("button", { name: "Desconectar" }));
-    await waitFor(() => expect(partner.disconnectPartnerStaffCalendarAction).toHaveBeenCalledWith({ ref: "barberia-cultor", id: TOMAS.id }));
-    expect(lite.staffCalendarLinkAction).not.toHaveBeenCalled();
-    expect(lite.staffCalendarAction).not.toHaveBeenCalled();
-    expect(lite.connectStaffCalendarAction).not.toHaveBeenCalled();
   });
 
   it("ideal: archivar va por la acción del partner, y un 409 dice cuántas reservas tiene", async () => {
@@ -254,7 +237,7 @@ describe("Negocio › Equipo", () => {
     page({ state: "services", settings: SVC, staff: [staff(), TOMAS] }, { canWrite: false, canManageAccess: false });
     expect(within(equipo()).getByText("Solo lectura")).toBeInTheDocument();
     expect(within(people()).getByText("Lucía")).toBeInTheDocument();
-    expect(within(equipo()).getByText("tomas@gmail.com")).toBeInTheDocument();
+    expect(within(equipo()).queryByText("tomas@gmail.com")).toBeNull();
     expect(within(equipo()).queryByRole("button")).toBeNull();
   });
 
@@ -311,7 +294,9 @@ describe("Negocio › Reservas", () => {
     const { container } = page({ state: "services", settings: SVC, staff: [TOMAS] });
     expect(within(index()).getByRole("link", { name: /Reservas/ })).toHaveAttribute("href", "#business-reservas");
     expect(reservas()).toHaveAttribute("id", "business-reservas");
-    for (const name of ["Citas que da el agente", "Lista de espera", "Recordatorios", "Plantillas de WhatsApp"]) expect(piece(name)).toBeInTheDocument();
+    for (const name of ["Citas que da el agente", "Lista de espera", "Recordatorios", "Plantillas de WhatsApp", "Calendarios de Google"]) {
+      expect(piece(name)).toBeInTheDocument();
+    }
     for (const name of ["Horario del negocio", "Aforo", "Bloqueos y eventos privados", "Equipo y horarios"]) {
       expect(within(reservas()).queryByRole("region", { name })).toBeNull();
     }
@@ -326,6 +311,138 @@ describe("Negocio › Reservas", () => {
     expect(lite.patchSettingsAction).not.toHaveBeenCalled();
     // Lo guardado se relee: los ajustes y su versión nueva.
     await waitFor(() => expect(partner.partnerReservasAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
+  });
+
+  // Spec 100 (T002; 1.1 y 1.2): Reservas termina con los calendarios, con las mismas filas y acciones que tenían en Equipo.
+  it("modo servicios: termina con «Calendarios de Google», una fila por profesional, sin «Ir a Google» ni «Elegir calendario»", async () => {
+    const { container } = page({ state: "services", settings: SVC, staff: [staff(), TOMAS] });
+    const pieces = within(reservas()).getAllByRole("region");
+    expect(pieces.at(-1)).toHaveAccessibleName("Calendarios de Google");
+    const calendars = piece("Calendarios de Google");
+    expect(within(calendars).getByText("tomas@gmail.com")).toBeInTheDocument();
+    expect(within(calendars).getByRole("button", { name: "Enviar enlace a Lucía" })).toBeInTheDocument();
+    expect(within(calendars).getByRole("button", { name: "Más opciones del calendario de Tomás" })).toBeInTheDocument();
+    // Decisión 4 de la 097: ni conectar desde aquí, ni elegir, ni «Ir a Google»; tampoco un enlace muerto.
+    expect(within(calendars).queryAllByRole("link")).toEqual([]);
+    expect(within(calendars).queryByRole("button", { name: /Google|^Conectar|Elegir/ })).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("modo servicios: «Enviar enlace» y «Desconectar» van por las acciones del partner, con el cliente y el profesional", async () => {
+    partner.partnerStaffCalendarLinkAction.mockResolvedValue({
+      ok: true,
+      data: { url: "https://console.test/connect/calendar/t", expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString() },
+    });
+    partner.disconnectPartnerStaffCalendarAction.mockResolvedValue({ ok: true, data: null });
+    partner.partnerReservasAction.mockResolvedValue({ ok: true, data: { state: "services", settings: SVC, staff: [staff(), TOMAS] } });
+    page({ state: "services", settings: SVC, staff: [staff(), TOMAS] });
+    const calendars = () => piece("Calendarios de Google");
+    await userEvent.click(within(calendars()).getByRole("button", { name: "Enviar enlace a Lucía" }));
+    await waitFor(() => expect(partner.partnerStaffCalendarLinkAction).toHaveBeenCalledWith({ ref: "barberia-cultor", id: LUCIA }));
+    await waitFor(() => expect(partner.partnerReservasAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
+
+    await userEvent.click(within(calendars()).getByRole("button", { name: "Más opciones del calendario de Tomás" }));
+    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Desconectar" }));
+    const confirm = await screen.findByRole("dialog", { name: "¿Desconectar el calendario de Tomás?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Desconectar" }));
+    await waitFor(() => expect(partner.disconnectPartnerStaffCalendarAction).toHaveBeenCalledWith({ ref: "barberia-cultor", id: TOMAS.id }));
+    expect(lite.staffCalendarLinkAction).not.toHaveBeenCalled();
+    expect(lite.staffCalendarAction).not.toHaveBeenCalled();
+    expect(lite.connectStaffCalendarAction).not.toHaveBeenCalled();
+  });
+
+  // Spec 100 (T003; 1.3): sin equipo, el bloque dice qué falta y lleva a Equipo.
+  it("modo servicios sin equipo: el bloque dice que primero hay que añadir a alguien y lleva a Equipo", () => {
+    page({ state: "services", settings: SVC, staff: [] });
+    const calendars = piece("Calendarios de Google");
+    expect(within(calendars).getByText("Añade a alguien al equipo para conectar su calendario.")).toBeInTheDocument();
+    expect(within(calendars).getByRole("link", { name: "Ir a Equipo" })).toHaveAttribute("href", "#business-team");
+  });
+
+  // Spec 100 (T027; 1.2): el bloque empieza por el calendario del centro y sigue con los profesionales.
+  it("modo servicios: el calendario del centro es la primera fila del bloque, y sus acciones son las del partner", async () => {
+    const center = { status: "none" as const, link: { expires_at: new Date(Date.now() + 3 * 86_400_000).toISOString(), created_by: "console:pedro@agencia.cl" } };
+    partner.partnerCenterCalendarLinkAction.mockResolvedValue({
+      ok: true,
+      data: { url: "https://console.test/connect/calendar/c", expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString() },
+    });
+    partner.revokePartnerCenterCalendarLinkAction.mockResolvedValue({ ok: true, data: null });
+    partner.partnerReservasAction.mockResolvedValue({ ok: true, data: { state: "services", settings: servicesSettings({ center_calendar: center }), staff: [staff(), TOMAS] } });
+    const { container } = page({ state: "services", settings: servicesSettings({ center_calendar: center }), staff: [staff(), TOMAS] });
+    const calendars = () => piece("Calendarios de Google");
+    const rows = within(calendars()).getAllByRole("listitem");
+    expect(rows[0]).toHaveAccessibleName("Calendario del centro");
+    expect(rows[1]).toHaveAccessibleName("Lucía");
+    expect(rows[2]).toHaveAccessibleName("Tomás");
+    const centre = () => within(calendars()).getByRole("listitem", { name: "Calendario del centro" });
+    expect(within(centre()).getByText("Enlace enviado · caduca en 3 días")).toBeInTheDocument();
+    // Decisión 4 de la 097 y 6.4 de la 100: ni «Ir a Google» ni elegir, tampoco en el centro.
+    expect(within(calendars()).queryByRole("button", { name: /Google|^Conectar|Elegir/ })).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+
+    await userEvent.click(within(centre()).getByRole("button", { name: "Copiar de nuevo el enlace del calendario del centro" }));
+    await waitFor(() => expect(partner.partnerCenterCalendarLinkAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
+    await waitFor(() => expect(partner.partnerReservasAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
+    await userEvent.click(within(centre()).getByRole("button", { name: "Más opciones del calendario del centro" }));
+    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Anular el enlace" }));
+    await waitFor(() => expect(partner.revokePartnerCenterCalendarLinkAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
+    expect(lite.centerCalendarLinkAction).not.toHaveBeenCalled();
+    expect(lite.revokeCenterCalendarLinkAction).not.toHaveBeenCalled();
+    expect(partner.partnerStaffCalendarLinkAction).not.toHaveBeenCalled();
+  });
+
+  it("modo servicios: «Desconectar» del centro va por la acción del partner, con el cliente y la cuenta", async () => {
+    const connected = { status: "connected" as const, account: "negocio@gmail.com", calendar_name: null, last_sync_at: null };
+    partner.disconnectPartnerCenterCalendarAction.mockResolvedValue({ ok: true, data: null });
+    partner.partnerReservasAction.mockResolvedValue({ ok: true, data: { state: "services", settings: servicesSettings({ center_calendar: connected }), staff: [TOMAS] } });
+    page({ state: "services", settings: servicesSettings({ center_calendar: connected }), staff: [TOMAS] });
+    const centre = () => within(piece("Calendarios de Google")).getByRole("listitem", { name: "Calendario del centro" });
+    expect(within(centre()).getByText("negocio@gmail.com")).toBeInTheDocument();
+    await userEvent.click(within(centre()).getByRole("button", { name: "Más opciones del calendario del centro" }));
+    await userEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Desconectar" }));
+    const confirm = await screen.findByRole("dialog", { name: "¿Desconectar el calendario del centro?" });
+    expect(within(confirm).getByText(/negocio@gmail\.com/)).toBeInTheDocument();
+    await userEvent.click(within(confirm).getByRole("button", { name: "Desconectar" }));
+    await waitFor(() => expect(partner.disconnectPartnerCenterCalendarAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
+    expect(lite.centerCalendarAction).not.toHaveBeenCalled();
+  });
+
+  it("modo servicios con el centro en «Esperando»: «Comprobar» va por la acción del partner", async () => {
+    partner.refreshPartnerCenterCalendarAction.mockResolvedValue({ ok: true, data: { status: "pending" } });
+    partner.partnerReservasAction.mockResolvedValue({ ok: true, data: { state: "services", settings: servicesSettings({ center_calendar: { status: "pending" } }), staff: [TOMAS] } });
+    page({ state: "services", settings: servicesSettings({ center_calendar: { status: "pending" } }), staff: [TOMAS] });
+    const centre = within(piece("Calendarios de Google")).getByRole("listitem", { name: "Calendario del centro" });
+    await userEvent.click(within(centre).getByRole("button", { name: "Comprobar el calendario del centro" }));
+    await waitFor(() => expect(partner.refreshPartnerCenterCalendarAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
+    expect(lite.refreshCenterCalendarAction).not.toHaveBeenCalled();
+  });
+
+  // Spec 100 (T040; 1.2 y 1.4): en aforo, el bloque «Calendarios de Google» tiene solo la fila del centro, y cierra Reservas.
+  it("modo mesas: el bloque «Calendarios de Google» es solo la fila del centro, al final de Reservas", async () => {
+    partner.partnerCenterCalendarLinkAction.mockResolvedValue({
+      ok: true,
+      data: { url: "https://console.test/connect/calendar/c", expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString() },
+    });
+    partner.partnerReservasAction.mockResolvedValue({ ok: true, data: { state: "capacity", settings: capacitySettings({ center_calendar: { status: "none" } }), blocks: [BLOCK] } });
+    const { container } = page({ state: "capacity", settings: capacitySettings({ center_calendar: { status: "none" } }), blocks: [BLOCK] });
+    const pieces = within(reservas()).getAllByRole("region");
+    expect(pieces.at(-1)).toHaveAccessibleName("Calendarios de Google");
+    const rows = within(piece("Calendarios de Google")).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveAccessibleName("Calendario del centro");
+    expect(within(piece("Calendarios de Google")).queryByText(/equipo/)).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+    await userEvent.click(within(rows[0]!).getByRole("button", { name: "Enviar enlace del calendario del centro" }));
+    await waitFor(() => expect(partner.partnerCenterCalendarLinkAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
+  });
+
+  it("modo mesas, solo lectura: el analista ve la fila del centro sin controles", () => {
+    const connected = { status: "connected" as const, account: "reservas@trattoria.it", calendar_name: null, last_sync_at: null };
+    page({ state: "capacity", settings: capacitySettings({ center_calendar: connected }), blocks: [BLOCK] }, { canWrite: false, canManageAccess: false });
+    const calendars = piece("Calendarios de Google");
+    expect(within(calendars).getByRole("listitem", { name: "Calendario del centro" })).toBeInTheDocument();
+    expect(within(calendars).getByText("reservas@trattoria.it")).toBeInTheDocument();
+    for (const role of NO_CONTROLS) expect(within(reservas()).queryByRole(role)).toBeNull();
   });
 
   it("modo mesas: aforo, horario de reservas, confirmación y bloqueos; sin Equipo ni el modo dicho para el cliente", async () => {
@@ -362,10 +479,14 @@ describe("Negocio › Reservas", () => {
   });
 
   it("solo lectura: el analista ve los ajustes y las plantillas, sin ningún control", async () => {
-    page({ state: "services", settings: SVC, staff: [TOMAS] }, { canWrite: false, canManageAccess: false });
+    const center = { status: "connected" as const, account: "negocio@gmail.com", calendar_name: null, last_sync_at: null };
+    page({ state: "services", settings: servicesSettings({ center_calendar: center }), staff: [TOMAS] }, { canWrite: false, canManageAccess: false });
     expect(within(reservas()).getByText("Solo lectura")).toBeInTheDocument();
     expect(within(piece("Lista de espera")).getByText("Lista de espera activa")).toBeInTheDocument();
     expect(within(piece("Recordatorios")).getByText("Recordatorio por WhatsApp")).toBeInTheDocument();
+    // Spec 100 (1.4): los calendarios, enteros y sin controles: el del centro y el de cada profesional.
+    expect(within(piece("Calendarios de Google")).getByText("tomas@gmail.com")).toBeInTheDocument();
+    expect(within(piece("Calendarios de Google")).getByText("negocio@gmail.com")).toBeInTheDocument();
     await waitFor(() => expect(partner.partnerTemplatesAction).toHaveBeenCalledWith({ ref: "barberia-cultor" }));
     for (const role of NO_CONTROLS) expect(within(reservas()).queryByRole(role)).toBeNull();
   });
@@ -392,6 +513,10 @@ describe("Negocio › Reservas", () => {
     expect(within(equipo()).getByText("No se pudo cargar esta sección.")).toBeInTheDocument();
     expect(within(equipo()).getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
     expect(piece("Lista de espera")).toBeInTheDocument();
+    // Spec 100 (1.2): los calendarios dependen del equipo: dicen que no cargó y dejan reintentar.
+    const calendars = piece("Calendarios de Google");
+    expect(within(calendars).getByText("No pudimos cargar el equipo.")).toBeInTheDocument();
+    expect(within(calendars).getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
   });
 
   it("parcial en mesas: sin los bloqueos leídos, Bloqueos dice que no cargaron, y el resto se ve", () => {

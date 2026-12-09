@@ -15,6 +15,10 @@ const api = vi.hoisted(() => ({
   partnerRevokeStaffCalendarLink: vi.fn(),
   partnerDisconnectStaffCalendar: vi.fn(),
   partnerRefreshStaffCalendar: vi.fn(),
+  partnerCenterCalendarLink: vi.fn(),
+  partnerRevokeCenterCalendarLink: vi.fn(),
+  partnerDisconnectCenterCalendar: vi.fn(),
+  partnerRefreshCenterCalendar: vi.fn(),
 }));
 vi.mock("@/lib/principal", () => h.principalModule);
 vi.mock("@/lib/backend", () => ({ ...h.backendModule, callFor: () => ({}) }));
@@ -82,6 +86,70 @@ describe("reservasPartnerApi: lo que sale hacia la API", () => {
     await partner.partnerRefreshStaffCalendar("demo", STAFF);
     expect(call).toHaveBeenLastCalledWith(`${at}/calendar/refresh`, { method: "POST" });
     expect(Object.keys(partner).filter((k) => /Calendars|SetStaffCalendar|Connect/.test(k))).toEqual([]);
+  });
+});
+
+// Spec 100 (contrato center-calendar.md, 6.4): las cuatro del centro; nada de listar ni elegir, ni de Google.
+describe("reservasPartnerApi: el calendario del centro", () => {
+  const call = vi.fn(async () => null);
+  const partner = realApi(call as never);
+
+  it("enlace, anularlo, desconectar y comprobar, bajo …/reservas/center-calendar", async () => {
+    const at = "/console/clients/demo/reservas/center-calendar";
+    await partner.partnerCenterCalendarLink("demo");
+    expect(call).toHaveBeenLastCalledWith(`${at}/link`, { method: "POST" });
+    await partner.partnerRevokeCenterCalendarLink("demo");
+    expect(call).toHaveBeenLastCalledWith(`${at}/link`, { method: "DELETE" });
+    await partner.partnerDisconnectCenterCalendar("demo");
+    expect(call).toHaveBeenLastCalledWith(at, { method: "DELETE" });
+    await partner.partnerRefreshCenterCalendar("demo");
+    expect(call).toHaveBeenLastCalledWith(`${at}/refresh`, { method: "POST" });
+    expect(Object.keys(partner).filter((k) => /Calendars|SetCenterCalendar|ChooseCenter|Connect/.test(k))).toEqual([]);
+  });
+});
+
+describe("Acciones del calendario del centro, en Negocio", () => {
+  const input = { ref: "demo" };
+  const all = () => [
+    actions.partnerCenterCalendarLinkAction,
+    actions.revokePartnerCenterCalendarLinkAction,
+    actions.disconnectPartnerCenterCalendarAction,
+    actions.refreshPartnerCenterCalendarAction,
+  ];
+
+  it("llegan con el cliente, y Negocio se relee", async () => {
+    api.partnerCenterCalendarLink.mockResolvedValue({ url: "https://console.test/connect/calendar/c", expires_at: "2026-12-16T10:00:00Z" });
+    expect(await actions.partnerCenterCalendarLinkAction(input)).toMatchObject({ ok: true, data: { url: "https://console.test/connect/calendar/c" } });
+    expect(api.partnerCenterCalendarLink).toHaveBeenCalledWith("demo");
+    api.partnerRevokeCenterCalendarLink.mockResolvedValue(null);
+    await actions.revokePartnerCenterCalendarLinkAction(input);
+    expect(api.partnerRevokeCenterCalendarLink).toHaveBeenCalledWith("demo");
+    api.partnerDisconnectCenterCalendar.mockResolvedValue(null);
+    await actions.disconnectPartnerCenterCalendarAction(input);
+    expect(api.partnerDisconnectCenterCalendar).toHaveBeenCalledWith("demo");
+    api.partnerRefreshCenterCalendar.mockResolvedValue({ status: "pending" });
+    expect(await actions.refreshPartnerCenterCalendarAction(input)).toMatchObject({ ok: true, data: { status: "pending" } });
+    expect(api.partnerRefreshCenterCalendar).toHaveBeenCalledWith("demo");
+    expect(h.cacheModule.revalidatePath).toHaveBeenCalledWith("/clients/demo/business");
+  });
+
+  it("los 409 llegan con su código", async () => {
+    api.partnerCenterCalendarLink.mockImplementation(() => refused(409, "calendar_already_connected"));
+    expect(await actions.partnerCenterCalendarLinkAction(input)).toMatchObject({ ok: false, status: 409, code: "calendar_already_connected" });
+  });
+
+  it("una referencia que no es de un cliente no sale hacia la API", async () => {
+    for (const act of all()) await expect(act({ ref: "no vale/../x" })).rejects.toThrow();
+    expect(api.partnerCenterCalendarLink).not.toHaveBeenCalled();
+  });
+
+  it("el analista no tiene ninguna de las cuatro", async () => {
+    h.setRole("analyst");
+    for (const act of all()) expect(await act(input)).toMatchObject({ ok: false, status: 403 });
+    expect(api.partnerCenterCalendarLink).not.toHaveBeenCalled();
+    expect(api.partnerRevokeCenterCalendarLink).not.toHaveBeenCalled();
+    expect(api.partnerDisconnectCenterCalendar).not.toHaveBeenCalled();
+    expect(api.partnerRefreshCenterCalendar).not.toHaveBeenCalled();
   });
 });
 
