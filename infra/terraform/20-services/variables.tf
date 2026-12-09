@@ -254,10 +254,11 @@ variable "log_router_image" {
   description = <<-EOT
     Imagen del enrutador: la ``init`` de aws-for-fluent-bit, copia regional de
     AWS (parámetro público de SSM ``/aws/service/aws-for-fluent-bit/``). Fijada
-    por versión, nunca ``stable``. Apache-2.0.
+    por versión y por digest (leído con ``ecr describe-images`` el 2026-12-09),
+    nunca ``stable``. Apache-2.0.
   EOT
   type        = string
-  default     = "146576467002.dkr.ecr.eu-south-2.amazonaws.com/aws-for-fluent-bit:init-3.5.11"
+  default     = "146576467002.dkr.ecr.eu-south-2.amazonaws.com/aws-for-fluent-bit:init-3.5.11@sha256:fbc2092be7e3a455a89d091a7cc2af3a8429b07e6d134e97d43b2cae7b48c893"
 }
 
 variable "log_router_memory" {

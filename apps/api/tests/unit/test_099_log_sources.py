@@ -109,7 +109,11 @@ def test_the_router_image_is_pinned() -> None:
     variable = _block(_read("variables.tf"), 'variable "log_router_image"')
     default = re.search(r'default\s*=\s*"([^"]+)"', variable)
     assert default
-    assert re.search(r"aws-for-fluent-bit:init-\d+\.\d+\.\d+$", default.group(1)), default.group(1)
+    # Versión y digest: una etiqueta se puede volver a publicar; el digest no
+    # (revisión de seguridad del 2026-12-09).
+    assert re.search(
+        r"aws-for-fluent-bit:init-\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$", default.group(1)
+    ), default.group(1)
 
 
 def test_the_datadog_key_only_arrives_from_its_secret() -> None:

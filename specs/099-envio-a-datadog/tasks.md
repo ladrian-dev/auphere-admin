@@ -10,7 +10,7 @@
 
 ## Fase 1: preparación
 
-- [ ] T001 Citar las licencias en `research.md`: R17 (`aws-for-fluent-bit`, Apache-2.0) y R21 (proveedor de Datadog, MPL-2.0, herramienta). Comprobar que ninguna es AGPL. _Requisitos: constitución §VIII_
+- [X] T001 Citar las licencias en `research.md`: R17 (`aws-for-fluent-bit`, Apache-2.0) y R21 (proveedor de Datadog, MPL-2.0, herramienta). Comprobar que ninguna es AGPL. _Requisitos: constitución §VIII_
 - [X] T002 Preguntar a Luis por el punto 6 de la spec: ¿hay en staging pruebas con personas reales? Anotar la respuesta en `spec.md`. Si las hay, la puerta 11.2 vale también para staging. _Requisitos: 11.1, 11.2_
   - **2026-12-09:** solo el equipo de Auphere ha hecho pruebas en staging. La puerta 11.2 no vale para staging.
 
@@ -168,7 +168,7 @@ Ningún hallazgo crítico ni alto.
 **Abiertos, antes de prod:**
 - un secreto de Datadog que falte o no sea JSON impide arrancar las siete fuentes, también `migrate`. La rotación debe mantener `{"DD_API_KEY": …}`, y conviene una alarma de tareas que no arrancan;
 - el estado de `50-datadog` guarda tres claves. Conviene una clave de aplicación con permisos acotados, y Firehose con su propio secreto `{"api_key": …}`;
-- la imagen del enrutador está fijada por etiqueta, no por digest;
+- ~~la imagen del enrutador está fijada por etiqueta, no por digest~~: fijada por digest el 2026-12-09;
 - la lista de etiquetas permitidas no se aplica a las métricas automáticas de FastAPI y SQLAlchemy: falta una `View` del SDK.
 
 ## Dependencias
