@@ -118,8 +118,8 @@
   - **Aplicada el 2026-12-09 en `shared`, con `-target` sobre la cuenta y la política** (crea también el bucket del archivo). El primer `apply` falló con 400: la API exige `resource_types` en cada filtro por etiquetas; va `["*"]`, con su prueba. Falta la comprobación de quickstart §2 (métricas de eu-south-2 en Datadog) antes de marcarla.
 - [X] T027 [US5] `10-data/aurora.tf`: los parámetros y el grupo importado con 1 día. `apply` en staging, con la comprobación de quickstart §3. _Requisitos: 7.5, 7.7_
   - **Aplicada en staging el 2026-12-09** con `-target` (sin la regla `expire-media`): los tres parámetros con `Source = user` y el grupo importado con 1 día. Falta la consulta lenta de prueba (quickstart §3).
-- [ ] T028 [US5] `50-datadog/firehose_aurora.tf`, con `apply` en staging. Si Firehose no admite el destino, aplicar la alternativa de R14 (no se envían, el grupo pasa a 7 días). _Requisitos: 7.6_
-  - **Parada a propósito (2026-12-09):** mandaría logs de Aurora sin índice propio y antes de T002.
+- [X] T028 [US5] `50-datadog/firehose_aurora.tf`, con `apply` en staging. Si Firehose no admite el destino, aplicar la alternativa de R14 (no se envían, el grupo pasa a 7 días). _Requisitos: 7.6_
+  - **Aplicada en staging el 2026-12-09** tras T002 y los índices. El flujo `nexus-staging-aurora-to-datadog` está activo desde eu-south-2 (R14 resuelto, sin alternativa) y entregó el 100 %. En Datadog llegó la línea de control de CloudWatch con `service:aurora`. Falta ver una línea real de Aurora sin `DETAIL: parameters` (quickstart §3, con T027).
 
 ## Fase 8: Historia 6, métricas desde logs (P3)
 
