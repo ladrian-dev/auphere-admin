@@ -26,8 +26,8 @@ No hay tablas nuevas. Lo que esta spec fija son listas cerradas: qué se envía,
 
 | Índice | Filtro | Retención | Cuota diaria | Exclusiones |
 |---|---|---|---|---|
-| `nexus-prod` | `env:prod` | 30 días | 150.000 eventos | ninguna al principio |
-| `nexus-staging` | `env:staging` | 7 días | 50.000 eventos | ninguna al principio |
+| `nexus-prod` | `env:prod` | 15 días | 150.000 eventos | ninguna al principio |
+| `nexus-staging` | `env:staging` | 15 días | 50.000 eventos | ninguna al principio |
 
 - **Cuotas.** Prod escribe unas 17.000 líneas al día tras la 096, en el ritmo del 2026-12-08, y staging menos. La cuota es unas 9 veces el volumen: deja margen para un pico real y corta un bucle de errores antes de que se coma el mes. El techo de ADR-051 (120 US$) aguanta prod a cuota llena durante 30 días.
 - **Exclusiones.** Ninguna al principio: la 096 ya quitó el ruido. Si una semana de datos señala una fuente de bajo valor, se añade con su porqué (criterio 3.4).

@@ -87,13 +87,13 @@ Como responsable de Auphere, quiero que Datadog guarde cada log el tiempo decidi
 
 **Prueba independiente**:
 - Una línea de prueba con un teléfono y un correo llega a Datadog con los dos tapados.
-- El índice de staging guarda 7 días y el de prod 30.
+- Los dos índices guardan 15 días, la retención del contrato (enmienda del 2026-12-09: Datadog rechazó 7 y 30, y Luis eligió la del contrato).
 - Cada índice tiene su cuota diaria.
 - El archivo en S3 recibe los logs.
 
 **Escenarios de aceptación**:
 
-1. **Dado** un log de staging, **cuando** se indexa, **entonces** se guarda 7 días; uno de prod, 30. Los dos se archivan 12 meses en S3, en eu-south-2.
+1. **Dado** un log de staging, **cuando** se indexa, **entonces** se guarda 15 días, igual que uno de prod. Los dos se archivan 12 meses en S3, en eu-south-2.
 2. **Dado** un índice que alcanza su cuota del día, **cuando** llegan más líneas, **entonces** dejan de indexarse, pero se siguen archivando y siguen contando para las métricas desde logs.
 3. **Dado** un log que lleva un teléfono, un correo, un IBAN, una tarjeta o una clave de API, **cuando** entra, **entonces** el escáner lo tapa antes de indexarlo.
 
@@ -208,7 +208,7 @@ Como operador, quiero contar en Datadog, sin tocar el código, las peticiones po
 
 #### Criterios de aceptación
 
-1. El sistema DEBE indexar los logs de prod 30 días y los de staging 7.
+1. El sistema DEBE indexar los logs de prod y los de staging 15 días, la retención del contrato.
 2. El sistema DEBE archivar todos los logs enviados durante 12 meses, en un bucket de S3 de eu-south-2 que solo puedan escribir Datadog y Terraform, y DEBE poder rehidratarlos.
 3. El sistema DEBE poner a cada índice una cuota diaria de eventos, fijada en el plan a partir del volumen medido y del techo de ADR-051.
 4. El sistema DEBE excluir del índice, sin dejar de archivarlas, las líneas que el plan declare de bajo valor. Cada exclusión DEBE estar escrita con su porqué.

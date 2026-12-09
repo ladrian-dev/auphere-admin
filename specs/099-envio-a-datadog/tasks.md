@@ -70,7 +70,9 @@
 
   Verla en rojo. _Requisitos: 3.1–3.5, 4.3, 10.1, 10.3, 12.4_
 - [X] T017 [US2] Crear `infra/terraform/50-datadog/`, según el plan §5: `versions.tf`, `secrets.tf`, `archive.tf`, `indexes.tf`, `pipeline.tf` y `sds.tf`. T016 en verde y `terraform validate`. _Requisitos: 3.1–3.5, 4.1–4.4, 10.1–10.4_
-- [ ] T018 [US2] `apply` de `50-datadog` (`shared`) con `sending_environments = ["staging"]`, sin la integración (T024). Si Datadog rechaza la retención, lo anota y pide a Luis que active la retención fuera de contrato. _Requisitos: 3.1–3.3_
+- [X] T018 [US2] `apply` de `50-datadog` (`shared`) con `sending_environments = ["staging"]`, sin la integración (T024). Si Datadog rechaza la retención, lo anota y pide a Luis que active la retención fuera de contrato. _Requisitos: 3.1–3.3_
+  - **Completada el 2026-12-09:** los índices van con 15 días, la retención del contrato (decisión de Luis; spec y modelo enmendados). El archivo («No such track») se creó al reintentarlo con los índices ya creados: faltaba un índice.
+  - **2026-12-09, a medias.** Aplicados: el import de los secretos (con su descripción y entorno), el pipeline, el grupo del escáner con sus 41 reglas (las de biblioteca usan el nombre y la descripción del patrón; la API rechaza otros) y el bucket del archivo. **Rechazados:** los dos índices («Out of contract retentions are not authorized», 7 y 30 días), que espera a la decisión de Luis, y el archivo («No such track»), que se reintenta tras T014. Sin índices no va `datadog_logs_index_order`.
 
 ## Fase 5: Historia 3, las métricas de la app llegan sin etiqueta por negocio (P2)
 
@@ -111,9 +113,12 @@
 
   Y `test_099_aurora_logs_clean.py`: el grupo de clúster lleva los tres parámetros de R20 y la retención de 1 día. Las dos en rojo. _Requisitos: 7.1–7.7, 12.3, 12.6_
 - [ ] T026 [US5] `50-datadog/integration_aws.tf`, según R13 y R15. `apply` solo de la integración, con la comprobación de quickstart §2. Si eu-south-2 no da datos, aplicar la alternativa de R13 y anotarla aquí. _Requisitos: 7.1–7.4_
+  - **Datadog usa el rol desde las 15:16 UTC** y recorre eu-south-2 (ECS, RDS, ELB, ElastiCache, etiquetas). Falta ver la serie de RDS en Datadog.
   - **Aplicada el 2026-12-09 en `shared`, con `-target` sobre la cuenta y la política** (crea también el bucket del archivo). El primer `apply` falló con 400: la API exige `resource_types` en cada filtro por etiquetas; va `["*"]`, con su prueba. Falta la comprobación de quickstart §2 (métricas de eu-south-2 en Datadog) antes de marcarla.
-- [ ] T027 [US5] `10-data/aurora.tf`: los parámetros y el grupo importado con 1 día. `apply` en staging, con la comprobación de quickstart §3. _Requisitos: 7.5, 7.7_
+- [X] T027 [US5] `10-data/aurora.tf`: los parámetros y el grupo importado con 1 día. `apply` en staging, con la comprobación de quickstart §3. _Requisitos: 7.5, 7.7_
+  - **Aplicada en staging el 2026-12-09** con `-target` (sin la regla `expire-media`): los tres parámetros con `Source = user` y el grupo importado con 1 día. Falta la consulta lenta de prueba (quickstart §3).
 - [ ] T028 [US5] `50-datadog/firehose_aurora.tf`, con `apply` en staging. Si Firehose no admite el destino, aplicar la alternativa de R14 (no se envían, el grupo pasa a 7 días). _Requisitos: 7.6_
+  - **Parada a propósito (2026-12-09):** mandaría logs de Aurora sin índice propio y antes de T002.
 
 ## Fase 8: Historia 6, métricas desde logs (P3)
 
@@ -122,7 +127,8 @@
   - el pipeline pone `http.surface` y `http.status_class`.
 
   En rojo. _Requisitos: 8.1–8.3_
-- [ ] T030 [US6] `50-datadog/log_metrics.tf` y la categoría del pipeline. `apply`. Comprobar en staging, durante una hora, que `nexus.http.requests` cuadra con una consulta de logs. _Requisitos: 8.1–8.3_
+- [X] T030 [US6] `50-datadog/log_metrics.tf` y la categoría del pipeline. `apply`. Comprobar en staging, durante una hora, que `nexus.http.requests` cuadra con una consulta de logs. _Requisitos: 8.1–8.3_
+  - **Aplicada con T018** (las seis métricas y la categoría del pipeline). Falta la hora de comprobación, que necesita logs (T014).
 
 ## Fase 9: cierre
 

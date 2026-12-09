@@ -19,8 +19,8 @@ SECRETS = {"nexus/staging/datadog", "nexus/prod/datadog", "nexus/shared/datadog-
 
 # data-model.md §2.
 INDEXES = {
-    "nexus-prod": {"query": "env:prod", "retention_days": 30, "daily_limit": 150000},
-    "nexus-staging": {"query": "env:staging", "retention_days": 7, "daily_limit": 50000},
+    "nexus-prod": {"query": "env:prod", "retention_days": 15, "daily_limit": 150000},
+    "nexus-staging": {"query": "env:staging", "retention_days": 15, "daily_limit": 50000},
 }
 
 # data-model.md §4: lo que el escáner tiene que tapar, como prefijo de la clave
@@ -360,3 +360,11 @@ def test_every_tag_filter_names_its_resource_types() -> None:
     primer ``apply``, 2026-12-09): ``["*"]`` filtra todos los del servicio."""
     body = _block(_read("integration_aws.tf"), 'dynamic "resource_type_tag_filters"')
     assert _attr(body, "resource_types") == '["*"]', body
+
+
+def test_importing_the_secrets_keeps_their_description_and_environment() -> None:
+    """El primer plan real (2026-12-09) borraba la descripción de los tres
+    secretos y cambiaba su ``Environment`` a ``shared``: el import no los toca."""
+    body = _block(_read("secrets.tf"), 'resource "aws_secretsmanager_secret" "datadog"')
+    assert _attr(body, "description") is not None, body
+    assert "Environment" in body, body

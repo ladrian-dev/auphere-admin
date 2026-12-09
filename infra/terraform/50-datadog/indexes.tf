@@ -28,7 +28,9 @@ resource "datadog_logs_index" "prod" {
     query = "env:prod"
   }
 
-  retention_days = 30
+  # 15 días, la retención del contrato: Datadog rechaza 30 y 7 («Out of
+  # contract retentions», 2026-12-09) y Luis eligió no pagarlas aparte.
+  retention_days = 15
   daily_limit    = 150000
 }
 
@@ -39,7 +41,7 @@ resource "datadog_logs_index" "staging" {
     query = "env:staging"
   }
 
-  retention_days = 7
+  retention_days = 15
   daily_limit    = 50000
 
   lifecycle {
