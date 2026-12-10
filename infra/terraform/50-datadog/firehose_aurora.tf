@@ -135,6 +135,12 @@ data "aws_iam_policy_document" "firehose_aurora" {
   }
 
   statement {
+    sid       = "ReadDatadogKey"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.datadog["firehose-${each.key}"].arn]
+  }
+
+  statement {
     sid       = "WriteDeliveryErrors"
     actions   = ["logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.firehose_aurora[each.key].arn}:*"]
@@ -163,14 +169,17 @@ resource "aws_kinesis_firehose_delivery_stream" "aurora" {
   }
 
   http_endpoint_configuration {
-    name = "Datadog EU1"
-    url  = "https://aws-kinesis-http-intake.logs.datadoghq.eu/v1/input"
-    # La clave del entorno, leída del secreto (secrets.tf). Firehose también
-    # sabe leer un secreto él solo, pero lo quiere con la forma
-    # `{"api_key": …}`, y el nuestro es `{"DD_API_KEY": …}`: queda en el
-    # estado, como las del proveedor (R10).
-    access_key = jsondecode(data.aws_secretsmanager_secret_version.datadog_env[each.key].secret_string)["DD_API_KEY"]
-    role_arn   = aws_iam_role.firehose_aurora[each.key].arn
+    name     = "Datadog EU1"
+    url      = "https://aws-kinesis-http-intake.logs.datadoghq.eu/v1/input"
+    role_arn = aws_iam_role.firehose_aurora[each.key].arn
+
+    # La clave la lee Firehose de su propio secreto en cada entrega (T036): no
+    # pasa por Terraform ni queda en el estado. Ver secrets.tf.
+    secrets_manager_configuration {
+      enabled    = true
+      secret_arn = aws_secretsmanager_secret.datadog["firehose-${each.key}"].arn
+      role_arn   = aws_iam_role.firehose_aurora[each.key].arn
+    }
 
     # 2 MiB es lo que recomienda Datadog; con 60 s, un lote pequeño no espera
     # más de un minuto.

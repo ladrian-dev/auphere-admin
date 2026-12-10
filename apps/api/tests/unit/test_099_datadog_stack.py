@@ -14,8 +14,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 STACK = ROOT / "infra" / "terraform" / "50-datadog"
 
-# R10: los tres secretos del paso 0. Terraform los adopta, nunca su valor.
-SECRETS = {"nexus/staging/datadog", "nexus/prod/datadog", "nexus/shared/datadog-terraform"}
+# R10: los tres secretos del paso 0, y el de Firehose de cada entorno que manda
+# (T036). Terraform los adopta, nunca su valor.
+SECRETS = {
+    "nexus/staging/datadog",
+    "nexus/prod/datadog",
+    "nexus/shared/datadog-terraform",
+}
+FIREHOSE_SECRET = "nexus/${env}/datadog-firehose"
 
 # data-model.md §2.
 INDEXES = {
@@ -147,6 +153,7 @@ def test_the_three_secrets_are_imported_without_their_values() -> None:
     secrets = _read("secrets.tf")
     names = set(re.findall(r'"(nexus/(?:staging|prod|shared)/datadog[a-z-]*)"', secrets))
     assert names >= SECRETS, names
+    assert f'"{FIREHOSE_SECRET}"' in secrets, "falta el secreto propio de Firehose"
     imports = _blocks(secrets, r"\bimport")
     assert imports, "faltan los bloques import"
     assert all(re.search(r"to\s*=\s*aws_secretsmanager_secret\.", b) for b in imports)
@@ -156,8 +163,10 @@ def test_the_three_secrets_are_imported_without_their_values() -> None:
     assert "secret_string =" not in re.sub(r"\.secret_string\b", "", every)
 
 
-def test_the_provider_reads_its_keys_from_the_secrets() -> None:
-    """R10: el proveedor lee las claves por data source; nadie las teclea."""
+def test_the_provider_reads_its_keys_without_keeping_them_in_the_state() -> None:
+    """R10 y T036 (hallazgo de /cso): el proveedor lee las claves de Secrets
+    Manager con un recurso efímero, que Terraform no guarda en el plan ni en el
+    estado. Un ``data`` las dejaba en el estado en claro."""
     every = _all_tf()
     provider = _block(every, r'provider\s+"datadog"')
     assert re.search(r'api_url\s*=\s*"https://api\.datadoghq\.eu/"', provider)
@@ -165,16 +174,32 @@ def test_the_provider_reads_its_keys_from_the_secrets() -> None:
         value = _attr(provider, attr)
         assert value, f"falta {attr}"
         match = re.fullmatch(
-            r"jsondecode\(data\.aws_secretsmanager_secret_version\.(\w+)\.secret_string\)"
+            r"jsondecode\(ephemeral\.aws_secretsmanager_secret_version\.(\w+)\.secret_string\)"
             rf'\["{field}"\]',
             value,
         )
         assert match, (attr, value)
-        data = _block(every, rf'data\s+"aws_secretsmanager_secret_version"\s+"{match.group(1)}"')
-        # Por nombre, no por el recurso importado: así se lee en el plan.
-        assert re.search(r'secret_id\s*=\s*"nexus/(prod/datadog|shared/datadog-terraform)"', data)
-    app = _block(every, r'data\s+"aws_secretsmanager_secret_version"\s+"datadog_app_key"')
+        ephemeral = _block(
+            every, rf'ephemeral\s+"aws_secretsmanager_secret_version"\s+"{match.group(1)}"'
+        )
+        assert re.search(
+            r'secret_id\s*=\s*"nexus/(prod/datadog|shared/datadog-terraform)"', ephemeral
+        )
+    app = _block(every, r'ephemeral\s+"aws_secretsmanager_secret_version"\s+"datadog_app_key"')
     assert '"nexus/shared/datadog-terraform"' in app
+
+
+def test_no_secret_value_lands_in_the_state() -> None:
+    """T036: ningún ``data`` lee el valor de un secreto (quedaría en el estado),
+    y los recursos efímeros piden Terraform 1.10, también en la tubería."""
+    every = _all_tf()
+    assert not re.search(r'data\s+"aws_secretsmanager_secret_version"', every)
+    versions = _read("versions.tf")
+    required = re.search(r'required_version\s*=\s*">=\s*(\d+)\.(\d+)"', versions)
+    assert required and (int(required.group(1)), int(required.group(2))) >= (1, 10), required
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    pinned = re.findall(r'terraform_version:\s*"(\d+)\.(\d+)\.\d+"', ci)
+    assert pinned and all((int(a), int(b)) >= (1, 10) for a, b in pinned), pinned
 
 
 def test_the_indexes_keep_what_the_data_model_says() -> None:
@@ -265,15 +290,24 @@ def test_no_key_is_written_in_the_stack() -> None:
             assert not re.search(rf'\b{name}\s*=\s*"', text), (path.name, name)
 
 
-def test_the_aurora_stream_takes_its_key_from_its_environment_secret() -> None:
-    """Criterio 10.1: Firehose lleva la clave del entorno, leída del secreto."""
+def test_the_aurora_stream_reads_its_key_from_its_own_secret() -> None:
+    """Criterio 10.1 y T036: Firehose lee la clave de su propio secreto
+    (``{"api_key": …}``, la forma que pide) en cada entrega; la clave no pasa
+    por Terraform ni queda en el estado."""
     firehose = _read("firehose_aurora.tf")
     stream = _block(firehose, r'resource\s+"aws_kinesis_firehose_delivery_stream"\s+"\w+"')
     assert re.search(r"for_each\s*=\s*toset\(var\.sending_environments\)", stream)
+    assert "access_key" not in stream, "la clave quedaría en el estado"
+    secrets_manager = _block(stream, r"secrets_manager_configuration")
+    assert re.search(r"enabled\s*=\s*true", secrets_manager)
     assert re.search(
-        r"access_key\s*=\s*jsondecode\(data\.aws_secretsmanager_secret_version\.\w+\[each\.key\]"
-        r'\.secret_string\)\["DD_API_KEY"\]',
-        stream,
+        r'secret_arn\s*=\s*aws_secretsmanager_secret\.datadog\["firehose-\$\{each\.key\}"\]\.arn',
+        secrets_manager,
+    )
+    policy = _block(firehose, r'data\s+"aws_iam_policy_document"\s+"firehose_aurora"')
+    assert '"secretsmanager:GetSecretValue"' in policy
+    assert re.search(
+        r'aws_secretsmanager_secret\.datadog\["firehose-\$\{each\.key\}"\]\.arn', policy
     )
     assert "https://aws-kinesis-http-intake.logs.datadoghq.eu/v1/input" in stream
     # CloudWatch ya manda gzip: Firehose no comprime otra vez (R14).

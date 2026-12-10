@@ -14,7 +14,8 @@ en `specs/099-envio-a-datadog/`. Los monitores son de A3.
 | Logs de Aurora | Firehose, desde su grupo de CloudWatch | `sending_environments` (`50-datadog`) |
 
 Las dos métricas del autoescalado **no** van a Datadog: `runner` y `egress` las
-publican en CloudWatch (`Nexus/Scaling`, `nexus_api/core/scaling_metrics.py`).
+publican en CloudWatch (`Nexus/Scaling`, `nexus_api/core/scaling_metrics.py`),
+siempre con la dimensión `environment`: staging y prod comparten cuenta y región.
 
 ## Lo que nunca llega
 
@@ -36,13 +37,64 @@ En Secrets Manager, creadas a mano en el paso 0 y nunca leídas por una persona:
 | Secreto | Campo | Lo usa |
 |---|---|---|
 | `nexus/staging/datadog`, `nexus/prod/datadog` | `DD_API_KEY` | El enrutador y la app, como secreto de ECS (`valueFrom …:DD_API_KEY::`) |
-| `nexus/shared/datadog-terraform` | `DD_APP_KEY` | El proveedor de Terraform de `50-datadog` |
+| `nexus/shared/datadog-terraform` | `DD_APP_KEY` | El proveedor de Terraform de `50-datadog`. Clave con permisos acotados (T037) |
+| `nexus/<entorno>/datadog-firehose` | `api_key` | Firehose de Aurora, que lo lee en cada entrega. Repite la clave de API del entorno con la forma que pide Firehose |
 
 Un secreto que falte o no sea JSON impide arrancar las tareas (ECS resuelve los secretos antes de arrancar): una regla de `30-observability` (`task_launch.tf`) avisa por el tema de alertas de cada tarea con `TaskFailedToStart`.
 
-`50-datadog` importa los tres (el secreto, no su versión). Para rotar una clave
-se crea una versión nueva en Secrets Manager y se fuerza un despliegue: las
-tareas la leen al arrancar.
+`50-datadog` importa los secretos (el secreto, no su versión). Ninguna clave
+queda en su estado: el proveedor las lee como recursos efímeros (Terraform 1.10
+o más) y Firehose lee la suya del secreto (T036). Las versiones antiguas del
+estado, de antes del 2026-12-10, sí guardan las claves de entonces: por eso se
+revocaron (T037).
+
+Para rotar la clave de API de un entorno se crea en Datadog una nueva, se pone
+en **los dos** secretos del entorno (`DD_API_KEY` y `api_key`), se fuerza un
+despliegue de sus servicios (las tareas la leen al arrancar) y solo entonces se
+revoca la antigua. Firehose coge la nueva solo. Ninguno de estos pasos muestra
+el valor: se lee con `read -s` y se escribe con `jq`.
+
+### Crear y rotar las claves sin verlas (T037)
+
+En Datadog EU1, *Organization Settings*. Cada clave se copia del navegador y se
+pega en `read -s`, que no la enseña ni la deja en el historial.
+
+1. **Clave de aplicación de Terraform.** *Service Accounts* → `nexus-terraform`
+   → *New Key*, con estos permisos (se pueden cambiar después; si un `apply`
+   da 403, el error dice cuál falta):
+   `aws_configuration_read`, `aws_configuration_edit`, `aws_configurations_manage`,
+   `logs_modify_indexes`, `logs_write_exclusion_filters`, `logs_write_archives`,
+   `logs_read_archives`, `logs_write_pipelines`, `logs_write_processors`,
+   `logs_generate_metrics`, `logs_read_data`, `data_scanner_read`,
+   `data_scanner_write`, `monitors_read`, `monitors_write`, `monitors_downtime`,
+   `slos_read`, `slos_write`, `dashboards_read`, `dashboards_write`,
+   `error_tracking_read`.
+
+   ```bash
+   read -s DD_KEY && jq -n --arg k "$DD_KEY" '{DD_APP_KEY:$k}' | AWS_PROFILE=nexus aws --region eu-south-2 secretsmanager put-secret-value --secret-id nexus/shared/datadog-terraform --secret-string file:///dev/stdin && unset DD_KEY
+   ```
+
+2. **Clave de API de staging**, nueva (*API Keys* → *New Key*). Va a los dos
+   secretos de staging; el de Firehose se crea la primera vez y después se
+   actualiza con `put-secret-value`:
+
+   ```bash
+   read -s DD_KEY && jq -n --arg k "$DD_KEY" '{DD_API_KEY:$k}' | AWS_PROFILE=nexus aws --region eu-south-2 secretsmanager put-secret-value --secret-id nexus/staging/datadog --secret-string file:///dev/stdin && jq -n --arg k "$DD_KEY" '{api_key:$k}' | AWS_PROFILE=nexus aws --region eu-south-2 secretsmanager create-secret --name nexus/staging/datadog-firehose --description 'Clave de API de Datadog de staging con la forma que pide Firehose ({"api_key": ...}). Se carga a mano; la lee Firehose.' --tags Key=Environment,Value=staging Key=ManagedBy,Value=manual --secret-string file:///dev/stdin && unset DD_KEY
+   ```
+
+3. **Clave de API de prod**, nueva. Prod aún no manda nada; su secreto de
+   Firehose se crea en T035, antes de que prod entre en `sending_environments`.
+
+   ```bash
+   read -s DD_KEY && jq -n --arg k "$DD_KEY" '{DD_API_KEY:$k}' | AWS_PROFILE=nexus aws --region eu-south-2 secretsmanager put-secret-value --secret-id nexus/prod/datadog --secret-string file:///dev/stdin && unset DD_KEY
+   ```
+
+4. `apply` de `50-datadog` (importa el secreto de Firehose y lo usa) y
+   despliegue forzado de los servicios de staging.
+5. Comprobado que staging y Firehose siguen entregando, **revocar en Datadog las
+   tres claves antiguas** (`nexus-staging`, `nexus-prod` y la de aplicación
+   anterior de `nexus-terraform`): siguen en las versiones del estado de antes
+   del 2026-12-10.
 
 ## Aplicar
 
