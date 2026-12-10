@@ -1,8 +1,9 @@
 # Task definitions (WP-24). Dos imágenes, cuatro servicios: runner /
 # scheduler / egress son ``nexus-worker`` con command distinto — el mismo
-# patrón que infra/railway/*.toml. Cada task lleva un sidecar ADOT que
-# recibe OTLP de la app y lo exporta a CloudWatch EMF (namespace ``Nexus``),
-# que es de donde leen las políticas de autoescalado y las alarmas.
+# patrón que infra/railway/*.toml. Spec 099 (T024): sin sidecar ADOT. Las
+# métricas de la app van directas a Datadog (``datadog_app_metrics``), y las
+# dos del autoescalado las publica la app en ``Nexus/Scaling``
+# (scaling_metrics.tf).
 
 locals {
   sizing = {
@@ -67,17 +68,6 @@ locals {
     # sin prepared statements compartidos. Inofensivo si la URL fuera
     # directa (solo pierde el cache de statements).
     { name = "NEXUS_DB_TRANSACTION_POOLING", value = "true" },
-    { name = "NEXUS_OTEL_ENABLED", value = "true" },
-    { name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = "http://127.0.0.1:4318" },
-    # Trazas apagadas (2026-11-11). Nadie las consulta y el 98 % eran spans
-    # raíz sueltos de SELECT y Valkey de los procesos de fondo: 214 k trazas
-    # al día y ~31 USD/mes de X-Ray sin que nadie las leyera. La regla de
-    # muestreo de X-Ray (`nexus-base`, 30-observability) no servía: el SDK no
-    # la consulta y, sin esta variable, usa `parentbased_always_on`.
-    # Las métricas (turn_latency_ms, colas, p95, autoescalado) no dependen de
-    # esto: se registran aparte y viajan por el pipeline `metrics`.
-    # Volver a encenderlas es borrar esta línea y aplicar.
-    { name = "OTEL_TRACES_SAMPLER", value = "always_off" },
     # Los dos ajustes que hacen MEDIBLES en CloudWatch los SLI del plan.
     # Por defecto el SDK exporta acumulativo y con histogramas de buckets
     # explícitos, y así:
@@ -193,112 +183,6 @@ locals {
     },
   ] : []
 
-  # OTLP → EMF. dimension_rollup NoDimensionRollup: queremos exactamente
-  # las series con dimensión ``stream`` que usan autoescalado y alarmas,
-  # no el producto cartesiano de rollups.
-  #
-  # ``metric_declarations`` NO es opcional aquí, es el contrato: sin ellas
-  # el exportador añade por su cuenta una dimensión ``OTelLib`` a TODAS las
-  # series. En CloudWatch la identidad de una métrica es su conjunto EXACTO
-  # de dimensiones, así que una política que pide ``{stream}`` no encuentra
-  # una serie publicada como ``{stream, OTelLib}``: el autoescalado del
-  # runner y la alarma de cola llevaban desde el primer despliegue mirando
-  # a una métrica sin datos (y la alarma, con ``notBreaching``, sin poder
-  # dispararse jamás). Verificado con ``list-metrics`` el 2026-08-09.
-  #
-  # Cada entrada declara el conjunto de dimensiones EXPORTADO — y solo se
-  # exporta lo declarado, lo que además evita pagar por series que nadie
-  # consulta. Fuera va deliberadamente ``tenant``: a escala de plataforma
-  # es una serie por cliente y por métrica; ese corte es trabajo del WP de
-  # Grafana/Langfuse self-hosted (D8), no de CloudWatch.
-  adot_config = yamlencode({
-    receivers = {
-      otlp = {
-        protocols = {
-          grpc = { endpoint = "127.0.0.1:4317" }
-          http = { endpoint = "127.0.0.1:4318" }
-        }
-      }
-    }
-    processors = {
-      batch = {}
-    }
-    exporters = {
-      awsemf = {
-        namespace                        = "Nexus"
-        region                           = var.region
-        log_group_name                   = "/nexus/${terraform.workspace}/emf"
-        dimension_rollup_option          = "NoDimensionRollup"
-        resource_to_telemetry_conversion = { enabled = false }
-
-        metric_declarations = [
-          # Sin dimensiones: los SLI agregados del plan y el gauge del que
-          # autoescala egress (su política declara la métrica sin
-          # dimensiones — ver autoscaling.tf).
-          {
-            dimensions = [[]]
-            metric_name_selectors = [
-              "turn_latency_ms",
-              "turn_errors_total",
-              "llm_call_ms",
-              "outbound_pending_messages",
-              "outbound_oldest_pending_seconds",
-            ]
-          },
-          # Cola de entrada por tier (WP-10): autoescalado del runner y
-          # alarma de cola envejecida.
-          {
-            dimensions            = [["stream"]]
-            metric_name_selectors = ["queue_lag_entries", "queue_oldest_pending_seconds"]
-          },
-          {
-            dimensions            = [["provider"]]
-            metric_name_selectors = ["webhook_ack_ms", "outbound_delivery_ms"]
-          },
-          # Dónde falla un turno, y por qué rebota Meta.
-          {
-            dimensions            = [["stage"]]
-            metric_name_selectors = ["turn_errors_total"]
-          },
-          {
-            dimensions            = [["code"]]
-            metric_name_selectors = ["meta_send_failures_total"]
-          },
-          # ``type`` es lo que hace derivable el ratio de cache read.
-          {
-            dimensions            = [["type"], ["model"]]
-            metric_name_selectors = ["llm_tokens_total"]
-          },
-          {
-            dimensions            = [["pool.name", "state"]]
-            metric_name_selectors = ["db.client.connections.usage"]
-          },
-        ]
-      }
-      awsxray = {
-        region = var.region
-      }
-    }
-    service = {
-      pipelines = {
-        metrics = {
-          receivers  = ["otlp"]
-          processors = ["batch"]
-          exporters  = ["awsemf"]
-        }
-        # Sin este pipeline los spans OTLP de la app reciben 404 del
-        # collector (visto en el primer despliegue). Se queda aunque las
-        # trazas estén apagadas (OTEL_TRACES_SAMPLER=always_off, arriba):
-        # así volver a encenderlas es cambiar una sola variable.
-        traces = {
-          receivers  = ["otlp"]
-          processors = ["batch"]
-          exporters  = ["awsxray"]
-        }
-      }
-    }
-  })
-
   app_base = {
     for svc in local.services : svc => {
       name        = svc
@@ -308,25 +192,6 @@ locals {
       secrets     = concat(local.secrets, contains(["api", "runner"], svc) ? local.partner_keys_secret : [])
       # Spec 099: ``awslogs``, o el enrutador con ``log_router_enabled``.
       logConfiguration = local.log_configuration[svc]
-    }
-  }
-
-  adot_sidecar = {
-    for svc in local.services : svc => {
-      name      = "adot"
-      image     = var.adot_image
-      essential = false # si el collector cae, el servicio sigue; solo se pierden métricas
-      environment = [
-        { name = "AOT_CONFIG_CONTENT", value = local.adot_config },
-      ]
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.service[svc].name
-          "awslogs-region"        = var.region
-          "awslogs-stream-prefix" = "adot"
-        }
-      }
     }
   }
 
@@ -361,7 +226,6 @@ locals {
           startPeriod = 20
         }
       }),
-      local.adot_sidecar["api"],
     ], local.log_router_containers["api"])
     runner = concat([
       merge(local.app_base["runner"], {
@@ -377,11 +241,9 @@ locals {
         )
         secrets = concat(local.app_base["runner"].secrets, local.renderer_runner_secrets)
       }),
-      local.adot_sidecar["runner"],
     ], local.log_router_containers["runner"])
     scheduler = concat([
       merge(local.app_base["scheduler"], { command = ["nexus-scheduler"] }),
-      local.adot_sidecar["scheduler"],
     ], local.log_router_containers["scheduler"])
     egress = concat([
       merge(local.app_base["egress"], {
@@ -392,14 +254,12 @@ locals {
           [{ name = "NEXUS_SCALING_METRICS", value = "true" }],
         )
       }),
-      local.adot_sidecar["egress"],
     ], local.log_router_containers["egress"])
     # WP-18: ingesta de consumo. Servicio propio y no una tarea del runner
     # porque escribe en una tabla de FACTURACIÓN: no debe competir por los
     # slots del turno ni caerse con él.
     metering = concat([
       merge(local.app_base["metering"], { command = ["nexus-metering"] }),
-      local.adot_sidecar["metering"],
     ], local.log_router_containers["metering"])
   }
 }
@@ -409,16 +269,6 @@ resource "aws_cloudwatch_log_group" "service" {
 
   name              = "/nexus/${terraform.workspace}/${each.key}"
   retention_in_days = terraform.workspace == "prod" ? 90 : 30
-}
-
-# El collector escribe aquí el EMF del que CloudWatch extrae las métricas.
-# Lo creaba el propio collector, y por tanto SIN retención: a volumen de
-# producción (un evento EMF por exportación y por serie) es el log group
-# más caro de todos, y lo que se guarda ahí ya está en las métricas.
-# Una semana basta para depurar una serie rara.
-resource "aws_cloudwatch_log_group" "emf" {
-  name              = "/nexus/${terraform.workspace}/emf"
-  retention_in_days = 7
 }
 
 resource "aws_ecs_task_definition" "service" {

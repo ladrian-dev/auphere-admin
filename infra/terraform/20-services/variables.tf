@@ -217,12 +217,6 @@ variable "app_secret_keys" {
   ]
 }
 
-variable "adot_image" {
-  description = "Imagen del collector ADOT (sidecar OTLP→CloudWatch EMF). Pinear versión, no latest."
-  type        = string
-  default     = "public.ecr.aws/aws-observability/aws-otel-collector:v0.43.3"
-}
-
 variable "ad_measurement_tenants" {
   description = <<-EOT
     Spec 076: UUID de los tenants, separados por comas, que pueden activar los
