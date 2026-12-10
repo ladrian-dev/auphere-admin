@@ -65,3 +65,8 @@ push_secret_keys = [
   "NEXUS_APNS_KEY_ID", "NEXUS_APNS_TEAM_ID", "NEXUS_APNS_KEY_PEM",
   "NEXUS_FCM_PROJECT_ID", "NEXUS_FCM_SERVICE_ACCOUNT_JSON",
 ]
+
+# Spec 099, T033: verificación de las métricas de la app en Datadog (criterio
+# 11.3). Encendido el 2026-12-10; se apaga el 2026-12-17 como muy tarde, o
+# antes si el uso estimado ya dice si Datadog cobra por tarea.
+datadog_app_metrics = true
