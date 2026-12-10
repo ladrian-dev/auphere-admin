@@ -49,7 +49,14 @@ def test_nothing_is_published_before_the_first_measurement() -> None:
         assert client.calls == []
 
 
-def test_the_queue_age_goes_by_stream_to_its_own_namespace() -> None:
+def test_the_queue_age_goes_by_environment_and_stream_to_its_own_namespace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Enmienda del 2026-12-10: staging y prod comparten cuenta y región; sin el
+    # entorno, sus series se mezclaban y cada autoescalado leía la cola del otro.
+    from nexus_api.config import settings
+
+    monkeypatch.setattr(settings, "environment", "staging")
     otel_metrics.set_queue_lag("nexus:inbound:standard", entries=3, oldest_pending_s=12.5)
     otel_metrics.set_queue_lag("nexus:inbound:priority", entries=0, oldest_pending_s=0.0)
     client = FakeCloudWatch()
@@ -59,23 +66,36 @@ def test_the_queue_age_goes_by_stream_to_its_own_namespace() -> None:
     assert call["MetricData"] == [
         {
             "MetricName": "queue_oldest_pending_seconds",
-            "Dimensions": [{"Name": "stream", "Value": "nexus:inbound:priority"}],
+            "Dimensions": [
+                {"Name": "environment", "Value": "staging"},
+                {"Name": "stream", "Value": "nexus:inbound:priority"},
+            ],
             "Value": 0.0,
         },
         {
             "MetricName": "queue_oldest_pending_seconds",
-            "Dimensions": [{"Name": "stream", "Value": "nexus:inbound:standard"}],
+            "Dimensions": [
+                {"Name": "environment", "Value": "staging"},
+                {"Name": "stream", "Value": "nexus:inbound:standard"},
+            ],
             "Value": 12.5,
         },
     ]
 
 
-def test_the_outbound_backlog_goes_without_dimensions() -> None:
+def test_the_outbound_backlog_goes_by_environment_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from nexus_api.config import settings
+
+    monkeypatch.setattr(settings, "environment", "production")
     otel_metrics.set_outbound_backlog(pending=4, oldest_pending_s=1.0)
     client = FakeCloudWatch()
     assert asyncio.run(_publisher("outbound", client, [0.0]).publish_once()) == 1
     assert client.calls[0]["MetricData"] == [
-        {"MetricName": "outbound_pending_messages", "Value": 4.0}
+        {
+            "MetricName": "outbound_pending_messages",
+            "Dimensions": [{"Name": "environment", "Value": "production"}],
+            "Value": 4.0,
+        }
     ]
 
 

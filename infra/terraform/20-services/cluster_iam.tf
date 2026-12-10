@@ -93,31 +93,6 @@ resource "aws_iam_role" "task" {
   assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
 }
 
-# El sidecar ADOT escribe métricas EMF vía CloudWatch Logs y traces a X-Ray.
-data "aws_iam_policy_document" "adot" {
-  statement {
-    sid = "EmfAndTraces"
-    actions = [
-      "logs:CreateLogGroup",
-      "logs:CreateLogStream",
-      "logs:PutLogEvents",
-      "logs:DescribeLogGroups",
-      "logs:DescribeLogStreams",
-      "xray:PutTraceSegments",
-      "xray:PutTelemetryRecords",
-    ]
-    resources = ["*"]
-  }
-}
-
-resource "aws_iam_role_policy" "task_adot" {
-  for_each = toset(local.services)
-
-  name   = "adot-emf"
-  role   = aws_iam_role.task[each.key].id
-  policy = data.aws_iam_policy_document.adot.json
-}
-
 # ── ECS Exec en staging ────────────────────────────────────────────────
 #
 # Aurora es privada y no hay bastión: sin esto, consultar la BD o inspeccionar

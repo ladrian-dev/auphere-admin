@@ -103,6 +103,9 @@
   _Requisitos: 6.1–6.5, 12.5_
 - [X] T023 [US4] `apps/api/src/nexus_api/core/scaling_metrics.py`, arrancado desde el consumidor del `runner` y el despachador de `egress`, y la política `PutMetricData` con condición en `cluster_iam.tf`. T022 en verde, la parte unitaria. _Requisitos: 6.1–6.3, 6.5_
 - [ ] T024 [US4] Tras un día de comparación en staging (quickstart §6): `autoscaling.tf` y `30-observability/alarms.tf` pasan a `Nexus/Scaling`. Retirar `adot_sidecar`, `adot_config`, el grupo `emf`, `task_adot` y `xray.tf`, y quitar `OTEL_EXPORTER_OTLP_ENDPOINT` y `NEXUS_OTEL_ENABLED` de la tarea: el destino de Datadog está en el código (`DATADOG_OTLP_METRICS_ENDPOINT`), y con la variable las trazas buscarían un colector que ya no existe. `apply` en staging (`30-observability` con `-target`). Prueba de carga (CE-005). _Requisitos: 6.4; CE-005_
+  - **Código hecho (2026-12-10, rama `099-cierre`)**, con `test_099_without_adot.py` en rojo primero. Planes de staging en solo lectura: `20-services` (con T033) crea 6, cambia 7 y destruye 12 (el grupo `emf` y las cinco políticas `task_adot`; las seis definiciones de tarea se sustituyen); `30-observability` con `-target` cambia la alarma y destruye la regla de X-Ray. Comparación a las 16 h: las dos fuentes con los mismos `stream`; en reposo ADOT marcó dos picos de 0,08 y 1,8 s que `Nexus/Scaling` no vio. Antes del `apply`, la prueba de carga de CE-005 sobre las dos fuentes.
+  - **Enmienda del 2026-12-10, la dimensión `environment`.** Staging y prod publicaban la cola en las mismas series (misma cuenta y región, solo `stream`), con ADOT y con `Nexus/Scaling`. Una prueba de carga de 80 s en staging (entradas de un negocio inexistente que se quedaban sin acuse) se paró al verlo, antes de que escalara nada en ninguno de los dos entornos; se acusaron y borraron sus 8 entradas. Arreglo con prueba en rojo primero: `scaling_metrics` publica `environment` (`test_099_scaling_metrics.py`), y la política de `runner`, la de `egress` y `runner-queue-stalled` lo filtran (`test_099_scaling_contract.py`).
+  - **Orden:** fusionar en `develop` (la imagen nueva publica con `environment`), comprobar la serie de staging en `Nexus/Scaling`, aplicar `20-services` y `30-observability -target`, y entonces la prueba de carga de CE-005, que ya solo toca staging. En prod, lo mismo en el paso a `main`.
 
 ## Fase 7: Historia 5, la salud de AWS y los logs de Aurora en Datadog (P2)
 
@@ -119,6 +122,7 @@
 - [X] T027 [US5] `10-data/aurora.tf`: los parámetros y el grupo importado con 1 día. `apply` en staging, con la comprobación de quickstart §3. _Requisitos: 7.5, 7.7_
   - **Aplicada en staging el 2026-12-09** con `-target` (sin la regla `expire-media`): los tres parámetros con `Source = user` y el grupo importado con 1 día. Falta la consulta lenta de prueba (quickstart §3).
 - [X] T028 [US5] `50-datadog/firehose_aurora.tf`, con `apply` en staging. Si Firehose no admite el destino, aplicar la alternativa de R14 (no se envían, el grupo pasa a 7 días). _Requisitos: 7.6_
+  - **Línea real comprobada (2026-12-10):** una consulta de 2,3 s con parámetro (`pg_sleep($1)`) y un error con parámetro, lanzados desde la tarea de la API de staging, llegan a Datadog (`service:aurora`) con `$1` y sin el valor; ninguna línea de Aurora del último día lleva `parameters:`. Cierra la comprobación pendiente de T027 y T028.
   - **Aplicada en staging el 2026-12-09** tras T002 y los índices. El flujo `nexus-staging-aurora-to-datadog` está activo desde eu-south-2 (R14 resuelto, sin alternativa) y entregó el 100 %. En Datadog llegó la línea de control de CloudWatch con `service:aurora`. Falta ver una línea real de Aurora sin `DETAIL: parameters` (quickstart §3, con T027).
 
 ## Fase 8: Historia 6, métricas desde logs (P3)
@@ -135,9 +139,11 @@
 
 - [X] T031 [P] Documentación: `docs/logs.md` («Dónde se leen»), `docs/datadog.md` nuevo e `infra/terraform/README.md` (`50-datadog`). _Requisitos: constitución §IX_
 - [X] T032 Verificación local: `./scripts/verify.sh lint`, las pruebas de lo tocado y las de la 096 (quickstart §1). Después `/cso` sobre el rol, las claves y el tercero nuevo. Ningún alto ni crítico abierto. _Requisitos: todos_
-- [ ] T033 Verificación de 7 días de métricas en staging (quickstart §7): `datadog_app_metrics = true` en staging; al acabar, otra vez a `false`. CE-004 y el cobro por tarea, anotados aquí. _Requisitos: 11.3; CE-004_
-- [ ] T034 KB: la fila de A2 en ADR-051 pasa a «en staging», con el PR. Añadir Datadog a `compliance/subencargados.md` como «previsto», con su DPA. _Requisitos: 11.2; constitución §IX_
+- [ ] T033 Verificación de 7 días de métricas en staging (quickstart §7): `datadog_app_metrics = true` en staging; al acabar, otra vez a `false`. CE-004 y el cobro por tarea, anotados aquí. _Requisitos: 11.3; CE-004_ **Encendido el 2026-12-10** en `staging.tfvars` (rama `099-cierre`); se apaga el **2026-12-17** como muy tarde.
+- [X] T034 KB: la fila de A2 en ADR-051 pasa a «en staging», con el PR. Añadir Datadog a `compliance/subencargados.md` como «previsto», con su DPA. _Requisitos: 11.2; constitución §IX_
 - [ ] T035 Prod, en el paso a `main` y solo si se cumple 11.2: `apply` de `10-data`, `20-services` y `30-observability` de prod, y `sending_environments = ["staging", "prod"]`. Primera semana: CE-007. _Requisitos: 11.2; CE-007_
+- [X] T036 Claves fuera del estado (hallazgo de `/cso`): el proveedor de `50-datadog` lee sus dos claves con `ephemeral "aws_secretsmanager_secret_version"` (Terraform ≥ 1.10, también en `ci.yml`), y Firehose lee la suya de `nexus/<entorno>/datadog-firehose` con `secrets_manager_configuration`. Ningún `data` lee el valor de un secreto. Pruebas: `test_099_datadog_stack.py`. _Requisitos: 10.1, 10.3_
+- [ ] T037 Luis, con los pasos de `docs/datadog.md` «Las claves»: clave de aplicación con permisos acotados para `nexus-terraform`, secreto `nexus/staging/datadog-firehose`, claves de API nuevas de staging y prod en sus secretos. Después: `apply` de `50-datadog` (importa el secreto de Firehose y lo usa), despliegue forzado de staging y, solo entonces, revocar las tres claves antiguas, que siguen en las versiones viejas del estado. _Requisitos: 10.1, 10.3_
 
 ## Notas de la implementación (2026-12-09)
 
@@ -167,7 +173,7 @@ Ningún hallazgo crítico ni alto.
 
 **Abiertos, antes de prod:**
 - un secreto de Datadog que falte o no sea JSON impide arrancar las siete fuentes, también `migrate`. La rotación debe mantener `{"DD_API_KEY": …}`. **La alarma de tareas que no arrancan está hecha (2026-12-09):** `30-observability/task_launch.tf`, una regla de EventBridge sobre `TaskFailedToStart` que publica en el tema de alertas;
-- el estado de `50-datadog` guarda tres claves. Conviene una clave de aplicación con permisos acotados, y Firehose con su propio secreto `{"api_key": …}`;
+- ~~el estado de `50-datadog` guarda tres claves~~: fuera del estado desde el 2026-12-10 (T036); la clave acotada, el secreto de Firehose y la rotación son T037;
 - ~~la imagen del enrutador está fijada por etiqueta, no por digest~~: fijada por digest el 2026-12-09;
 - ~~la lista de etiquetas permitidas no se aplica a las métricas automáticas de FastAPI y SQLAlchemy~~: `otel_metrics.metric_views()` la hace cumplir desde el 2026-12-09.
 

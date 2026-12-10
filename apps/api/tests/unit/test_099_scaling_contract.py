@@ -27,11 +27,25 @@ def test_the_policy_and_the_alarm_read_the_published_names() -> None:
     assert f'metric_name = "{scaling_metrics.QUEUE_METRIC}"' in autoscaling
     assert f'metric_name = "{scaling_metrics.OUTBOUND_METRIC}"' in autoscaling
     assert f'metric_name = "{scaling_metrics.QUEUE_METRIC}"' in alarms
-    # La cola, por ``stream``; la salida, sin dimensiones.
+    # La cola, por entorno y ``stream``; la salida, solo por entorno. Staging y
+    # prod comparten cuenta y región: sin el entorno, cada uno leería al otro.
     queue = re.search(
         r'resource "aws_appautoscaling_policy" "runner_queue_age"(.*?)\n\}', autoscaling, re.DOTALL
     )
     assert queue and re.search(r'name\s*=\s*"stream"', queue.group(1))
+    egress = re.search(
+        r'resource "aws_appautoscaling_policy" "egress_pending_depth"(.*?)\n\}',
+        autoscaling,
+        re.DOTALL,
+    )
+    stalled = re.search(
+        r'resource "aws_cloudwatch_metric_alarm" "runner_queue_stalled"(.*?)\n\}', alarms, re.DOTALL
+    )
+    for block in (queue, egress, stalled):
+        assert block
+        dims = re.findall(r'name\s*=\s*"environment"\s*\n\s*value\s*=\s*([^\n]+)', block.group(1))
+        dims += re.findall(r"environment\s*=\s*(local\.[a-z_]+)", block.group(1))
+        assert dims and all("nexus_environment" in d for d in dims), dims
 
 
 def test_only_runner_and_egress_publish() -> None:

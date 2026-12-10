@@ -5,12 +5,17 @@ retirarlo, el proceso que las mide las publica él mismo con ``PutMetricData``:
 
 - el ``runner`` publica ``queue_oldest_pending_seconds`` por ``stream`` (lo que
   mide el claimer en cada vuelta);
-- ``egress`` publica ``outbound_pending_messages``, sin dimensiones (lo que mide
+- ``egress`` publica ``outbound_pending_messages``, solo por entorno (lo que mide
   el despachador en cada barrido).
 
 **Espacio propio**, ``Nexus/Scaling``: durante un día conviven con las de ADOT
 (espacio ``Nexus``) y se comparan; después, la política y la alarma pasan a leer
 estas, y ADOT se retira (criterio 6.4).
+
+**Por entorno** (enmienda del 2026-12-10). Staging y prod comparten cuenta y
+región, y ADOT publicaba las dos en las mismas series: cada autoescalado leía
+también la cola del otro. Todas llevan la dimensión ``environment``
+(``NEXUS_ENVIRONMENT``: ``staging`` o ``production``).
 
 Los valores son los mismos que alimentan los medidores de OTel
 (``otel_metrics.queue_lag_snapshot`` y ``outbound_backlog_snapshot``): nada
@@ -45,11 +50,14 @@ WARN_EVERY_S = 300.0
 
 def metric_data(kind: Kind) -> list[dict[str, Any]]:
     """Lo que toca publicar ahora; vacío si aún no se ha medido nada."""
+    from nexus_api.config import settings
+
+    environment = {"Name": "environment", "Value": settings.environment}
     if kind == "queue":
         return [
             {
                 "MetricName": QUEUE_METRIC,
-                "Dimensions": [{"Name": "stream", "Value": stream}],
+                "Dimensions": [environment, {"Name": "stream", "Value": stream}],
                 "Value": float(oldest),
             }
             for stream, (_entries, oldest) in sorted(otel_metrics.queue_lag_snapshot().items())
@@ -57,7 +65,9 @@ def metric_data(kind: Kind) -> list[dict[str, Any]]:
     backlog = otel_metrics.outbound_backlog_snapshot()
     if backlog is None:
         return []
-    return [{"MetricName": OUTBOUND_METRIC, "Value": float(backlog[0])}]
+    return [
+        {"MetricName": OUTBOUND_METRIC, "Dimensions": [environment], "Value": float(backlog[0])}
+    ]
 
 
 def _cloudwatch() -> Any:

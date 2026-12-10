@@ -15,7 +15,7 @@
 # aplica y no se distribuye con el producto (constitución §VIII).
 
 terraform {
-  required_version = ">= 1.9"
+  required_version = ">= 1.10"
 
   required_providers {
     aws = {
@@ -46,13 +46,13 @@ provider "aws" {
   }
 }
 
-# EU1 (Alemania). Las claves salen de Secrets Manager (secrets.tf): nadie las
-# lee ni las teclea, y quedan en el estado, que ya guarda otros secretos en un
-# bucket cifrado y privado (R10). La de API es la de prod porque la org es una.
+# EU1 (Alemania). Las claves salen de Secrets Manager (secrets.tf) como valores
+# efímeros: nadie las lee ni las teclea, y no quedan en el estado (T036). La de
+# API es la de prod porque la org es una.
 provider "datadog" {
   api_url = "https://api.datadoghq.eu/"
-  api_key = jsondecode(data.aws_secretsmanager_secret_version.datadog_api_key.secret_string)["DD_API_KEY"]
-  app_key = jsondecode(data.aws_secretsmanager_secret_version.datadog_app_key.secret_string)["DD_APP_KEY"]
+  api_key = jsondecode(ephemeral.aws_secretsmanager_secret_version.datadog_api_key.secret_string)["DD_API_KEY"]
+  app_key = jsondecode(ephemeral.aws_secretsmanager_secret_version.datadog_app_key.secret_string)["DD_APP_KEY"]
 }
 
 # Avisa en el plan; las precondiciones de `aws_iam_role.datadog_integration` y

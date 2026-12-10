@@ -243,10 +243,11 @@ Como operador, quiero contar en Datadog, sin tocar el código, las peticiones po
 
 #### Criterios de aceptación
 
-1. El sistema DEBE publicar directamente en CloudWatch `queue_oldest_pending_seconds` (dimensión `stream` y ninguna otra, una serie por cada stream de entrada) y `outbound_pending_messages` (sin dimensiones), con el nombre, la unidad y las dimensiones que leen hoy el autoescalado y `runner-queue-stalled`. Las publica en un espacio propio, distinto de `Nexus`, para que no se mezclen con las de ADOT mientras conviven.
+1. El sistema DEBE publicar directamente en CloudWatch `queue_oldest_pending_seconds` (dimensiones `environment` y `stream`, una serie por entorno y stream de entrada) y `outbound_pending_messages` (solo `environment`), con el nombre y la unidad que leen hoy el autoescalado y `runner-queue-stalled`. Las publica en un espacio propio, distinto de `Nexus`, para que no se mezclen con las de ADOT mientras conviven.
+   - *Enmienda del 2026-12-10.* Antes decía «dimensión `stream` y ninguna otra» y «sin dimensiones», copiando ADOT. Staging y prod comparten cuenta y región, así que las series de los dos entornos eran la misma: el autoescalado y la alarma de cada uno leían también la cola del otro. Se vio al preparar la prueba de carga de CE-005. La dimensión `environment` lleva el valor de `NEXUS_ENVIRONMENT` (`staging` o `production`).
 2. El sistema NO DEBE publicar un valor antes de haber medido, ni un cero que no se haya medido.
 3. El sistema DEBE dar a cada tarea permiso para publicar solo en ese espacio.
-4. WHEN la métrica nueva ha coincidido con la de ADOT durante al menos un día en staging THEN el autoescalado de `runner` y `egress` y la alarma `runner-queue-stalled` DEBEN pasar a leer la nueva. Después se DEBEN retirar el contenedor ADOT de todas las tareas, el grupo `/nexus/<entorno>/emf` y la regla de muestreo de X-Ray, y el sistema DEBE dejar de exportar trazas.
+4. WHEN la métrica nueva ha coincidido con la de ADOT durante al menos un día en staging (enmienda del 2026-12-10: la de ADOT mezcla los dos entornos, así que la comparación es en reposo; la prueba bajo carga es CE-005, después del cambio) THEN el autoescalado de `runner` y `egress` y la alarma `runner-queue-stalled` DEBEN pasar a leer la nueva. Después se DEBEN retirar el contenedor ADOT de todas las tareas, el grupo `/nexus/<entorno>/emf` y la regla de muestreo de X-Ray, y el sistema DEBE dejar de exportar trazas.
 5. IF la publicación falla THEN el sistema DEBE seguir atendiendo turnos y envíos, y DEBE escribir como mucho un aviso cada cinco minutos por proceso.
 
 ### Requisito 7: métricas de AWS y logs de Aurora
@@ -343,7 +344,7 @@ Como operador, quiero contar en Datadog, sin tocar el código, las peticiones po
 - **CE-002**: en una semana de staging, el 100 % de las líneas de las imágenes `api` y `worker` que llegan a Datadog se leen como JSON con `service`, `env`, `version` y `status`.
 - **CE-003**: en una semana de staging con tráfico de prueba por los tres canales, cero números de cliente legibles, cero URL firmadas y cero parámetros de consultas de Postgres en Datadog.
 - **CE-004**: en el entorno que manda métricas, las series propias no pasan de 300, y ninguna lleva negocio, usuario ni tarea.
-- **CE-005**: con ADOT retirado, una prueba de carga en staging escala `runner` y `egress` en el mismo tiempo que antes, con un margen de un minuto, y `runner-queue-stalled` no se queda sin datos ni un periodo.
+- **CE-005**: con ADOT retirado, una prueba de carga en staging escala `runner` y `egress` en el mismo tiempo que antes, con un margen de un minuto, y `runner-queue-stalled` no se queda sin datos ni un periodo. *Enmienda del 2026-12-10:* no hay medida «de antes» que no toque prod, porque con ADOT una carga en staging movía también el autoescalado de prod. Vale: con la cola por encima del objetivo, `runner` escala en menos de 5 minutos; y la serie de `egress` existe, por entorno, sin quedarse sin datos.
 - **CE-006**: con la clave de Datadog inválida durante 30 minutos en staging, cero errores de petición o de turno atribuibles y cero tareas reiniciadas.
 - **CE-007**: el uso estimado de la primera semana de prod proyecta como mucho 92 US$ al mes a precio sin contrato. Durante el envío doble, AWS sube como mucho 3 US$ al mes.
 
