@@ -50,6 +50,7 @@ CONTRACT_OUTCOMES = {
     "window_closed",
     "opted_out",
     "media_storage_failed",
+    "internal_marker",
     "token_revoked",
     "refused",
     "unsupported_capability",
@@ -320,6 +321,19 @@ async def test_media_that_cannot_be_read_says_media_storage_failed(
     assert event["error"]["kind"].endswith("MediaStorageError")
 
 
+async def test_an_internal_marker_says_internal_marker_and_never_goes_out(
+    two_tenants_with_channels, fake_adapter
+) -> None:
+    """Bug ``ubicacion-sale-como-texto``: the location marker reached a customer."""
+    info = two_tenants_with_channels["a"]
+    msg_id = await _pending(info, "[location:lat=10.492600,lon=-66.852800]Jemma's Hair Salón")
+
+    event = _one(await _drain(info, {"meta": fake_adapter}), msg_id)
+
+    assert event["outcome"] == "internal_marker"
+    assert fake_adapter.text_calls == []
+
+
 async def test_a_dead_instagram_token_says_token_revoked(two_tenants_with_channels) -> None:
     info = two_tenants_with_channels["a"]
     await _as_instagram(info, last_dm_ago=timedelta(hours=1))
@@ -419,7 +433,7 @@ async def test_retries_leave_only_their_intermediate_event_until_the_last(
 # ── el catálogo entero ───────────────────────────────────────────────────────
 
 
-def test_the_fifteen_outcomes_are_the_contract() -> None:
+def test_the_sixteen_outcomes_are_the_contract() -> None:
     """Cada resultado de arriba es uno del contrato, y no falta ninguno."""
     import ast
     from pathlib import Path

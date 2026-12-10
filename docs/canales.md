@@ -458,6 +458,19 @@ igual:
   y sus diferencias se ven en el admin (`GET /admin/reconciliations`).
 - Los consumidores de coexistencia mandan lo que falla a su buzón de descarte con
   el error.
+- **Una marca interna nunca sale hacia el cliente** (bug `ubicacion-sale-como-texto`,
+  2026-12-10). Las marcas son `[location:…]`, `[image]`, `[media:…]`, `[template:…]`…:
+  texto para el modelo y el panel. La gramática vive en `nexus_channels/markers.py`.
+  - Si el texto de una fila saliente es una marca, el despachador no la envía: queda
+    `failed` con `internal_marker` y `outbound.outcome` = `internal_marker`.
+  - Un pie que es una marca se envía como «sin pie».
+  - Un `internal_marker` en los registros es siempre un fallo de quien escribió la
+    fila, nunca del canal.
+- **La ubicación va en texto**: el agente da la dirección de la sede de la ficha
+  (nota `_LOCATION_NOTE` del runtime).
+  - `notification.send_location` está retirada (0253) y el runtime no la ofrece
+    aunque una lista blanca la nombre.
+  - No hay pin nativo: las sedes no guardan coordenadas.
 
 ## 10. Quién es cada persona y a qué teléfono se le escribe (spec 086)
 

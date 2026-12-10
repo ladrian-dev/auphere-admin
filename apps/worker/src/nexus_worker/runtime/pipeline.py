@@ -650,7 +650,7 @@ for _intent in ("fallback", "escalate"):
 
 # Notification tools usable from any intent. Phase 1 lets the booking /
 # queue / info / escalate handlers send native WhatsApp output (image of
-# a price list, audio reply, location pin, reaction). The whitelist
+# a price list, audio reply, reaction). The whitelist
 # filtering inside each handler still applies — these names only become
 # available when the operator explicitly whitelists them on the tenant's
 # agent_config.
@@ -664,10 +664,17 @@ _NATIVE_OUTPUT_TOOLS: tuple[str, ...] = (
     "notification.send_audio",
     "notification.send_video",
     "notification.send_document",
-    "notification.send_location",
     "notification.send_reaction",
     "response.send_interactive",
 )
+
+#: Bug ``ubicacion-sale-como-texto`` (2026-12-10): tools the model is never
+#: offered, even when an agent's whitelist still names them.
+#: ``notification.send_location`` sent its marker as text and took its
+#: coordinates from the model. The address goes as text, from the ficha
+#: (``_LOCATION_NOTE``). The tool stays registered so saved whitelists and agent
+#: versions that name it stay valid.
+_NOT_OFFERED_TOOLS: frozenset[str] = frozenset({"notification.send_location"})
 # ``fallback`` is included so single-purpose agents (e.g. the WooCommerce
 # sales agent, whose queries the classifier often lands on ``fallback``)
 # can still emit native components / product cards — the connector tools
@@ -686,8 +693,10 @@ _INTERACTIVE_TOOL_NAME = "response.send_interactive"
 # category tuples after the native-output tools are merged in. A tool in the
 # agent's whitelist that is NOT in this set belongs to an installed connector
 # (WooCommerce, Composio, …), not the vertical. See bug #11.
-_NATIVE_TOOL_NAMES: frozenset[str] = frozenset(
-    name for names in _INTENT_CATEGORIES.values() for name in names
+_NATIVE_TOOL_NAMES: frozenset[str] = (
+    frozenset(name for names in _INTENT_CATEGORIES.values() for name in names)
+    # Native too, so the connector branch below never offers it as a connector.
+    | _NOT_OFFERED_TOOLS
 )
 
 # Intents on which connector tools are offered to the LLM. Connector tools
@@ -904,7 +913,7 @@ _EVERY_INTENT_NATIVE: tuple[str, ...] = ("escalate.escalate_to_human",)
 
 def _filter_tools_for_intent(bundle: AgentBundle, intent: str) -> tuple[str, ...]:
     category = _INTENT_CATEGORIES.get(intent, ())
-    wl = bundle.tools
+    wl = bundle.tools - _NOT_OFFERED_TOOLS
     tools = [t for t in category if t in wl]
     tools.extend(t for t in _EVERY_INTENT_NATIVE if t in wl and t not in tools)
     return tuple(tools)
@@ -973,7 +982,7 @@ def _filter_tools_for_intent_with_composio(bundle: AgentBundle, intent: str) -> 
                 extras.append(t)
         elif intent in _CONNECTOR_TOOL_INTENTS:
             extras.append(t)
-    return base + tuple(extras)
+    return tuple(t for t in base + tuple(extras) if t not in _NOT_OFFERED_TOOLS)
 
 
 async def _view_with_composio(
@@ -1652,6 +1661,22 @@ def _channel_format_note(channel: str) -> str:
 _now_note = now_note
 
 
+#: Bug ``ubicacion-sale-como-texto`` (2026-12-10), decisión de Luis: the address
+#: of the ficha (or of the location), as text, never invented; with several
+#: locations, ask which one; an agent rule wins. It goes before the turn clock,
+#: which changes every turn, so it stays in the cached prefix.
+_LOCATION_NOTE = (
+    "When the customer asks where the business is, for its address or how to get "
+    "there: give the name and the address of the location exactly as they appear "
+    "under 'Sedes' in your instructions. If there is more than one location and you "
+    "do not know which one the customer means, ask which one before answering. If "
+    "one of your rules says how to answer this, follow the rule. If no location is "
+    "registered, give the address only if it appears in the business information, "
+    "your rules or the FAQs; if it appears nowhere, say that you do not have it. "
+    "Never invent or estimate an address, coordinates or a map link: share a link "
+    "only if it appears in your rules, FAQs or business information."
+)
+
 _GENDER_NEUTRAL_NOTE = (
     "Never assume the customer's gender. You do not know it from their "
     "phone number, name, or an opening greeting. Until the customer makes "
@@ -1710,6 +1735,7 @@ def _build_handler_messages(
             "role": "system",
             "content": _channel_format_note(state.get("channel_type") or "whatsapp"),
         },
+        {"role": "system", "content": _LOCATION_NOTE},
         {"role": "system", "content": _turn_now_note(bundle)},
         {"role": "system", "content": _GENDER_NEUTRAL_NOTE},
     ]

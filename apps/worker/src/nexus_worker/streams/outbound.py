@@ -85,6 +85,7 @@ from nexus_api.services.membership_gate import MEMBERSHIP_INACTIVE, blocks_sendi
 from nexus_api.services.meta_social_service import PROBLEM_REASON_OF
 from nexus_api.services.meta_window import PERSON_ACTORS, decide, private_reply_allowed
 from nexus_channels.base import ChannelCapabilityError
+from nexus_channels.markers import caption_or_none, is_internal_marker
 from nexus_channels.meta_social import COMMENT_PREFIX, META_SOCIAL_PROVIDERS, PROVIDER_INSTAGRAM
 from nexus_channels.meta_social.exceptions import (
     is_messages_disabled,
@@ -688,6 +689,27 @@ def _fail_stale_code(msg: Message, tenant_id: uuid.UUID) -> None:
     _write_outcome(msg, tenant_id, "code_expired")
 
 
+class InternalMarkerError(Exception):
+    """The row's text is an internal marker, not a message for a person."""
+
+
+def _fail_internal_marker(
+    msg: Message,
+    tenant_id: uuid.UUID,
+    *,
+    channel_id: uuid.UUID | None = None,
+    provider: str | None = None,
+) -> None:
+    """Bug ``ubicacion-sale-como-texto``: park a row whose text is an internal
+    marker. Terminal: the marker is not a message, so retrying cannot help. It
+    logs at ``warning``: whoever wrote the row has a bug, the channel does not."""
+    msg.status = MessageStatus.FAILED
+    msg.failed_at = datetime.now(UTC)
+    msg.failure_code = "internal_marker"
+    msg.last_error = "the row's text is an internal marker, not a message"
+    _write_outcome(msg, tenant_id, "internal_marker", channel_id=channel_id, provider=provider)
+
+
 def _redact_code(msg: Message) -> None:
     """Spec 077 (R4.6, guarantee 6): wipe a one-time code from the stored row
     once its send ends. A retryable failure stays ``pending`` with the code; a
@@ -936,6 +958,9 @@ async def _send_resolved(
             error_code=_extract_meta_code(exc) or None,
         )
         return
+    except InternalMarkerError:
+        _fail_internal_marker(msg, tenant_id, channel_id=channel_id, provider=provider)
+        return
     except MediaStorageError as exc:
         # Media couldn't be resolved to a presigned URL. Park failed.
         msg.attempts += 1
@@ -1109,10 +1134,13 @@ async def _dispatch_message(
                 channel_id=str(channel_id),
                 products=len(payload.get("products") or []),
             )
+            fallback = str(payload.get("body") or msg.content or "")
+            if is_internal_marker(fallback):
+                raise InternalMarkerError(fallback)
             return await adapter.send_text(
                 from_phone=from_phone,
                 recipient=recipient,
-                text=str(payload.get("body") or msg.content or ""),
+                text=fallback,
                 tenant_id=tenant_id,
                 channel_id=channel_id,
                 context_message_id=payload.get("context_message_id") or context,
@@ -1155,7 +1183,9 @@ async def _dispatch_message(
         storage = get_media_storage()
         link = await storage.presign_get(msg.media_s3_key)
         kind = msg.media_kind
-        caption = msg.content if msg.content and not msg.content.startswith("[media:") else None
+        # Bug ``ubicacion-sale-como-texto``: ``[image]`` / ``[video]`` (un archivo
+        # enviado sin pie) salían como pie. Una marca no es un pie.
+        caption = caption_or_none(msg.content)
         if kind == "image":
             return await adapter.send_image(
                 from_phone=from_phone,
@@ -1200,12 +1230,15 @@ async def _dispatch_message(
                 context_message_id=context,
                 **extra,
             )
-        # Sticker / location / contacts: location and contacts live in
-        # tool_calls as structured JSON; sticker reuses send_image with
-        # the sticker URL once Cloud API exposes a separate endpoint
-        # (it doesn't as of 2026). Fall through to text.
+        # Sticker / location / contacts have no send path: they fall through to
+        # text, where the guard below refuses their marker.
 
     # 3) Plain text. ``send_text`` already accepts ``context_message_id``.
+    # Bug ``ubicacion-sale-como-texto`` (2026-12-10): a row whose text is an
+    # internal marker (``[location:…]``, ``[audio]`` without its file…) never
+    # reaches the customer. ``_send_one`` parks it failed with its own code.
+    if is_internal_marker(msg.content):
+        raise InternalMarkerError(msg.content or "")
     return await adapter.send_text(
         from_phone=from_phone,
         recipient=recipient,

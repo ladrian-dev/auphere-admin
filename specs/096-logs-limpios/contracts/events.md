@@ -100,6 +100,7 @@ enviado o falla para siempre. Servicio: `egress`. Negocio: siempre.
 | `window_closed` | `outbound.dispatcher.meta_window_closed` |
 | `opted_out` | `outbound.dispatcher.blocked_opt_out` (que además escribía el teléfono en claro en `recipient`) |
 | `media_storage_failed` | `outbound.dispatcher.media_storage_failed` |
+| `internal_marker` | — (nuevo, bug `ubicacion-sale-como-texto`, 2026-12-10). El texto de la fila es una marca interna (`[location:…]`, `[audio]` sin su archivo…) y no sale hacia el cliente |
 | `token_revoked` | — (hoy solo `meta_social_needs_attention`, sin negocio ni mensaje) |
 | `refused` | `outbound.dispatcher.meta_social_refused` (que no llevaba `tenant_id`) |
 | `unsupported_capability` | `outbound.dispatcher.unsupported_capability` |
