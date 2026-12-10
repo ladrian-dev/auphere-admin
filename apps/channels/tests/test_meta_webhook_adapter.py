@@ -81,7 +81,7 @@ def test_parse_inbound_text() -> None:
     assert msg.sender_name == "Juan"
 
 
-def test_parse_inbound_order_becomes_text_cart() -> None:
+def test_parse_inbound_order_becomes_an_order_the_model_reads_as_a_cart() -> None:
     payload = _envelope(
         {
             "messaging_product": "whatsapp",
@@ -117,8 +117,9 @@ def test_parse_inbound_order_becomes_text_cart() -> None:
     )
     msg = parse_inbound(payload)
     assert msg is not None
-    # Surfaced as TEXT so the agent confirms + creates the WooCommerce order.
-    assert msg.kind == InboundMessageKind.TEXT
+    # Spec 102: its type is ``order``; the agent still reads the cart as text,
+    # confirms and creates the WooCommerce order.
+    assert msg.kind == InboundMessageKind.ORDER
     assert msg.text is not None
     assert "[PEDIDO_WHATSAPP]" in msg.text
     assert "product_id=2291 x2" in msg.text

@@ -38,6 +38,7 @@ from nexus_api.core.otel_metrics import record_turn, record_turn_error
 from nexus_api.core.streams import INBOUND_DLQ_STREAM, xadd_capped
 from nexus_api.services.ad_referrals import STREAM_FIELD as REFERRAL_STREAM_FIELD
 from nexus_api.services.ad_referrals import parse_referral_field
+from nexus_channels.message_kinds import DETAILS_STREAM_FIELD, details_from_stream
 from opentelemetry import trace as otel_trace
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
@@ -131,6 +132,8 @@ def _to_event(fields: dict[str, str]) -> InboundEvent:
         mark_read=fields.get("mark_read") == "1",
         opted_out=fields.get("opted_out") == "true",
         referral=_referral(fields),
+        # Spec 102: ausente o roto da ``None``; el mensaje sigue.
+        details=details_from_stream(fields.get(DETAILS_STREAM_FIELD)),
     )
 
 

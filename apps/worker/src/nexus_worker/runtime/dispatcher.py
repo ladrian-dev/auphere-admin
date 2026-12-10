@@ -85,6 +85,7 @@ from nexus_api.services import conversation_control, inbox_lifecycle, push_event
 from nexus_api.services.channel_config import gate_audience
 from nexus_api.services.channel_routing import config_agent_enabled
 from nexus_api.services.inbox_stream import publish_inbox_event
+from nexus_channels.message_kinds import stored_kind
 from sqlalchemy.dialects.postgresql import JSONB
 
 from nexus_worker.metering.budget import evaluate as evaluate_budget
@@ -257,6 +258,9 @@ class InboundEvent:
     # Spec 076 (requisito 1.1): the ad or post this person came from, already
     # filtered to the whitelist (``nexus_api.services.ad_referrals``).
     referral: dict[str, str] | None = None
+    # Spec 102 (1.1): the structured data of the message's kind
+    # (``data-model.md``). The customer's own data: never logged.
+    details: dict[str, Any] | None = None
 
 
 # ── 1. Guardar ────────────────────────────────────────────────────────────────
@@ -439,6 +443,11 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
             context_message_id=event.context_message_id,
         )
         inbound_msg.origin = "customer"
+        # Spec 102 (1.1): the stored kind (``interactive`` → ``interactive_reply``;
+        # an unknown one leaves the column empty and never fails the save) and
+        # its data.
+        inbound_msg.kind = stored_kind(event.kind)
+        inbound_msg.details = event.details
         if event.referral and event.provider_message_id:
             # Spec 076 (requisito 1.1): the click, with the contact the server
             # resolved for this message (garantía 8) and the message's time.

@@ -33,6 +33,7 @@ from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from nexus_channels.message_kinds import DETAILS_STREAM_FIELD, details_to_stream
 from nexus_channels.tiktok_bm import (
     TikTokAPIError,
     TikTokChannelAdapter,
@@ -264,6 +265,10 @@ async def _handle_inbound(
 
     # WP-01: carry the webhook's trace context across the queue so the
     # worker's turn span joins this trace instead of starting a new one.
+    # Spec 102 (1.1): los datos del tipo, en un único campo JSON.
+    details_json = details_to_stream(inbound.details)
+    if details_json is not None:
+        fields[DETAILS_STREAM_FIELD] = details_json
     inject_trace_fields(fields)
     # WP-10: route by tenant tier (dedicated stream + runner pool for
     # priority tenants).

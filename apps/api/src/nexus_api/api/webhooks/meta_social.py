@@ -30,6 +30,7 @@ from typing import Any
 
 import httpx
 import structlog
+from nexus_channels.message_kinds import DETAILS_STREAM_FIELD, details_to_stream
 from nexus_channels.meta_social import SocialEvent, entry_account_ids, iter_events, provider_for
 from nexus_channels.meta_social.webhook_adapter import COMMENT_PREFIX
 from redis.asyncio import Redis
@@ -103,7 +104,9 @@ async def handle_meta_social(
         if event.kind == "deleted" and event.detail:
             await _mark_unsent(event.detail, tenant_id=tenant_id, session=session, redis=redis)
             continue
-        if event.inbound is None:
+        if event.inbound is None or event.kind == "edit":
+            # Spec 102: una edición nunca abre turno. Se aplica en la Fase 3
+            # (T018); hasta entonces solo queda dicho que llegó.
             log.info(
                 "webhook.meta_social.event",
                 provider=provider,
@@ -295,6 +298,10 @@ async def _enqueue_once(
     if inbound.reaction is not None:
         fields["reaction_emoji"] = inbound.reaction.emoji
         fields["reaction_target_wamid"] = inbound.reaction.target_message_id
+    # Spec 102 (1.1): los datos del tipo, en un único campo JSON.
+    details_json = details_to_stream(inbound.details)
+    if details_json is not None:
+        fields[DETAILS_STREAM_FIELD] = details_json
 
     inject_trace_fields(fields)
     tier = await resolve_tenant_tier(session, redis, tenant_id)

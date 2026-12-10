@@ -57,6 +57,11 @@ async def erase_customer_in_channel(
                 media_filename=None,
                 interactive_payload=None,
                 tool_calls=[],
+                # Spec 102 (1.5): los datos del tipo y el rastro de una edición.
+                # ``kind`` se queda: dice qué era, no qué decía.
+                details=None,
+                previous_content=None,
+                edited_at=None,
             )
             .execution_options(synchronize_session=False)
         )

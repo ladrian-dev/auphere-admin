@@ -1,0 +1,242 @@
+{
+ "text": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K1",
+  "type": "text",
+  "text": {
+   "body": "hola, ¿abren el sábado?"
+  }
+ },
+ "text_quoting": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K2",
+  "type": "text",
+  "text": {
+   "body": "sí, esa"
+  },
+  "context": {
+   "from": "34600000001",
+   "id": "wamid.PREV"
+  }
+ },
+ "image": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K3",
+  "type": "image",
+  "image": {
+   "id": "MID3",
+   "mime_type": "image/jpeg",
+   "sha256": "x",
+   "caption": "así lo quiero"
+  }
+ },
+ "sticker": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K4",
+  "type": "sticker",
+  "sticker": {
+   "id": "MID4",
+   "mime_type": "image/webp",
+   "animated": true
+  }
+ },
+ "voice": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K5",
+  "type": "audio",
+  "audio": {
+   "id": "MID5",
+   "mime_type": "audio/ogg; codecs=opus",
+   "voice": true
+  }
+ },
+ "video": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K6",
+  "type": "video",
+  "video": {
+   "id": "MID6",
+   "mime_type": "video/mp4"
+  }
+ },
+ "document": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K7",
+  "type": "document",
+  "document": {
+   "id": "MID7",
+   "mime_type": "application/pdf",
+   "filename": "presupuesto.pdf"
+  }
+ },
+ "location": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K8",
+  "type": "location",
+  "location": {
+   "latitude": 10.4926,
+   "longitude": -66.8528,
+   "name": "Casa",
+   "address": "Av. Principal 1"
+  }
+ },
+ "location_out_of_range": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K9",
+  "type": "location",
+  "location": {
+   "latitude": 123.0,
+   "longitude": -66.8
+  }
+ },
+ "contacts": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K10",
+  "type": "contacts",
+  "contacts": [
+   {
+    "name": {
+     "formatted_name": "Luis P",
+     "first_name": "Luis"
+    },
+    "phones": [
+     {
+      "phone": "+34 600 111 222",
+      "wa_id": "34600111222",
+      "type": "CELL"
+     }
+    ]
+   }
+  ]
+ },
+ "button_reply": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K11",
+  "type": "interactive",
+  "interactive": {
+   "type": "button_reply",
+   "button_reply": {
+    "id": "yes",
+    "title": "Sí"
+   }
+  }
+ },
+ "list_reply": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K12",
+  "type": "interactive",
+  "interactive": {
+   "type": "list_reply",
+   "list_reply": {
+    "id": "slot_1",
+    "title": "10:00",
+    "description": "Lunes"
+   }
+  }
+ },
+ "template_button": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K13",
+  "type": "button",
+  "button": {
+   "payload": "CONFIRM",
+   "text": "Confirmar"
+  },
+  "context": {
+   "from": "34600000001",
+   "id": "wamid.TPL"
+  }
+ },
+ "order": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K14",
+  "type": "order",
+  "order": {
+   "catalog_id": "CAT1",
+   "text": "urgente",
+   "product_items": [
+    {
+     "product_retailer_id": "2291",
+     "quantity": 2,
+     "item_price": 10.5,
+     "currency": "EUR"
+    }
+   ]
+  }
+ },
+ "reaction": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K15",
+  "type": "reaction",
+  "reaction": {
+   "message_id": "wamid.AGENT1",
+   "emoji": "👍"
+  }
+ },
+ "reaction_removed": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K16",
+  "type": "reaction",
+  "reaction": {
+   "message_id": "wamid.AGENT1"
+  }
+ },
+ "unsupported_edit": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K17",
+  "type": "unsupported",
+  "errors": [
+   {
+    "code": 131051,
+    "title": "Message type unknown"
+   }
+  ],
+  "unsupported": {
+   "type": "edit"
+  }
+ },
+ "unsupported_other": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K18",
+  "type": "unsupported",
+  "errors": [
+   {
+    "code": 131051,
+    "title": "Message type unknown"
+   }
+  ],
+  "unsupported": {
+   "type": "view_once"
+  }
+ },
+ "unsupported_bare": {
+  "from": "34611000001",
+  "timestamp": "1761760600",
+  "id": "wamid.K19",
+  "type": "unsupported",
+  "errors": [
+   {
+    "code": 131051,
+    "title": "Message type unknown"
+   }
+  ]
+ }
+}

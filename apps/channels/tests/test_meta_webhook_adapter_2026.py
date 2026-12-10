@@ -130,8 +130,9 @@ def test_referral_is_parsed_as_data() -> None:
 
 
 def test_unsupported_with_errors_keeps_the_code() -> None:
+    # Spec 102 (2.1a): this fixture is a customer edit (``unsupported.type=edit``).
     [msg] = list(iter_inbound_messages(load("message_unsupported_error")))
-    assert msg.kind == InboundMessageKind.UNSUPPORTED
+    assert msg.kind == InboundMessageKind.EDIT
     assert msg.error_codes == [131051]
 
 

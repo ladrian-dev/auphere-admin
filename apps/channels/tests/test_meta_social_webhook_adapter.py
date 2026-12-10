@@ -95,7 +95,9 @@ def test_image_attachment_is_a_url_reference() -> None:
     assert ev.inbound.media.provider_media_id == f"{URL_MEDIA_PREFIX}{url}"
 
 
-def test_share_without_text_is_unsupported_not_dropped() -> None:
+def test_share_without_text_is_shared_not_dropped() -> None:
+    """Spec 102: un reel compartido es ``shared`` (antes ``unsupported``); el
+    modelo sigue leyendo ``[unsupported:ig_reel]`` y no se descarta."""
     [ev] = iter_events(
         _messaging(
             "instagram",
@@ -109,7 +111,7 @@ def test_share_without_text_is_unsupported_not_dropped() -> None:
         )
     )
     assert ev.inbound is not None
-    assert ev.inbound.kind == InboundMessageKind.UNSUPPORTED
+    assert ev.inbound.kind == InboundMessageKind.SHARED
     assert ev.inbound.raw_event_type == "ig_reel"
 
 
