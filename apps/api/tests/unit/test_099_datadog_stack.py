@@ -55,6 +55,12 @@ LOG_METRICS = {
         {"@provider", "@outcome"},
     ),
     "nexus.tool.failures": ("env:prod @event:tool.call_complete -@outcome:ok", {"@outcome"}),
+    # Spec 101 (data-model §4): las dos series del objetivo «El agente contesta».
+    "nexus.turns.good": ("@event:pipeline.run.done -@reason:provider_failure", {"env"}),
+    "nexus.turns.bad": (
+        "@event:turn.failed OR (@event:pipeline.run.done @reason:provider_failure)",
+        {"env"},
+    ),
 }
 
 # Criterio 8.2: ningún campo de muchos valores.
@@ -323,8 +329,9 @@ def test_the_integration_reads_four_namespaces_of_one_region_and_one_environment
 # ── historia 6: métricas desde logs ──────────────────────────────────────────
 
 
-def test_the_log_metrics_are_the_six_of_the_data_model() -> None:
-    """Criterios 8.1 y 8.2: consulta y agrupación exactas, nada de muchos valores."""
+def test_the_log_metrics_are_those_of_the_data_models() -> None:
+    """Criterios 8.1 y 8.2 (y las dos de la spec 101): consulta y agrupación
+    exactas, nada de muchos valores."""
     metrics = _read("log_metrics.tf")
     found: dict[str, tuple[str, set[str]]] = {}
     for body in _blocks(metrics, r'resource\s+"datadog_logs_metric"\s+"\w+"'):
