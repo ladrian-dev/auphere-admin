@@ -143,3 +143,40 @@ resource "datadog_logs_metric" "tool_failures" {
     tag_name = "outcome"
   }
 }
+
+# Spec 101 (research R8): los turnos, para «El agente contesta» y Pulso. Una
+# línea `pipeline.run.done` por pasada del grafo; un turno roto escribe
+# `turn.failed` y no la otra. Solo por entorno: 2 + 2 series (data-model §4).
+resource "datadog_logs_metric" "turns_good" {
+  name = "nexus.turns.good"
+
+  compute {
+    aggregation_type = "count"
+  }
+
+  filter {
+    query = "@event:pipeline.run.done -@reason:provider_failure"
+  }
+
+  group_by {
+    path     = "env"
+    tag_name = "env"
+  }
+}
+
+resource "datadog_logs_metric" "turns_bad" {
+  name = "nexus.turns.bad"
+
+  compute {
+    aggregation_type = "count"
+  }
+
+  filter {
+    query = "@event:turn.failed OR (@event:pipeline.run.done @reason:provider_failure)"
+  }
+
+  group_by {
+    path     = "env"
+    tag_name = "env"
+  }
+}

@@ -1,0 +1,288 @@
+{
+  "title": "Plataforma · ${env}",
+  "description": "Servicios, colas y datos. Spec 101.",
+  "layout_type": "ordered",
+  "reflow_type": "auto",
+  "notify_list": [],
+  "template_variables": [],
+  "widgets": [
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Tareas en marcha frente a pedidas",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "run",
+                "query": "sum:aws.ecs.service.running{${aws_env}} by {servicename}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "want",
+                "query": "sum:aws.ecs.service.desired{${aws_env}} by {servicename}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "run"
+              },
+              {
+                "formula": "want"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Antigüedad de la cola de entrada (s)",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "max:queue_oldest_pending_seconds{${metrics_env}} by {stream}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Salientes pendientes",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "max:outbound_pending_messages{${metrics_env}}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Peticiones por superficie y clase",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "sum:nexus.http.requests{${logs_env}} by {surface,status_class}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "r"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Tareas periódicas con fallo",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "sum:nexus.cron.failures{${logs_env}}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Aurora: capacidad (%) y conexiones",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "acu",
+                "query": "avg:aws.rds.acuutilization{${aws_env}}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "con",
+                "query": "max:aws.rds.database_connections{${aws_env}}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "acu"
+              },
+              {
+                "formula": "con"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Valkey: memoria (%)",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "mem",
+                "query": "max:aws.elasticache.database_memory_usage_percentage{${aws_env}}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "mem"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Logs indexados (24 h)",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "l",
+                "query": "sum:datadog.estimated_usage.logs.ingested_events{datadog_index:${index},datadog_is_excluded:false}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "l"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "time": {
+          "live_span": "1d"
+        }
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "**Colas y salientes**: salen de las métricas de la app; en staging solo hay datos en su semana de verificación. El autoescalado no lee esto: lee `Nexus/Scaling` en CloudWatch.",
+        "background_color": "yellow",
+        "font_size": "14",
+        "text_align": "left",
+        "vertical_align": "top",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      }
+    }
+  ]
+}
