@@ -297,6 +297,9 @@ Spec 049. Meta aprobó los permisos el 2026-11-19 (solicitud del 2026-11-03).
   `feed`). Instagram, 8 (`comments`, `mentions`, `message_reactions`, `messages`,
   `messaging_handover`, `messaging_postbacks`, `messaging_referral`,
   `messaging_seen`).
+  - **Las ediciones no están suscritas** (Instagram `message_edit`, Messenger
+    `message_edits`): hasta la tarea T011a de la spec 102, una edición del
+    cliente no llega. El adaptador ya la entiende y la ruta no la encola.
 
 ## 6. De qué anuncio viene cada persona (spec 076)
 
@@ -528,3 +531,38 @@ solo BSUID, por el BSUID (spec 050); con un identificador sin punto, solo si
 `whatsapp_phone` lo da por teléfono. Si no (el id de Meta de un contacto de
 Instagram o Messenger), el mensaje queda `failed` con `no_whatsapp_phone`, sin
 reintento.
+
+## 11. Qué tipo de mensaje llegó (spec 102)
+
+Cada entrante se guarda con su tipo (`messages.kind`) y sus datos
+(`messages.details`). La forma de cada tipo está en
+`specs/102-cuando-responder/data-model.md`. **El texto que lee el modelo
+(`content`) no cambia:** lo fija `tests/unit/test_102_render_content_golden.py`.
+
+- **Una sola conversión:** el adaptador dice qué llegó con `InboundMessageKind`
+  (el tipo «del cable»). `nexus_channels.message_kinds.stored_kind` lo pasa al
+  de la base: `interactive` se guarda como `interactive_reply`. Un tipo que la
+  base no conoce deja la columna vacía, y el mensaje se guarda igual.
+- **Por el stream:** `kind` como siempre, y `details` como un único campo JSON.
+  Si falta o está roto, el worker lo deja en `NULL` y sigue.
+- **Los datos son del cliente final.** Una ubicación, unos teléfonos o el JSON
+  de lo no soportado (`details.raw`, 8 KB como mucho) **nunca van a los
+  registros**. Borrar a una persona (`erase_customer_in_channel`) vacía
+  `details`, `previous_content` y `edited_at`. `kind` se queda: dice qué era,
+  no qué decía.
+- **Nada se abre.** Una URL compartida o una ubicación se guardan tal como
+  llegaron, sin pedir nada a esa dirección. Solo se guardan URL `http(s)`.
+- **Lo que cambió de tipo** (el texto para el modelo es el mismo):
+  - WhatsApp:
+    - el carrito del catálogo es `order`;
+    - una edición del cliente es `edit`, porque Meta manda `unsupported` con
+      `type=edit`, sin el mensaje original ni el texto nuevo;
+    - unas coordenadas fuera de rango son `unsupported`, y el modelo lee
+      `[unsupported:location]`.
+  - Instagram y Messenger:
+    - lo compartido (`share`, `ig_reel`, `fallback`) es `shared`, con su URL,
+      y ya no pierde el texto que lo acompaña;
+    - la mención en una historia y la respuesta a una historia son `story`.
+- **El borrado de WhatsApp no se conoce todavía.** Todo `unsupported` que no
+  sea una edición se guarda con `details.subtype` y `details.raw`, que es de
+  donde se leerá cuando se capture uno (spec 102, T001).
