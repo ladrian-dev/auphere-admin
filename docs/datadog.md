@@ -134,3 +134,33 @@ se espera y lo que se hace si falla. Las dos que más importan:
 
 Nada de esto toca CloudWatch: mientras A3 no lo retire, CloudWatch lo tiene
 todo.
+
+## Alertas, objetivos y tableros (spec 101)
+
+Todo en `infra/terraform/50-datadog`; nadie crea un monitor a mano en Datadog.
+
+- **El catálogo es `alerts/monitors.json`.** Un monitor nuevo es una entrada:
+  nombre, tipo, consulta, umbral (`critical`), prioridad, entornos, servicio,
+  mensaje («Qué pasa», «Primer paso», «Dónde mirar») y, si sustituye a una
+  alarma de CloudWatch, `replaces`. Las pruebas `test_101_*` leen el mismo
+  archivo: comprueban que el evento existe en el código, que nada agrupa una
+  métrica por negocio y que cada alarma tiene sustituto.
+- **Las etiquetas cambian por fuente**, y la consulta usa la variable de la
+  suya: `${logs_env}` (logs y métricas desde logs: `env:prod`),
+  `${metrics_env}` (métricas de la app: `env:production`) y `${aws_env}`
+  (integración de AWS: `environment:prod`).
+- **Prioridad y aviso.** P1 suena solo en prod, al usuario de Datadog del
+  parámetro de SSM `/nexus/shared/datadog-p1-handle` (cambiarlo es cambiar el
+  parámetro y aplicar). P2 y P3 se ven sin sonar. Staging nunca pasa de P2 ni
+  nombra a nadie.
+- **Entornos**: `monitor_environments`, `["staging"]` hasta el paso a `main`.
+- **Silencios**: staging se silencia de 03:00 a 09:30 (Madrid) mientras está
+  aparcado, y las tareas periódicas hasta las 11:30 (`downtimes.tf`).
+- **Objetivos** (`slos.tf`): «El agente contesta», «Contesta a tiempo» (solo
+  prod) y «Los webhooks y la API responden». **Tableros** (`dashboards.tf`):
+  Pulso, Clientes finales y agentes, y Plataforma, uno por entorno.
+- **Error Tracking** se activa a mano en la org; después,
+  `error_tracking_enabled = true` y `apply` crea «Error nuevo».
+
+Lo que cada monitor mira y por qué está en
+`specs/101-alertas-en-datadog/data-model.md`.

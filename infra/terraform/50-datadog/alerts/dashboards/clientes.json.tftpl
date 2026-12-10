@@ -1,0 +1,375 @@
+{
+  "title": "Clientes finales y agentes · ${env}",
+  "description": "Lo que viven los clientes finales y cómo trabajan los agentes. El negocio, solo desde logs. Spec 101.",
+  "layout_type": "ordered",
+  "reflow_type": "auto",
+  "notify_list": [],
+  "template_variables": [],
+  "widgets": [
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Entrantes por resultado",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q",
+                "indexes": [
+                  "*"
+                ],
+                "search": {
+                  "query": "${logs_env} @event:inbound.outcome"
+                },
+                "compute": {
+                  "aggregation": "count"
+                },
+                "group_by": [
+                  {
+                    "facet": "@outcome",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Salientes por resultado",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q",
+                "indexes": [
+                  "*"
+                ],
+                "search": {
+                  "query": "${logs_env} @event:outbound.outcome"
+                },
+                "compute": {
+                  "aggregation": "count"
+                },
+                "group_by": [
+                  {
+                    "facet": "@outcome",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Llamadas al modelo por resultado",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q",
+                "indexes": [
+                  "*"
+                ],
+                "search": {
+                  "query": "${logs_env} @event:llm.call_complete"
+                },
+                "compute": {
+                  "aggregation": "count"
+                },
+                "group_by": [
+                  {
+                    "facet": "@outcome",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Herramientas con error",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q",
+                "indexes": [
+                  "*"
+                ],
+                "search": {
+                  "query": "${logs_env} @event:tool.call_complete -@outcome:ok"
+                },
+                "compute": {
+                  "aggregation": "count"
+                },
+                "group_by": [
+                  {
+                    "facet": "@tool",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Negocios sin saldo (24 h)",
+        "title_size": "16",
+        "title_align": "left",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q",
+                "indexes": [
+                  "*"
+                ],
+                "search": {
+                  "query": "${logs_env} @event:inbound.outcome @outcome:gated @reason:wallet_empty"
+                },
+                "compute": {
+                  "aggregation": "count"
+                },
+                "group_by": [
+                  {
+                    "facet": "@tenant_id",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Rechazos de Meta por código (24 h)",
+        "title_size": "16",
+        "title_align": "left",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "q",
+                "indexes": [
+                  "*"
+                ],
+                "search": {
+                  "query": "${logs_env} @event:outbound.outcome -@outcome:sent @error.code:*"
+                },
+                "compute": {
+                  "aggregation": "count"
+                },
+                "group_by": [
+                  {
+                    "facet": "@error.code",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Tiempo del turno por canal (${lat_agg})",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "t",
+                "query": "${lat_agg}:turn_latency_ms{${metrics_env}} by {channel}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "t"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Caché de prompts, lectura (1 h)",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "sum:llm_tokens_total{${metrics_env},type:cache_read}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "i",
+                "query": "sum:llm_tokens_total{${metrics_env},type:input}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "100 * r / i"
+              }
+            ]
+          }
+        ],
+        "autoscale": false,
+        "precision": 0,
+        "time": {
+          "live_span": "1h"
+        },
+        "custom_unit": "%"
+      }
+    }
+  ]
+}

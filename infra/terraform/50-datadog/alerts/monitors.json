@@ -1,0 +1,638 @@
+{
+  "monitors": {
+    "silencio_entrantes": {
+      "name": "Agentes en silencio: entrantes",
+      "type": "log alert",
+      "priority": 4,
+      "component": true,
+      "service": "runner",
+      "query": "logs(\"${logs_env} @event:inbound.outcome @outcome:turn\").index(\"*\").rollup(\"count\").last(\"30m\") >= ${critical}",
+      "critical": 10,
+      "message": "**Qué pasa**: Componente de «Agentes en silencio»: han entrado mensajes que el agente debe contestar.\n**Primer paso**: Ninguno: avisa el compuesto.\n**Dónde mirar**: El compuesto «Agentes en silencio».",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "silencio_respuestas": {
+      "name": "Agentes en silencio: respuestas",
+      "type": "log alert",
+      "priority": 4,
+      "component": true,
+      "service": "runner",
+      "query": "logs(\"${logs_env} @event:pipeline.run.done @outcome:replied\").index(\"*\").rollup(\"count\").last(\"30m\") < ${critical}",
+      "critical": 1,
+      "message": "**Qué pasa**: Componente de «Agentes en silencio»: ningún turno ha acabado con respuesta.\n**Primer paso**: Ninguno: avisa el compuesto.\n**Dónde mirar**: El compuesto «Agentes en silencio».",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "proveedor_llm_caido": {
+      "name": "Proveedor LLM caído",
+      "type": "log alert",
+      "priority": 1,
+      "service": "runner",
+      "query": "logs(\"${logs_env} @event:llm.call_complete @outcome:(exhausted OR failed)\").index(\"*\").rollup(\"count\").by(\"@provider\").last(\"10m\") >= ${critical}",
+      "critical": 3,
+      "message": "**Qué pasa**: Las llamadas a {{@provider.name}} agotan sus intentos o fallan: los agentes de ese proveedor no contestan.\n**Primer paso**: Mira la página de estado del proveedor y el `error.code` de las líneas; si es la clave, rótala.\n**Dónde mirar**: Logs: `@event:llm.call_complete -@outcome:ok`, por `@provider` y `@error.code`.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "webhook_meta_5xx": {
+      "name": "Webhook de Meta con errores",
+      "type": "query alert",
+      "priority": 1,
+      "service": "api",
+      "query": "sum(last_10m):sum:nexus.http.requests{${logs_env},surface:webhook_meta,status_class:5xx}.as_count() >= ${critical}",
+      "critical": 3,
+      "message": "**Qué pasa**: El webhook de Meta responde con 5xx. Meta reintenta y, si sigue, desactiva el webhook: dejan de entrar mensajes.\n**Primer paso**: Busca el error en la API y despliega el arreglo; si Meta lo desactivó, reactívalo en el panel de la app de Meta.\n**Dónde mirar**: Logs: `service:api @http.route:/webhook/meta status:error`.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "api_5xx_proporcion": {
+      "name": "API caída: proporción de 5xx",
+      "type": "query alert",
+      "priority": 4,
+      "component": true,
+      "service": "api",
+      "aws": true,
+      "query": "sum(last_5m):sum:aws.applicationelb.httpcode_target_5xx{${aws_env}}.as_count() / sum:aws.applicationelb.request_count{${aws_env}}.as_count() > ${critical}",
+      "critical": 0.05,
+      "message": "**Qué pasa**: Componente de «API caída»: más del 5 % de las peticiones acaban en 5xx.\n**Primer paso**: Ninguno: avisa el compuesto.\n**Dónde mirar**: El compuesto «API caída».",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "api_volumen": {
+      "name": "API caída: volumen mínimo",
+      "type": "query alert",
+      "priority": 4,
+      "component": true,
+      "service": "api",
+      "aws": true,
+      "query": "sum(last_5m):sum:aws.applicationelb.request_count{${aws_env}}.as_count() >= ${critical}",
+      "critical": 20,
+      "message": "**Qué pasa**: Componente de «API caída»: hay al menos 20 peticiones en 5 minutos.\n**Primer paso**: Ninguno: avisa el compuesto.\n**Dónde mirar**: El compuesto «API caída».",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "api_destinos_sin_salud": {
+      "name": "API caída: destinos sin salud",
+      "type": "query alert",
+      "priority": 4,
+      "component": true,
+      "service": "api",
+      "aws": true,
+      "query": "max(last_5m):max:aws.applicationelb.un_healthy_host_count{${aws_env}} >= ${critical}",
+      "critical": 1,
+      "replaces": [
+        "api_unhealthy_hosts"
+      ],
+      "message": "**Qué pasa**: Componente de «API caída»: el balanceador tiene destinos sin salud.\n**Primer paso**: Ninguno: avisa el compuesto.\n**Dónde mirar**: El compuesto «API caída».",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "cola_entrada_atascada": {
+      "name": "Cola de entrada atascada",
+      "type": "query alert",
+      "priority": 1,
+      "service": "runner",
+      "app_metrics": true,
+      "query": "max(last_10m):max:queue_oldest_pending_seconds{${metrics_env}} by {stream} > ${critical}",
+      "critical": 120,
+      "replaces": [
+        "runner_queue_stalled",
+        "platform_alert:queue_backlog"
+      ],
+      "message": "**Qué pasa**: El mensaje más antiguo de {{stream.name}} lleva más de 2 minutos sin procesarse: hay clientes esperando.\n**Primer paso**: Mira si `runner` está en marcha y escalando, y si los turnos se atascan en el modelo.\n**Dónde mirar**: Tablero Plataforma; logs `service:runner status:error`. Solo hay datos con las métricas de la app: prod, y staging en su semana de verificación.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "sin_logs_api": {
+      "name": "Servicio sin logs: api",
+      "type": "log alert",
+      "priority": 1,
+      "service": "api",
+      "query": "logs(\"${logs_env} service:api\").index(\"*\").rollup(\"count\").last(\"10m\") < ${critical}",
+      "critical": 1,
+      "replaces": [
+        "task_failed_to_start"
+      ],
+      "message": "**Qué pasa**: `api` lleva 10 minutos sin escribir un log: está caído o no llegan sus logs.\n**Primer paso**: Mira en ECS si sus tareas están en marcha. Si todos los servicios callan a la vez, es el envío de logs (el enrutador), no el servicio.\n**Dónde mirar**: Consola de ECS, servicio `api`; monitor «Servicio por debajo de lo pedido».",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "sin_logs_scheduler": {
+      "name": "Servicio sin logs: scheduler",
+      "type": "log alert",
+      "priority": 1,
+      "service": "scheduler",
+      "query": "logs(\"${logs_env} service:scheduler\").index(\"*\").rollup(\"count\").last(\"10m\") < ${critical}",
+      "critical": 1,
+      "replaces": [
+        "task_failed_to_start"
+      ],
+      "message": "**Qué pasa**: `scheduler` lleva 10 minutos sin escribir un log: no corren las tareas periódicas (cobros, recordatorios, avisos).\n**Primer paso**: Mira en ECS si su tarea está en marcha. Si todos los servicios callan a la vez, es el envío de logs.\n**Dónde mirar**: Consola de ECS, servicio `scheduler`.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "sin_latido_workers": {
+      "name": "Servicio sin logs: worker sin latido",
+      "type": "log alert",
+      "priority": 1,
+      "service": "scheduler",
+      "query": "logs(\"${logs_env} @event:platform_alert @kind:worker_dead\").index(\"*\").rollup(\"count\").last(\"10m\") > ${critical}",
+      "critical": 0,
+      "replaces": [
+        "platform_alert:worker_dead",
+        "task_failed_to_start"
+      ],
+      "message": "**Qué pasa**: El vigilante de la plataforma dice que un worker (`runner`, `egress` o `metering`) lleva más de 3 minutos sin latir.\n**Primer paso**: El detalle del log dice cuál; mira sus tareas en ECS y sus últimos logs.\n**Dónde mirar**: Logs: `@event:platform_alert @kind:worker_dead`.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "fuga_aislamiento": {
+      "name": "Fuga de aislamiento",
+      "type": "log alert",
+      "priority": 1,
+      "service": "api",
+      "query": "logs(\"${logs_env} @event:(tool.whitelist_violation OR isolation.unscoped_query OR isolation_watcher.audit_emitted OR isolation_events.queue_full)\").index(\"*\").rollup(\"count\").by(\"service\").last(\"5m\") > ${critical}",
+      "critical": 0,
+      "message": "**Qué pasa**: Un evento de aislamiento: una herramienta fuera de la lista blanca, una consulta sin negocio, un evento auditado o la cola de eventos llena.\n**Primer paso**: Abre el evento, identifica el negocio y la herramienta, y sigue architecture/agent-isolation.md. Es un posible incidente de datos.\n**Dónde mirar**: Logs del evento; tabla `isolation_events`; auditoría del negocio en el panel.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "cobro_roto": {
+      "name": "Cobro roto",
+      "type": "log alert",
+      "priority": 2,
+      "service": "metering",
+      "query": "logs(\"${logs_env} @event:(metering.billing_event_dead_lettered OR metering.wallet_debit_failed OR billing.charge_failed OR metering.dead_lettered)\").index(\"*\").rollup(\"count\").by(\"@event\").last(\"15m\") > ${critical}",
+      "critical": 0,
+      "message": "**Qué pasa**: Un cobro o un débito de saldo falló, o un evento de cobro acabó en su cola de muertos.\n**Primer paso**: Mira el evento y el negocio; los eventos muertos se reprocesan según docs/dlq.md.\n**Dónde mirar**: Logs del evento; panel, cobros del partner.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "cobro_webhook_5xx": {
+      "name": "Cobro roto: webhook de cobros con errores",
+      "type": "query alert",
+      "priority": 2,
+      "service": "api",
+      "query": "sum(last_15m):sum:nexus.http.requests{${logs_env},surface:webhook_billing,status_class:5xx}.as_count() > ${critical}",
+      "critical": 0,
+      "message": "**Qué pasa**: El webhook de cobros (Stripe) responde con 5xx: se pierden avisos de pago.\n**Primer paso**: Busca el error en la API; Stripe reintenta durante días.\n**Dónde mirar**: Logs: `service:api @http.route:/webhook/billing status:error`; panel de Stripe, webhooks.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "meta_rechaza_envios": {
+      "name": "Meta rechaza envíos",
+      "type": "log alert",
+      "priority": 2,
+      "service": "egress",
+      "query": "logs(\"${logs_env} @event:outbound.outcome -@outcome:sent @error.code:*\").index(\"*\").rollup(\"count\").by(\"@error.code\").last(\"10m\") >= ${critical}",
+      "critical": 20,
+      "replaces": [
+        "platform_alert:meta_failure_burst"
+      ],
+      "message": "**Qué pasa**: Meta ha rechazado 20 o más envíos con el código {{@error.code.name}} en 10 minutos.\n**Primer paso**: Busca el código en la documentación de Meta: plantilla, calidad del número o permisos.\n**Dónde mirar**: Logs: `@event:outbound.outcome @error.code:{{@error.code.name}}`.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "mensajes_muertos": {
+      "name": "Mensajes muertos nuevos",
+      "type": "log alert",
+      "priority": 2,
+      "service": "runner",
+      "query": "logs(\"${logs_env} @event:consumer.dead_lettered\").index(\"*\").rollup(\"count\").last(\"15m\") > ${critical}",
+      "critical": 0,
+      "replaces": [
+        "platform_alert:dlq_entries"
+      ],
+      "message": "**Qué pasa**: Un mensaje de cliente agotó sus reintentos y está en `nexus:inbound:dlq`: nadie lo contesta hasta que se reinyecte.\n**Primer paso**: Míralo con ./scripts/ops/dlq.sh <entorno> list y reinyéctalo o descártalo (docs/dlq.md).\n**Dónde mirar**: Logs: `@event:consumer.dead_lettered`.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "cron_cobros_partner": {
+      "name": "Cron crítico sin correr: partner-charges-cron",
+      "type": "log alert",
+      "priority": 2,
+      "service": "scheduler",
+      "signal": "cron",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "query": "logs(\"${logs_env} @event:cron.run_complete @cron:partner-charges-cron\").index(\"*\").rollup(\"count\").last(\"10m\") < ${critical}",
+      "critical": 1,
+      "message": "**Qué pasa**: `partner-charges-cron` lleva dos periodos sin terminar una pasada.\n**Primer paso**: Mira si `scheduler` está en marcha y tiene el liderazgo, y los errores de la tarea.\n**Dónde mirar**: Logs: `@cron:partner-charges-cron`; métrica `nexus.cron.failures`.",
+      "replaces": []
+    },
+    "cron_cobranza": {
+      "name": "Cron crítico sin correr: cobranza-reminder-cron",
+      "type": "log alert",
+      "priority": 2,
+      "service": "scheduler",
+      "signal": "cron",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "query": "logs(\"${logs_env} @event:cron.run_complete @cron:cobranza-reminder-cron\").index(\"*\").rollup(\"count\").last(\"2h\") < ${critical}",
+      "critical": 1,
+      "message": "**Qué pasa**: `cobranza-reminder-cron` lleva dos periodos sin terminar una pasada.\n**Primer paso**: Mira si `scheduler` está en marcha y tiene el liderazgo, y los errores de la tarea.\n**Dónde mirar**: Logs: `@cron:cobranza-reminder-cron`; métrica `nexus.cron.failures`.",
+      "replaces": []
+    },
+    "cron_renovacion_saldo": {
+      "name": "Cron crítico sin correr: wallet-renewal-cron",
+      "type": "log alert",
+      "priority": 2,
+      "service": "scheduler",
+      "signal": "cron",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "query": "logs(\"${logs_env} @event:cron.run_complete @cron:wallet-renewal-cron\").index(\"*\").rollup(\"count\").last(\"2h\") < ${critical}",
+      "critical": 1,
+      "message": "**Qué pasa**: `wallet-renewal-cron` lleva dos periodos sin terminar una pasada.\n**Primer paso**: Mira si `scheduler` está en marcha y tiene el liderazgo, y los errores de la tarea.\n**Dónde mirar**: Logs: `@cron:wallet-renewal-cron`; métrica `nexus.cron.failures`.",
+      "replaces": []
+    },
+    "cron_recibos": {
+      "name": "Cron crítico sin correr: partner-receipt-cron",
+      "type": "log alert",
+      "priority": 2,
+      "service": "scheduler",
+      "signal": "cron",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "query": "logs(\"${logs_env} @event:cron.run_complete @cron:partner-receipt-cron\").index(\"*\").rollup(\"count\").last(\"2h\") < ${critical}",
+      "critical": 1,
+      "message": "**Qué pasa**: `partner-receipt-cron` lleva dos periodos sin terminar una pasada.\n**Primer paso**: Mira si `scheduler` está en marcha y tiene el liderazgo, y los errores de la tarea.\n**Dónde mirar**: Logs: `@cron:partner-receipt-cron`; métrica `nexus.cron.failures`.",
+      "replaces": []
+    },
+    "cron_retencion": {
+      "name": "Cron crítico sin correr: data-retention-cron",
+      "type": "log alert",
+      "priority": 2,
+      "service": "scheduler",
+      "signal": "cron",
+      "envs": [
+        "prod"
+      ],
+      "query": "logs(\"${logs_env} @event:cron.run_complete @cron:data-retention-cron\").index(\"*\").rollup(\"count\").last(\"2d\") < ${critical}",
+      "critical": 1,
+      "message": "**Qué pasa**: `data-retention-cron` lleva dos periodos sin terminar una pasada.\n**Primer paso**: Mira si `scheduler` está en marcha y tiene el liderazgo, y los errores de la tarea.\n**Dónde mirar**: Logs: `@cron:data-retention-cron`; métrica `nexus.cron.failures`.",
+      "replaces": []
+    },
+    "consola_5xx": {
+      "name": "Errores en la consola",
+      "type": "query alert",
+      "priority": 2,
+      "service": "api",
+      "query": "sum(last_15m):sum:nexus.http.requests{${logs_env},surface:console,status_class:5xx}.as_count() > ${critical}",
+      "critical": 10,
+      "message": "**Qué pasa**: La consola de partners responde con 5xx más de 10 veces en 15 minutos.\n**Primer paso**: Busca la ruta que falla y su error.\n**Dónde mirar**: Logs: `service:api @http.surface:console status:error`, por `@http.route`.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "cliente_sin_saldo": {
+      "name": "Cliente sin saldo",
+      "type": "log alert",
+      "priority": 2,
+      "service": "runner",
+      "query": "logs(\"${logs_env} @event:inbound.outcome @outcome:gated @reason:wallet_empty\").index(\"*\").rollup(\"count\").by(\"@tenant_id\").last(\"1h\") >= ${critical}",
+      "critical": 5,
+      "message": "**Qué pasa**: El negocio {{@tenant_id.name}} ha dejado sin respuesta 5 o más mensajes en una hora por falta de saldo.\n**Primer paso**: Avisa al partner del negocio o recarga su bolsa.\n**Dónde mirar**: Panel, negocio {{@tenant_id.name}}, saldo.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "respuesta_lenta": {
+      "name": "Respuesta más lenta",
+      "type": "query alert",
+      "priority": 2,
+      "service": "runner",
+      "app_metrics": true,
+      "envs": [
+        "prod"
+      ],
+      "query": "avg(last_30m):${lat_agg}:turn_latency_ms{${metrics_env}} / week_before(${lat_agg}:turn_latency_ms{${metrics_env}}) > ${critical}",
+      "critical": 2,
+      "message": "**Qué pasa**: El tiempo del turno dobla el de hace una semana a la misma hora.\n**Primer paso**: Mira el tiempo de las llamadas al modelo (`llm_call_ms`) y de las herramientas.\n**Dónde mirar**: Tablero Clientes finales y agentes.",
+      "replaces": []
+    },
+    "aurora_capacidad": {
+      "name": "Datos al límite: capacidad de Aurora",
+      "type": "query alert",
+      "priority": 2,
+      "service": "aurora",
+      "aws": true,
+      "query": "avg(last_10m):avg:aws.rds.acuutilization{${aws_env}} > ${critical}",
+      "critical": 90,
+      "replaces": [
+        "aurora_acu_ceiling"
+      ],
+      "message": "**Qué pasa**: Aurora usa más del 90 % de su capacidad máxima durante 10 minutos.\n**Primer paso**: Mira las consultas lentas y, si es carga real, sube el máximo de ACU.\n**Dónde mirar**: Logs: `service:aurora`; tablero Plataforma.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "aurora_conexiones": {
+      "name": "Datos al límite: conexiones de Aurora",
+      "type": "query alert",
+      "priority": 2,
+      "service": "aurora",
+      "aws": true,
+      "query": "avg(last_10m):max:aws.rds.database_connections{${aws_env}} > ${critical}",
+      "critical": 400,
+      "critical_by_env": {
+        "prod": 1600
+      },
+      "replaces": [
+        "aurora_connections"
+      ],
+      "message": "**Qué pasa**: Aurora pasa del 80 % de sus conexiones.\n**Primer paso**: Mira PgBouncer y qué servicio abre conexiones.\n**Dónde mirar**: Tablero Plataforma.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "valkey_memoria": {
+      "name": "Datos al límite: memoria de Valkey",
+      "type": "query alert",
+      "priority": 2,
+      "service": "valkey",
+      "aws": true,
+      "query": "avg(last_10m):max:aws.elasticache.database_memory_usage_percentage{${aws_env}} > ${critical}",
+      "critical": 75,
+      "replaces": [
+        "valkey_memory"
+      ],
+      "message": "**Qué pasa**: Valkey usa más del 75 % de su memoria.\n**Primer paso**: Mira el tamaño de las colas y de las claves de turnos.\n**Dónde mirar**: Tablero Plataforma.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "error_nuevo": {
+      "name": "Error nuevo",
+      "type": "error-tracking alert",
+      "priority": 2,
+      "service": "api",
+      "error_tracking": true,
+      "query": "error-tracking(\"${logs_env} service:(api OR runner OR scheduler OR egress OR metering)\").source(\"backend\").new().rollup(\"count\").by(\"issue.id\").last(\"1d\") > ${critical}",
+      "critical": 0,
+      "message": "**Qué pasa**: Error Tracking ha abierto un problema nuevo o ha reabierto uno resuelto.\n**Primer paso**: Abre el problema y mira desde qué despliegue aparece.\n**Dónde mirar**: Error Tracking.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "servicio_por_debajo": {
+      "name": "Servicio por debajo de lo pedido",
+      "type": "query alert",
+      "priority": 2,
+      "service": "ecs",
+      "aws": true,
+      "query": "max(last_10m):sum:aws.ecs.service.running{${aws_env}} by {servicename} - sum:aws.ecs.service.desired{${aws_env}} by {servicename} < ${critical}",
+      "critical": 0,
+      "replaces": [
+        "task_failed_to_start"
+      ],
+      "message": "**Qué pasa**: {{servicename.name}} lleva 10 minutos con menos tareas en marcha de las que pide: no arrancan.\n**Primer paso**: Mira los eventos del servicio en ECS (imagen, secretos, memoria).\n**Dónde mirar**: Consola de ECS, eventos del servicio.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "acceso_base_rechazado": {
+      "name": "Acceso a la base rechazado",
+      "type": "log alert",
+      "priority": 2,
+      "service": "aurora",
+      "query": "logs(\"${logs_env} \"password authentication failed\"\").index(\"*\").rollup(\"count\").last(\"5m\") > ${critical}",
+      "critical": 0,
+      "replaces": [
+        "db_auth_failures"
+      ],
+      "message": "**Qué pasa**: Un servicio no puede entrar en la base: la contraseña no coincide.\n**Primer paso**: Mira si se rotó el secreto de la base sin desplegar los servicios.\n**Dónde mirar**: Logs: `\"password authentication failed\"`.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "lider_scheduler": {
+      "name": "Líder del scheduler caído",
+      "type": "log alert",
+      "priority": 2,
+      "service": "scheduler",
+      "query": "logs(\"${logs_env} @event:leader.term_failed\").index(\"*\").rollup(\"count\").last(\"5m\") > ${critical}",
+      "critical": 5,
+      "replaces": [
+        "scheduler_leader_failed"
+      ],
+      "message": "**Qué pasa**: El scheduler no consigue renovar su turno de líder: las tareas periódicas pueden pararse o duplicarse.\n**Primer paso**: Mira Valkey y los errores de `leader.term_failed`.\n**Dónde mirar**: Logs: `@event:leader.term_failed`.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "aviso_plataforma": {
+      "name": "Aviso de plataforma",
+      "type": "log alert",
+      "priority": 2,
+      "service": "scheduler",
+      "query": "logs(\"${logs_env} @event:platform_alert -@kind:(queue_backlog OR worker_dead OR dlq_entries OR meta_failure_burst OR cache_ratio_low)\").index(\"*\").rollup(\"count\").by(\"@kind\").last(\"30m\") > ${critical}",
+      "critical": 0,
+      "replaces": [
+        "platform_alert:turn_error_burst",
+        "platform_alert:simulated_model_failure_burst"
+      ],
+      "message": "**Qué pasa**: El vigilante de la plataforma avisa de {{@kind.name}}.\n**Primer paso**: El detalle del log dice el negocio y la causa.\n**Dónde mirar**: Logs: `@event:platform_alert @kind:{{@kind.name}}`.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "conciliacion_meta": {
+      "name": "Aviso de plataforma: conciliación de Meta",
+      "type": "log alert",
+      "priority": 2,
+      "service": "scheduler",
+      "query": "logs(\"${logs_env} @event:ops.meta_reconciliation\").index(\"*\").rollup(\"count\").last(\"1h\") > ${critical}",
+      "critical": 0,
+      "replaces": [
+        "meta_reconciliation"
+      ],
+      "message": "**Qué pasa**: La conciliación diaria encontró mensajes que Meta entregó y la base no guardó.\n**Primer paso**: Mira los canales y los wamid del detalle.\n**Dónde mirar**: Logs: `@event:ops.meta_reconciliation`.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "cuota_logs": {
+      "name": "Cuota de logs al 80 %",
+      "type": "query alert",
+      "priority": 2,
+      "service": "datadog",
+      "query": "sum(last_1d):sum:datadog.estimated_usage.logs.ingested_events{datadog_index:${index},datadog_is_excluded:false}.as_count() > ${critical}",
+      "critical": 40000,
+      "critical_by_env": {
+        "prod": 120000
+      },
+      "message": "**Qué pasa**: El índice de logs lleva el 80 % de su cuota diaria. Al llenarse, los monitores de logs dejan de ver hasta el día siguiente.\n**Primer paso**: Busca la fuente que creció; si es tráfico real, sube la cuota en indexes.tf.\n**Dónde mirar**: Plan and Usage; logs por `service`.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "cache_proporcion": {
+      "name": "Caché de prompts baja: proporción",
+      "type": "query alert",
+      "priority": 4,
+      "component": true,
+      "service": "runner",
+      "app_metrics": true,
+      "query": "sum(last_1h):sum:llm_tokens_total{${metrics_env},type:cache_read}.as_count() / sum:llm_tokens_total{${metrics_env},type:input}.as_count() < ${critical}",
+      "critical": 0.3,
+      "message": "**Qué pasa**: Componente de «Caché de prompts baja».\n**Primer paso**: Ninguno: avisa el compuesto.\n**Dónde mirar**: El compuesto.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "cache_volumen": {
+      "name": "Caché de prompts baja: volumen mínimo",
+      "type": "query alert",
+      "priority": 4,
+      "component": true,
+      "service": "runner",
+      "app_metrics": true,
+      "query": "sum(last_1h):sum:llm_call_ms.count{${metrics_env}}.as_count() >= ${critical}",
+      "critical": 20,
+      "message": "**Qué pasa**: Componente de «Caché de prompts baja».\n**Primer paso**: Ninguno: avisa el compuesto.\n**Dónde mirar**: El compuesto.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "series_propias": {
+      "name": "Gasto de Datadog: series propias",
+      "type": "query alert",
+      "priority": 3,
+      "service": "datadog",
+      "envs": [
+        "org"
+      ],
+      "query": "avg(last_1h):sum:datadog.estimated_usage.metrics.custom{*} > ${critical}",
+      "critical": 300,
+      "message": "**Qué pasa**: La org pasa de 300 series propias, el tope de ADR-051.\n**Primer paso**: Busca la métrica que creció en Metrics Summary; una etiqueta nueva suele ser la causa.\n**Dónde mirar**: Plan and Usage; Metrics Summary.",
+      "replaces": []
+    }
+  },
+  "composites": {
+    "agentes_en_silencio": {
+      "name": "Agentes en silencio",
+      "priority": 1,
+      "service": "runner",
+      "components": [
+        "silencio_entrantes",
+        "silencio_respuestas"
+      ],
+      "formula": "${silencio_entrantes} && ${silencio_respuestas}",
+      "message": "**Qué pasa**: Han entrado 10 o más mensajes que el agente debe contestar en 30 minutos y ningún turno ha acabado con respuesta.\n**Primer paso**: Mira «Proveedor LLM caído» y los errores de `runner`; si `runner` no procesa, la cola.\n**Dónde mirar**: Logs: `service:runner status:error`; tablero Pulso.",
+      "envs": [
+        "staging",
+        "prod"
+      ],
+      "replaces": []
+    },
+    "api_caida": {
+      "name": "API caída",
+      "priority": 1,
+      "service": "api",
+      "components": [
+        "api_5xx_proporcion",
+        "api_volumen",
+        "api_destinos_sin_salud"
+      ],
+      "formula": "( ${api_5xx_proporcion} && ${api_volumen} ) || ${api_destinos_sin_salud}",
+      "replaces": [
+        "api_5xx",
+        "api_unhealthy_hosts"
+      ],
+      "message": "**Qué pasa**: Más del 5 % de las peticiones al balanceador acaban en 5xx, o hay destinos sin salud: la API no atiende.\n**Primer paso**: Mira las tareas de `api` en ECS y sus últimos errores; si es un despliegue, vuelve a la imagen anterior.\n**Dónde mirar**: Consola de ECS; logs `service:api status:error`.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    },
+    "cache_baja": {
+      "name": "Caché de prompts baja",
+      "priority": 3,
+      "service": "runner",
+      "components": [
+        "cache_proporcion",
+        "cache_volumen"
+      ],
+      "formula": "${cache_proporcion} && ${cache_volumen}",
+      "replaces": [
+        "platform_alert:cache_ratio_low"
+      ],
+      "message": "**Qué pasa**: La caché de prompts lee menos del 30 % durante una hora: algo cambia el principio del prompt y cada turno cuesta más.\n**Primer paso**: Busca qué cambió en el prompt o en las herramientas; la hora en el prompt rompe la caché.\n**Dónde mirar**: Tablero Clientes finales y agentes.",
+      "envs": [
+        "staging",
+        "prod"
+      ]
+    }
+  }
+}
