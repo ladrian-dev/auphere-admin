@@ -557,6 +557,14 @@ Cada entrante se guarda con su tipo (`messages.kind`) y sus datos
   no qué decía.
 - **Nada se abre.** Una URL compartida o una ubicación se guardan tal como
   llegaron, sin pedir nada a esa dirección. Solo se guardan URL `http(s)`.
+  **Una excepción: el archivo de una historia** (spec 103, D8). Meta lo borra a
+  las 24 h, así que la mención y la respuesta a una historia guardan una copia
+  por la descarga de siempre (`url:…`), solo si la URL es `https` de un host de
+  Meta (`ATTACHMENT_HOST_SUFFIXES` de `graph.py`). El webhook no manda
+  `media_kind`: el worker lo fija por el mime (`image`, `video`, y `document` si
+  no es ninguno). Si la descarga falla, la historia queda sin copia y la Bandeja
+  lo dice («No se pudo descargar el archivo», con `stored=false`). La copia no
+  va a visión ni a ningún modelo, y el turno lee la historia como antes.
 - **Lo que cambió de tipo** (el texto para el modelo es el mismo):
   - WhatsApp:
     - el carrito del catálogo es `order`;
@@ -599,7 +607,9 @@ Cada entrante se guarda con su tipo (`messages.kind`) y sus datos
 - **WhatsApp:** la edición llega sin origen ni texto, así que solo queda la
   fila del cambio. El borrado, cuando se capture uno (T001), irá por el mismo
   camino.
-- **La Bandeja se entera:** cada cambio publica `conversation.updated`.
+- **La Bandeja se entera:** cada cambio publica `conversation.updated`. Una
+  reacción que no abre turno, también (spec 103, 1.5): tras guardarse, sin el
+  emoji, y una sola vez aunque llegue repetida.
 - **Lo que lee el modelo:** el historial deja fuera reacciones, ediciones,
   borrados y lo no soportado, y no repite los mensajes del turno en curso. Un
   sticker suelto no se manda a describir: el modelo lee `[sticker]`.

@@ -21,7 +21,17 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    Header,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
@@ -49,9 +59,11 @@ from nexus_api.services import conversation_control, inbox_comment_post, inbox_l
 from nexus_api.services import lite_send_idempotency as idempotency
 from nexus_api.services.conversation_control import VersionMismatch
 from nexus_api.services.inbox_stream import publish_inbox_event
+from nexus_api.services.message_view import MessageFormat
 from nexus_api.services.meta_window import person_window
 
 from .deps import LiteScope, lite_scope
+from .me import _locale
 
 router = APIRouter(prefix="/inbox")
 
@@ -88,8 +100,11 @@ class ContactOut(BaseModel):
 class LastMessageOut(BaseModel):
     at: datetime
     author: AuthorOut
+    #: Spec 103 (3.1): el resumen legible del último mensaje, sin marcas.
     preview: str
     has_media: bool
+    #: Spec 103: el formato del mensaje, para el icono.
+    format: MessageFormat | None = None
 
 
 class WaitingOut(BaseModel):
@@ -225,21 +240,71 @@ class ConversationDetailOut(BaseModel):
     ad_origin: AdOriginOut | None = None
 
 
+#: Spec 102: por qué un entrante no tuvo respuesta (``NO_REPLY_REASONS``; una
+#: prueba los compara). ``paused`` no está en el contrato de la 103 y sí en la base.
+NoReplyReason = Literal[
+    "reaction", "edit", "delete", "closing", "unreadable_repeat", "human_takeover", "paused"
+]
+
+
+class ThreadMediaOut(BaseModel):
+    """El archivo de un mensaje. Nunca la clave de almacenamiento: se descarga
+    por ``…/messages/{id}/media``."""
+
+    kind: str
+    filename: str | None = None
+    transcript: str | None = None
+    #: Spec 103: el tipo del archivo, su tamaño y si se guardó. Con ``stored``
+    #: en falso el cliente dice «No se pudo descargar el archivo» sin pedirlo.
+    mime: str | None = None
+    size_bytes: int | None = None
+    stored: bool = False
+
+
+class QuoteOut(BaseModel):
+    """Spec 103 (D4): el mensaje citado, solo de la misma conversación.
+    ``missing``: no está guardado. ``deleted``: se borró, y no se da su texto."""
+
+    text: str | None = None
+    author: AuthorOut | None = None
+    missing: bool = False
+    deleted: bool = False
+
+
+class ReactionOut(BaseModel):
+    """Spec 103 (D3): la última reacción de un autor a este mensaje."""
+
+    emoji: str
+    author: AuthorOut
+
+
 class ThreadItemOut(BaseModel):
     type: Literal["message", "event"]
     id: uuid.UUID
     at: datetime
     direction: str | None = None
     author: AuthorOut | None = None
+    #: Un texto legible y sin marcas en todos los casos (spec 103, 5.2).
     text: str | None = None
-    media: dict[str, str | None] | None = None
+    media: ThreadMediaOut | None = None
     delivery: str | None = None
     failure_reason: str | None = None
+    #: El tipo de **evento**. El del mensaje es ``format`` (spec 103, D1).
     kind: str | None = None
     detail: str | None = None
     unsent: bool = False
     comment: bool = False
     opted_out: bool = False
+    # ── Spec 103 (contracts/inbox-thread.md): solo se añaden campos ──
+    format: MessageFormat | None = None
+    #: Lo que se puede enseñar según el formato. Nunca el JSON original ni ids.
+    details: dict[str, Any] | None = None
+    quote: QuoteOut | None = None
+    reactions: list[ReactionOut] = Field(default_factory=list)
+    no_reply_reason: NoReplyReason | None = None
+    edited: bool = False
+    #: El cliente lo borró (``deleted_at`` o el ``unsent`` de antes).
+    deleted: bool = False
 
 
 class CommentPostOut(BaseModel):
@@ -484,6 +549,7 @@ def _wait_ended(scope: LiteScope, conv_id: uuid.UUID) -> None:
 
 @router.get("/conversations", response_model=ConversationPageOut)
 async def list_conversations(
+    request: Request,
     scope: LiteScope = Depends(lite_scope("inbox")),
     filter: Literal["all", "unread", "waiting", "resolved"] = Query(default="all"),
     q: str | None = Query(default=None, max_length=120),
@@ -505,6 +571,8 @@ async def list_conversations(
             limit=limit,
             agent=agent,
             channel=channel,
+            # Spec 103: el resumen, en el idioma de quien lee (su teléfono o su navegador).
+            locale=await _locale(scope, request),
         )
     except (ValueError, UnicodeDecodeError):
         raise HTTPException(
@@ -534,6 +602,7 @@ async def list_conversations(
                         author=_author(i.last_message.author) or AuthorOut(kind="system"),
                         preview=i.last_message.preview,
                         has_media=i.last_message.has_media,
+                        format=i.last_message.format,  # type: ignore[arg-type]
                     )
                     if i.last_message
                     else None
@@ -572,6 +641,7 @@ async def read_conversation(
 
 @router.get("/conversations/{conversation_id}/messages", response_model=ThreadOut)
 async def read_thread(
+    request: Request,
     conversation_id: uuid.UUID = ConversationId,
     scope: LiteScope = Depends(lite_scope("inbox")),
     before: str | None = Query(default=None, max_length=200),
@@ -586,6 +656,7 @@ async def read_thread(
             me=_me(scope),
             before=before,
             limit=limit,
+            locale=await _locale(scope, request),
         )
     except (ValueError, UnicodeDecodeError):
         raise HTTPException(
@@ -601,11 +672,14 @@ async def read_thread(
                 author=_author(i.author),
                 text=i.text,
                 media=(
-                    {
-                        "kind": i.media_kind,
-                        "filename": i.media_filename,
-                        "transcript": i.media_transcript,
-                    }
+                    ThreadMediaOut(
+                        kind=i.media_kind,
+                        filename=i.media_filename,
+                        transcript=i.media_transcript,
+                        mime=i.media_mime,
+                        size_bytes=i.media_size_bytes,
+                        stored=i.media_stored,
+                    )
                     if i.media_kind
                     else None
                 ),
@@ -616,6 +690,27 @@ async def read_thread(
                 unsent=i.unsent,
                 comment=i.comment,
                 opted_out=i.opted_out,
+                format=i.format,  # type: ignore[arg-type]
+                details=i.details,
+                quote=(
+                    QuoteOut(
+                        text=i.quote.text,
+                        author=_author(i.quote.author),
+                        missing=i.quote.missing,
+                        deleted=i.quote.deleted,
+                    )
+                    if i.quote is not None
+                    else None
+                ),
+                reactions=[
+                    ReactionOut(
+                        emoji=r.emoji, author=_author(r.author) or AuthorOut(kind="contact")
+                    )
+                    for r in i.reactions
+                ],
+                no_reply_reason=i.no_reply_reason,  # type: ignore[arg-type]
+                edited=i.edited,
+                deleted=i.deleted,
             )
             for i in items
         ],

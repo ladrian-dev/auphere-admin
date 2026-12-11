@@ -244,6 +244,12 @@ async def _enqueue_once(
     }:
         fields["media_kind"] = inbound.kind.value
         fields["media_provider_id"] = inbound.media.provider_media_id
+    elif inbound.media is not None and inbound.kind.value == "story":
+        # Spec 103 (D8): la foto o el vídeo de la historia, que Meta borra a las
+        # 24 h, por la descarga de siempre. Sin ``media_kind``: imagen o vídeo lo
+        # dice el mime al descargar (el worker), y un worker anterior no la intenta.
+        # El adaptador ya solo da ``url:`` https de hosts de Meta.
+        fields["media_provider_id"] = inbound.media.provider_media_id
     if inbound.context_message_id:
         # A comment turn carries ``comment:<id>``: the worker stamps it on the
         # agent's reply, which then leaves as a private reply to that comment.

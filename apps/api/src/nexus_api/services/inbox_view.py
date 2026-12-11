@@ -13,11 +13,14 @@ from __future__ import annotations
 import base64
 import re
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 import sqlalchemy as sa
+from nexus_channels.meta_social.graph import ATTACHMENT_HOST_SUFFIXES
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -41,15 +44,16 @@ from nexus_api.db.models import (
     Message,
     MessageDirection,
 )
+from nexus_api.db.models.conversation import NO_REPLY_REASONS
 
 # El canal del Playground: pruebas del partner, nunca conversaciones del negocio.
 # La lista de canales internos es la de la cuota (spec 086, 8.3).
 from nexus_api.services.channel_quota import INTERNAL_PROVIDERS
+from nexus_api.services.message_view import MessageFacts, MessageView, reaction_emoji, view_of
 from nexus_api.services.meta_window import AGENT_WINDOW, person_window
 
 #: La ventana de WhatsApp para escribir sin plantilla (R10.2).
 WINDOW = timedelta(hours=24)
-PREVIEW_CHARS = 140
 
 Filter = str  # all | unread | waiting | resolved
 
@@ -149,6 +153,8 @@ class LastMessage:
     author: Author
     preview: str
     has_media: bool
+    #: Spec 103: el formato del mensaje (``message_view.FORMATS``).
+    format: str | None = None
 
 
 @dataclass(frozen=True)
@@ -276,23 +282,10 @@ def author_of(
     return Author(kind="agent")
 
 
-#: How a contact's reaction is stored (``api/webhooks/meta*.py``).
-_REACTION = re.compile(r"^\[reaction:(?P<emoji>.*?):on=.*\]$", re.DOTALL)
-
-
-def _readable(content: str | None) -> str | None:
-    """What a person reads for a stored message: a reaction is its emoji, not
-    the internal id of the message it points at (INC-57)."""
-    mark = _REACTION.match(content or "")
-    if mark is None:
-        return content
-    emoji = mark["emoji"]
-    return "✕" if emoji == "(removed)" else emoji
-
-
-def _preview(content: str | None) -> str:
-    text = " ".join((_readable(content) or "").split())
-    return text if len(text) <= PREVIEW_CHARS else text[: PREVIEW_CHARS - 1].rstrip() + "…"
+def _not_a_change() -> sa.ColumnElement[bool]:
+    """Spec 103: la fila de una edición o de un borrado (102, D9) no es el último
+    mensaje de la lista: el cambio ya está en su original, y no mueve la Bandeja."""
+    return sa.or_(Message.kind.is_(None), Message.kind.not_in(("edit", "delete")))
 
 
 async def list_conversations(
@@ -306,6 +299,7 @@ async def list_conversations(
     limit: int,
     agent: uuid.UUID | None = None,
     channel: ChannelType | None = None,
+    locale: str = "es",
 ) -> ListPage:
     page = ListPage()
     unread = unread_expr(me)
@@ -390,7 +384,7 @@ async def list_conversations(
                 .label("rn"),
             )
             .join(Conversation, Conversation.id == Message.conversation_id)
-            .where(Message.conversation_id.in_(ids), _shown_message())
+            .where(Message.conversation_id.in_(ids), _shown_message(), _not_a_change())
             .subquery()
         )
         latest = aliased(Message, ranked)
@@ -411,14 +405,17 @@ async def list_conversations(
     show_agents = len(agents) > 1
     for conv, name, identifier, channel_type, avatar_key, is_unread, agent_id, handled_by in shown:
         msg = last_by_conv.get(conv.id)
+        seen = view_of(msg, locale) if msg is not None else None
         last = (
             LastMessage(
                 at=msg.created_at,
                 author=author_of(msg.direction, msg.actor_kind, msg.actor_id, me=me, names=names),
-                preview=_preview(msg.content),
+                # Spec 103 (3.1): el resumen de la vista, sin marcas.
+                preview=seen.preview,
                 has_media=bool(msg.media_s3_key or msg.media_kind),
+                format=seen.format,
             )
-            if msg is not None
+            if msg is not None and seen is not None
             else None
         )
         assignee = names.author(conv.assigned_user_id, me=me) if conv.assigned_user_id else None
@@ -822,6 +819,25 @@ async def detail(
 
 
 @dataclass(frozen=True)
+class Quote:
+    """Spec 103 (D4): el mensaje citado, de la misma conversación. ``missing``
+    si no está guardado (o no es de aquí); ``deleted`` si se borró, sin su texto."""
+
+    text: str | None = None
+    author: Author | None = None
+    missing: bool = False
+    deleted: bool = False
+
+
+@dataclass(frozen=True)
+class Reaction:
+    """Spec 103 (D3): la última reacción de un autor a un mensaje."""
+
+    emoji: str
+    author: Author
+
+
+@dataclass(frozen=True)
 class ThreadItem:
     type: str  # message | event
     id: uuid.UUID
@@ -839,6 +855,17 @@ class ThreadItem:
     unsent: bool = False
     comment: bool = False
     opted_out: bool = False
+    # Spec 103: cada mensaje como lo que es (``message_view``).
+    format: str | None = None
+    details: dict[str, Any] | None = None
+    quote: Quote | None = None
+    reactions: tuple[Reaction, ...] = ()
+    no_reply_reason: str | None = None
+    edited: bool = False
+    deleted: bool = False
+    media_mime: str | None = None
+    media_size_bytes: int | None = None
+    media_stored: bool = False
 
 
 async def thread(
@@ -849,13 +876,15 @@ async def thread(
     me: str,
     before: str | None,
     limit: int,
+    locale: str = "es",
 ) -> tuple[list[ThreadItem], str | None]:
     """Mensajes y eventos en orden, paginando hacia atrás desde ``before``."""
     names = await member_names(session, tenant_id)
     # Spec 045 (R1.4): desde el primer mensaje atendido, sin los silenciados.
-    msg_stmt = sa.select(Message).where(Message.conversation_id == conversation.id, _not_silenced())
+    shown = sa.select(Message).where(Message.conversation_id == conversation.id, _not_silenced())
     if conversation.attended_at is not None:
-        msg_stmt = msg_stmt.where(Message.created_at >= conversation.attended_at)
+        shown = shown.where(Message.created_at >= conversation.attended_at)
+    msg_stmt = shown
     ev_stmt = sa.select(ConversationEvent).where(
         ConversationEvent.conversation_id == conversation.id
     )
@@ -881,9 +910,12 @@ async def thread(
         .scalars()
         .all()
     )
+    quoted = await _quoted(session, shown, msgs)
+    reactions = await _reactions(session, shown, msgs, me=me, names=names)
     items: list[ThreadItem] = []
     for m in msgs:
         status = str(getattr(m.status, "value", m.status)) if m.status is not None else None
+        seen = view_of(m, locale)
         items.append(
             ThreadItem(
                 type="message",
@@ -891,18 +923,33 @@ async def thread(
                 at=m.created_at,
                 direction=str(getattr(m.direction, "value", m.direction)),
                 author=author_of(m.direction, m.actor_kind, m.actor_id, me=me, names=names),
-                text=_readable(m.content) or None,
-                media_kind=m.media_kind,
+                # Spec 103 (5.2): un texto legible, sin marcas, también para las
+                # apps ya instaladas. Vacío cuando el archivo se enseña solo, y
+                # en un borrado: cada cliente dice el suyo con ``unsent``.
+                text=None if seen.deleted else (seen.readable or None),
+                media_kind=m.media_kind
+                or (LOST_STORY_MEDIA_KIND if _lost_story(m, seen) else None),
                 media_filename=m.media_filename,
                 media_transcript=m.media_transcript,
                 delivery=status if m.direction == MessageDirection.OUTBOUND else None,
                 failure_reason=(m.last_error or m.failure_code) if status == "failed" else None,
                 # Spec 102 (2.7): ``deleted_at`` o la marca de antes.
-                unsent=m.deleted_at is not None
-                or bool((m.interactive_payload or {}).get("unsent")),
+                unsent=seen.deleted,
                 opted_out=m.skipped_reason == "opted_out",
                 comment=m.direction == MessageDirection.INBOUND
                 and (m.provider_message_id or "").startswith("comment:"),
+                format=seen.format,
+                details=seen.details,
+                quote=_quote_of(m, quoted, locale=locale, me=me, names=names),
+                reactions=reactions.get(m.provider_message_id or "", ()),
+                no_reply_reason=(
+                    m.no_reply_reason if m.no_reply_reason in NO_REPLY_REASONS else None
+                ),
+                edited=m.edited_at is not None and not seen.deleted,
+                deleted=seen.deleted,
+                media_mime=m.media_mime,
+                media_size_bytes=m.media_size_bytes,
+                media_stored=bool(m.media_s3_key),
             )
         )
     for e in evs:
@@ -924,12 +971,138 @@ async def thread(
     return page, next_before
 
 
+#: Spec 103 (6.1, D8): el ``media.kind`` de una historia cuya copia no se guardó.
+#: Sin archivo no se sabe si era una foto o un vídeo, y ``document`` es lo que ya
+#: queda de un mime desconocido (el worker, ``_story_media_kind``). Es además el
+#: único de los cuatro que la app 1.3.1 pinta sin pedir nada al abrir el hilo, y
+#: uno nuevo le daría «undefined» (5.2). La consola y la 1.4.0 no deciden por este
+#: ``kind`` sino por ``format="story"`` con ``stored=false``.
+LOST_STORY_MEDIA_KIND = "document"
+
+
+def _lost_story(m: Message, seen: MessageView) -> bool:
+    """Spec 103 (6.1, D8): una historia que traía una foto o un vídeo y se quedó
+    sin copia (la descarga falló, no cabía, o es de antes de la 103).
+
+    Sin migración: la marca duradera es ``details.url``, que la 102 guarda siempre.
+    Hubo archivo si esa URL cumple la regla con la que el adaptador ofrece la copia
+    (``meta_social/webhook_adapter.py``, ``_story_media``): ``https``, sin usuario
+    y de un host de Meta. Otra URL nunca se intentó, y un borrado o la retención
+    vacían ``details``."""
+    if seen.deleted or seen.format != "story" or m.direction != MessageDirection.INBOUND:
+        return False
+    if m.media_s3_key or m.media_kind:
+        return False
+    details = m.details if isinstance(m.details, Mapping) else None
+    url = details.get("url") if details else None
+    if not isinstance(url, str):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    return (
+        parts.scheme == "https" and not parts.username and host.endswith(ATTACHMENT_HOST_SUFFIXES)
+    )
+
+
+#: El aviso de que un turno nace de un comentario (spec 049): el id va en
+#: ``context_message_id`` para la respuesta privada, y no es una cita.
+_COMMENT_CONTEXT = "comment:"
+
+
+async def _quoted(
+    session: AsyncSession, shown: sa.Select[tuple[Message]], msgs: Sequence[Message]
+) -> dict[str, Message]:
+    """Spec 103 (D4): los mensajes citados, **solo de esta conversación** y de lo
+    que el hilo enseña (``shown``): sin lo silenciado y sin lo que «Vaciar» dejó
+    atrás. El id de la plataforma no es único en la base: manda el primero."""
+    cited = {
+        m.context_message_id
+        for m in msgs
+        if m.context_message_id and not m.context_message_id.startswith(_COMMENT_CONTEXT)
+    }
+    if not cited:
+        return {}
+    rows = await session.execute(
+        shown.where(Message.provider_message_id.in_(cited)).order_by(Message.created_at, Message.id)
+    )
+    found: dict[str, Message] = {}
+    for row in rows.scalars():
+        found.setdefault(str(row.provider_message_id), row)
+    return found
+
+
+def _quote_of(
+    m: Message, quoted: dict[str, Message], *, locale: str, me: str, names: Members
+) -> Quote | None:
+    ref = m.context_message_id
+    if not ref or ref.startswith(_COMMENT_CONTEXT):
+        return None
+    target = quoted.get(ref)
+    if target is None or target.id == m.id:
+        return Quote(missing=True)
+    seen = view_of(target, locale)
+    if seen.deleted:
+        return Quote(deleted=True)
+    return Quote(
+        text=seen.preview,
+        author=author_of(target.direction, target.actor_kind, target.actor_id, me=me, names=names),
+    )
+
+
+async def _reactions(
+    session: AsyncSession,
+    shown: sa.Select[tuple[Message]],
+    msgs: Sequence[Message],
+    *,
+    me: str,
+    names: Members,
+) -> dict[str, tuple[Reaction, ...]]:
+    """Spec 103 (D3): las reacciones de cada mensaje, buscadas en toda la
+    conversación (la reacción puede caer en otra página que su mensaje) y solo
+    en ella. La última de cada autor manda; una quitada no sale."""
+    targets = {m.provider_message_id for m in msgs if m.provider_message_id}
+    if not targets:
+        return {}
+    rows = await session.execute(
+        shown.where(Message.reaction_target_wamid.in_(targets)).order_by(
+            Message.created_at, Message.id
+        )
+    )
+    latest: dict[str, dict[tuple[str, str, str], tuple[str | None, Message]]] = {}
+    for row in rows.scalars():
+        who = (
+            str(getattr(row.direction, "value", row.direction)),
+            row.actor_kind or "",
+            str(row.actor_id or ""),
+        )
+        latest.setdefault(str(row.reaction_target_wamid), {})[who] = (
+            reaction_emoji(MessageFacts.of(row)),
+            row,
+        )
+    out: dict[str, tuple[Reaction, ...]] = {}
+    for target, by_author in latest.items():
+        out[target] = tuple(
+            Reaction(
+                emoji=emoji,
+                author=author_of(row.direction, row.actor_kind, row.actor_id, me=me, names=names),
+            )
+            for emoji, row in by_author.values()
+            if emoji
+        )
+    return out
+
+
 __all__ = [
     "WINDOW",
     "Author",
     "Detail",
     "ListPage",
     "Members",
+    "Quote",
+    "Reaction",
     "ThreadItem",
     "counts",
     "detail",

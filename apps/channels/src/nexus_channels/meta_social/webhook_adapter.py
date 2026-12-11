@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from nexus_channels.base import (
     InboundMessage,
@@ -33,6 +34,7 @@ from nexus_channels.base import (
     ReactionPayload,
 )
 from nexus_channels.message_kinds import safe_url, unsupported_details
+from nexus_channels.meta_social.graph import ATTACHMENT_HOST_SUFFIXES
 
 PROVIDER_INSTAGRAM = "meta_instagram"
 PROVIDER_MESSENGER = "meta_messenger"
@@ -244,6 +246,23 @@ def _messaging_event(item: dict[str, Any], *, provider: str, account_id: str) ->
     return SocialEvent("other", provider, account_id, detail=_first_key(item))
 
 
+def _story_media(url: str | None, text: str | None) -> MediaReference | None:
+    """Spec 103 (D8): el archivo de una historia, para la descarga de siempre
+    (``url:…``, como un adjunto). La URL del CDN caduca, así que la copia es lo
+    que queda. Solo ``https`` y solo hosts de Meta: otra URL se queda en los
+    datos y nunca se descarga."""
+    if not url:
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or parts.username or not host.endswith(ATTACHMENT_HOST_SUFFIXES):
+        return None
+    return MediaReference(provider_media_id=f"{URL_MEDIA_PREFIX}{url}"[:2000], caption=text)
+
+
 def _inbound_from_message(
     message: dict[str, Any],
     *,
@@ -297,7 +316,12 @@ def _inbound_from_message(
                 received_at=received,
             )
 
-    def _message(kind: InboundMessageKind, raw_type: str, details: Any) -> InboundMessage:
+    def _message(
+        kind: InboundMessageKind,
+        raw_type: str,
+        details: Any,
+        media: MediaReference | None = None,
+    ) -> InboundMessage:
         return InboundMessage(
             kind=kind,
             provider=provider,
@@ -305,6 +329,7 @@ def _inbound_from_message(
             provider_identifier=account_id,
             sender_identifier=sender,
             text=text,
+            media=media,
             context_message_id=context,
             raw_event_type=raw_type,
             details=details,
@@ -314,10 +339,12 @@ def _inbound_from_message(
     # Spec 102 (1.1): la respuesta a una historia del negocio.
     story = _dict(reply_to.get("story"))
     if story:
+        url = safe_url(story.get("url"))
         return _message(
             InboundMessageKind.STORY,
             "story_reply",
-            {"url": safe_url(story.get("url")), "relation": "reply"},
+            {"url": url, "relation": "reply"},
+            _story_media(url, text),
         )
 
     # Spec 102 (1.1): lo compartido y las menciones en historias, con su texto
@@ -330,7 +357,12 @@ def _inbound_from_message(
                 InboundMessageKind.SHARED, att_type, {"url": url, "platform_type": att_type}
             )
         if att_type == _STORY_MENTION:
-            return _message(InboundMessageKind.STORY, att_type, {"url": url, "relation": "mention"})
+            return _message(
+                InboundMessageKind.STORY,
+                att_type,
+                {"url": url, "relation": "mention"},
+                _story_media(url, text),
+            )
 
     if text and not attachments:
         return _message(InboundMessageKind.TEXT, "text", None)

@@ -3,6 +3,9 @@
 * ``GET …/messages/{id}/media`` sirve los bytes de un archivo recibido (o
   enviado) **por streaming**: la BFF los pasa al navegador, y ningún enlace
   firmado de S3 llega nunca a él. La RLS decide de quién es el mensaje.
+  Con ``Range: bytes=a-b`` (también ``a-`` y ``-n``) responde ``206`` con ese
+  trozo, para que el vídeo y el audio se puedan saltar (spec 103, D5); un rango
+  que no cabe, o más de uno, es ``416``.
 * ``POST …/conversations/{id}/attachments`` sube una imagen o un PDF y lo deja
   como mensaje saliente ``member``: el despachador de salida lo envía por
   enlace firmado como los del agente. Mismas precondiciones que el texto.
@@ -13,6 +16,7 @@ Tipos y tamaños: un subconjunto de lo que WhatsApp admite —JPEG y PNG hasta
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
 from urllib.parse import quote
@@ -44,7 +48,11 @@ from nexus_api.db.models import (
 )
 from nexus_api.services import lite_send_idempotency as idempotency
 from nexus_api.services.inbox_view import _in_inbox, _shown_message
-from nexus_api.services.media_storage.storage import MediaStorageError, get_media_storage
+from nexus_api.services.media_storage.storage import (
+    MediaStorageError,
+    RangeNotSatisfiable,
+    get_media_storage,
+)
 
 from .deps import LiteScope, lite_scope
 from .inbox import SentOut, _answer_prior, _can_send, _conversation, _insert_once, _publish, _sent
@@ -93,10 +101,41 @@ ALLOWED: dict[str, tuple[str, int]] = {
 }
 
 
-@router.get("/messages/{message_id}/media")
+#: Un solo rango de bytes (spec 103, D5). Quince cifras dan para petabytes y
+#: evitan convertir un número sin fin.
+_RANGE = re.compile(r"bytes=([0-9]{0,15})-([0-9]{0,15})")
+
+#: Lo que acompaña a todo archivo de un desconocido, sea entero, un trozo o un 416.
+_SAFE = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+}
+
+
+def _parse_range(header: str) -> tuple[int | None, int | None] | None:
+    """``(primero, último)`` de ``bytes=a-b``, ``bytes=a-`` o ``bytes=-n``
+    (``primero`` vacío: los ``n`` últimos). ``None`` si no es un único rango
+    de bytes bien escrito."""
+    match = _RANGE.fullmatch(header.strip())
+    if match is None:
+        return None
+    first, last = match.groups()
+    if not first and not last:
+        return None
+    return (int(first) if first else None, int(last) if last else None)
+
+
+@router.get(
+    "/messages/{message_id}/media",
+    responses={
+        206: {"description": "A piece of the file (Range)"},
+        416: {"description": "The range does not fit the file"},
+    },
+)
 async def read_media(
     message_id: uuid.UUID = Path(...),
     scope: LiteScope = Depends(lite_scope("inbox")),
+    range_header: str | None = Header(default=None, alias="Range", max_length=100),
 ) -> Response:
     msg = (
         await scope.session.execute(
@@ -110,23 +149,42 @@ async def read_media(
     ).scalar_one_or_none()
     if msg is None or not msg.media_s3_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown media")
+    storage = get_media_storage()
+    piece: tuple[int, int, int] | None = None
     try:
-        body, content_type = await get_media_storage().get_object(msg.media_s3_key)
+        if not range_header:
+            body, content_type = await storage.get_object(msg.media_s3_key)
+        else:
+            wanted = _parse_range(range_header)
+            if wanted is None:
+                raise RangeNotSatisfiable(await storage.object_size(msg.media_s3_key))
+            part = await storage.get_object_range(msg.media_s3_key, first=wanted[0], last=wanted[1])
+            body, content_type = part.body, part.content_type
+            piece = (part.start, part.end, part.total)
+    except RangeNotSatisfiable as missed:
+        return Response(
+            status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
+            headers={**_SAFE, "Content-Range": f"bytes */{missed.total}"},
+        )
     except MediaStorageError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown media") from None
     declared = (msg.media_mime or content_type or "").split(";")[0].strip().lower()
     inline = declared in INLINE_TYPES
+    headers = {
+        "Content-Disposition": _disposition(
+            "inline" if inline else "attachment", msg.media_filename
+        ),
+        "Cache-Control": "private, max-age=300",
+        "Accept-Ranges": "bytes",
+        **_SAFE,
+    }
+    if piece is not None:
+        headers["Content-Range"] = f"bytes {piece[0]}-{piece[1]}/{piece[2]}"
     return Response(
         content=body,
+        status_code=status.HTTP_206_PARTIAL_CONTENT if piece else status.HTTP_200_OK,
         media_type=declared if inline else "application/octet-stream",
-        headers={
-            "Content-Disposition": _disposition(
-                "inline" if inline else "attachment", msg.media_filename
-            ),
-            "Cache-Control": "private, max-age=300",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "sandbox; default-src 'none'",
-        },
+        headers=headers,
     )
 
 

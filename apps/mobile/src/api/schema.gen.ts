@@ -3093,6 +3093,8 @@ export interface components {
              */
             at: string;
             author: components["schemas"]["AuthorOut"];
+            /** Format */
+            format?: ("text" | "image" | "sticker" | "audio" | "video" | "document" | "location" | "contacts" | "interactive_reply" | "order" | "shared" | "story" | "edit" | "delete" | "unsupported" | "template" | "interactive" | "reaction") | null;
             /** Has Media */
             has_media: boolean;
             /** Preview */
@@ -4171,6 +4173,35 @@ export interface components {
             /** Until Min */
             until_min: number;
         };
+        /**
+         * QuoteOut
+         * @description Spec 103 (D4): el mensaje citado, solo de la misma conversación.
+         *     ``missing``: no está guardado. ``deleted``: se borró, y no se da su texto.
+         */
+        QuoteOut: {
+            author?: components["schemas"]["AuthorOut"] | null;
+            /**
+             * Deleted
+             * @default false
+             */
+            deleted: boolean;
+            /**
+             * Missing
+             * @default false
+             */
+            missing: boolean;
+            /** Text */
+            text?: string | null;
+        };
+        /**
+         * ReactionOut
+         * @description Spec 103 (D3): la última reacción de un autor a este mensaje.
+         */
+        ReactionOut: {
+            author: components["schemas"]["AuthorOut"];
+            /** Emoji */
+            emoji: string;
+        };
         /** ReadAllOut */
         ReadAllOut: {
             /** Marked */
@@ -4664,14 +4695,30 @@ export interface components {
              * @default false
              */
             comment: boolean;
+            /**
+             * Deleted
+             * @default false
+             */
+            deleted: boolean;
             /** Delivery */
             delivery?: string | null;
             /** Detail */
             detail?: string | null;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
             /** Direction */
             direction?: string | null;
+            /**
+             * Edited
+             * @default false
+             */
+            edited: boolean;
             /** Failure Reason */
             failure_reason?: string | null;
+            /** Format */
+            format?: ("text" | "image" | "sticker" | "audio" | "video" | "document" | "location" | "contacts" | "interactive_reply" | "order" | "shared" | "story" | "edit" | "delete" | "unsupported" | "template" | "interactive" | "reaction") | null;
             /**
              * Id
              * Format: uuid
@@ -4679,15 +4726,17 @@ export interface components {
             id: string;
             /** Kind */
             kind?: string | null;
-            /** Media */
-            media?: {
-                [key: string]: string | null;
-            } | null;
+            media?: components["schemas"]["ThreadMediaOut"] | null;
+            /** No Reply Reason */
+            no_reply_reason?: ("reaction" | "edit" | "delete" | "closing" | "unreadable_repeat" | "human_takeover" | "paused") | null;
             /**
              * Opted Out
              * @default false
              */
             opted_out: boolean;
+            quote?: components["schemas"]["QuoteOut"] | null;
+            /** Reactions */
+            reactions?: components["schemas"]["ReactionOut"][];
             /** Text */
             text?: string | null;
             /**
@@ -4700,6 +4749,28 @@ export interface components {
              * @default false
              */
             unsent: boolean;
+        };
+        /**
+         * ThreadMediaOut
+         * @description El archivo de un mensaje. Nunca la clave de almacenamiento: se descarga
+         *     por ``…/messages/{id}/media``.
+         */
+        ThreadMediaOut: {
+            /** Filename */
+            filename?: string | null;
+            /** Kind */
+            kind: string;
+            /** Mime */
+            mime?: string | null;
+            /** Size Bytes */
+            size_bytes?: number | null;
+            /**
+             * Stored
+             * @default false
+             */
+            stored: boolean;
+            /** Transcript */
+            transcript?: string | null;
         };
         /** TokensOut */
         TokensOut: {
@@ -7042,6 +7113,7 @@ export interface operations {
             query?: never;
             header?: {
                 Authorization?: string | null;
+                Range?: string | null;
                 "X-App-Platform"?: string | null;
                 "X-App-Version"?: string | null;
             };
@@ -7060,6 +7132,20 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description A piece of the file (Range) */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The range does not fit the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

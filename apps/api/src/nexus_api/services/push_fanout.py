@@ -60,6 +60,7 @@ from nexus_api.services import inbox_view, push_texts
 from nexus_api.services.business import hours as business_hours
 from nexus_api.services.business.clock import load_clock
 from nexus_api.services.business_hours import load_business_hours
+from nexus_api.services.message_view import MessageFacts, format_of
 from nexus_api.services.push_payloads import (
     Notice,
     home_url,
@@ -251,18 +252,48 @@ async def _waiting_reason(session: AsyncSession, conv: Conversation) -> str | No
     return str(reason) if reason else None
 
 
+#: Spec 103 (3.2, D7): lo que no avisa. Una reacción, una edición o un borrado
+#: no son un mensaje nuevo que leer.
+_QUIET_FORMATS = frozenset({"reaction", "edit", "delete"})
+_MESSAGE_KEY = "inbox.message:"
+
+
 async def _last_inbound(session: AsyncSession, conv: Conversation) -> Message | None:
+    """El último entrante que se puede leer: sin reacciones (tampoco las de antes
+    de la 102, que no tienen ``kind``), ediciones ni borrados (D7)."""
     msg: Message | None = await session.scalar(
         sa.select(Message)
         .where(
             Message.conversation_id == conv.id,
             Message.direction == MessageDirection.INBOUND,
             Message.skipped_reason.is_(None),
+            Message.reaction_target_wamid.is_(None),
+            sa.or_(Message.kind.is_(None), Message.kind.not_in(tuple(_QUIET_FORMATS))),
         )
         .order_by(Message.created_at.desc())
         .limit(1)
     )
     return msg
+
+
+async def _trigger_is_quiet(session: AsyncSession, event: ClientPushEvent) -> bool:
+    """El aviso de un entrante nombra su mensaje en la clave
+    (``push_events.enqueue_message_for_you``). Si ese mensaje es una reacción,
+    una edición o un borrado, no hay aviso: ya no es cierto que haya algo nuevo
+    que leer (``no_longer_true``)."""
+    key = event.dedupe_key or ""
+    if not key.startswith(_MESSAGE_KEY):
+        return False
+    try:
+        message_id = uuid.UUID(key.removeprefix(_MESSAGE_KEY))
+    except ValueError:
+        return False
+    msg: Message | None = await session.scalar(
+        sa.select(Message).where(
+            Message.id == message_id, Message.conversation_id == event.conversation_id
+        )
+    )
+    return msg is not None and format_of(MessageFacts.of(msg)) in _QUIET_FORMATS
 
 
 async def _waiting_count(session: AsyncSession) -> int:
@@ -300,12 +331,16 @@ async def compose(
         else:
             if conv.agent_active or conv.assigned_user_id != event.target_principal_id:
                 return None
+            if await _trigger_is_quiet(session, event):
+                return None
             last = await _last_inbound(session, conv)
             text = push_texts.message(
                 contact=contact,
                 content=last.content if last else None,
                 media_kind=last.media_kind if last else None,
                 locale=locale,
+                # Spec 103 (3.2): la fila entera, como la lee la Bandeja.
+                facts=MessageFacts.of(last) if last else None,
             )
         return Notice(
             kind=event.kind,

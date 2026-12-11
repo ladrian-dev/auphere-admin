@@ -381,6 +381,14 @@ async def _reaction_opens_turn(
     return bool(await session.scalar(sa.select(same_reply.exists())))
 
 
+def _story_media_kind(mime: str | None) -> str:
+    """Spec 103 (D8): una historia es una foto o un vídeo, y solo el mime de la
+    descarga dice cuál. Otro mime no se pinta como ninguno de los dos: queda como
+    archivo, que la Bandeja ofrece descargar."""
+    family = (mime or "").split("/", 1)[0].strip().lower()
+    return family if family in ("image", "video") else "document"
+
+
 async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
     """Guarda el entrante, sea cual sea el estado del cliente, del agente, del
     canal o de la bolsa (requisito 2.1). No decide nada más."""
@@ -405,10 +413,13 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
     # does not answer. Failure degrades to a text-only row (the agent asks
     # the customer to resend). Transcribing it — which costs — waits for the
     # turn, behind the gates.
+    media_kind = event.media_kind
     media_s3_key = event.media_s3_key
     media_mime = event.media_mime
     media_size_bytes = event.media_size_bytes
-    if event.media_provider_id and not media_s3_key and event.media_kind:
+    # Spec 103 (D8): la copia de una historia llega sin tipo de archivo.
+    story_copy = event.kind == "story" and not event.media_kind
+    if event.media_provider_id and not media_s3_key and (media_kind or story_copy):
         fetched = await fetch_inbound_media(
             tenant_id=event.tenant_id,
             channel_id=event.channel_id,
@@ -421,6 +432,8 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
             media_s3_key = fetched.s3_key
             media_mime = fetched.mime
             media_size_bytes = fetched.size_bytes
+            if story_copy:
+                media_kind = _story_media_kind(fetched.mime)
 
     sm = get_sessionmaker()
     async with sm() as session, tenant_scoped_session(session, event.tenant_id):
@@ -492,7 +505,7 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
             conversation_id=conversation.id,
             content=event.content,
             provider_message_id=event.provider_message_id,
-            media_kind=event.media_kind,
+            media_kind=media_kind,
             media_s3_key=media_s3_key,
             media_mime=media_mime,
             media_size_bytes=media_size_bytes,
@@ -580,6 +593,18 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
             conversation_id=accepted.conversation_id,
             provider=event.provider,
             reason=accepted.no_turn,
+        )
+    if accepted.no_turn == "reaction":
+        # Spec 103 (1.5): la Bandeja abierta pinta la reacción sobre su mensaje, o
+        # la quita, sin recargar. Tras el commit y sin cuerpo, como una edición; la
+        # entrega repetida sale antes y no vuelve a avisar. La que abre turno avisa
+        # cuando su turno la toma (``message.new``).
+        assert accepted.conversation_id is not None
+        await publish_inbox_event(
+            None,
+            tenant_id=event.tenant_id,
+            event="conversation.updated",
+            conversation_id=accepted.conversation_id,
         )
     if needs_profile and event.provider in _profile_fetchers:
         await fill_profile(event, customer_id=customer_id)
@@ -1295,6 +1320,10 @@ async def _process_media(turn: _Turn) -> dict[uuid.UUID, str]:
             # Spec 102 (3.3): un sticker vale lo que un 👍. Describirlo no aporta
             # y cuesta una llamada de visión: el modelo lo lee como ``[sticker]``.
             continue
+        if row.get("kind") == "story":
+            # Spec 103 (D8): la copia de una historia es para la Bandeja. Ni visión
+            # ni transcripción ni ``media.<tipo>``: la 103 no añade modelo.
+            continue
         if row["media_transcript"]:
             # A retried turn: what the first attempt read, without paying again.
             header = _MEDIA_HEADERS.get(row["media_kind"], "[texto del documento]: ")
@@ -1391,7 +1420,9 @@ def content_facts(rows: list[dict[str, Any]], notes: dict[uuid.UUID, str]) -> di
         if kind == "unsupported" or content.startswith("[unsupported:"):
             unreadable += 1
             continue
-        file_kind = media_kind if media_kind in _FILE_KINDS else None
+        # Spec 103 (D8): la copia de una historia no es un archivo que el turno lea;
+        # la historia se lee como en la 102, con copia o sin ella.
+        file_kind = media_kind if media_kind in _FILE_KINDS and kind != "story" else None
         if file_kind is None and kind in _FILE_KINDS:
             file_kind = kind
         if file_kind is not None:
