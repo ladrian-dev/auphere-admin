@@ -246,6 +246,7 @@ En el paso «Conectar WhatsApp» del asistente, la primera opción es **enviar u
 - **Playground.** El de `/qa/{cliente}/chat`, dentro de la ficha. «Probar agente» lleva aquí.
 - **Resumen.** A dos columnas. A la izquierda va lo que falta para operar, solo lo pendiente y con lo hecho plegado; con todo hecho es una línea. Debajo, las conversaciones recientes. A la derecha, los datos del cliente, la **restricción soberana** (spec 047, [abajo](#palancas-del-partner-y-del-cliente-spec-047)) y las pruebas del agente.
 - **Conversaciones.** Nombra al contacto por su nombre o número y dice quién responde. El control es un botón «Tomar control» / «Devolver», que no aparece en las conversaciones resueltas.
+  - **La burbuja de cada mensaje** (`components/conversation/message-bubble.tsx`; spec 103, T035, requisito 9.1) enseña en la cabecera el formato en palabras («Foto», «Ubicación», «Plantilla», «Edición», «No soportado»…; uno que el panel aún no conoce sale con el nombre que le da la API) y, como cuerpo, el texto legible (`readable` del `MessageOut`), sin marcas como `[image]` o `[unsupported:edit]`. Un `readable` vacío es un valor: un archivo sin pie no lleva texto debajo. El contenido guardado, tal como lo lee el modelo, sigue en «Contenido en crudo», plegado, solo cuando no coincide con el texto legible. Un archivo sin nombre se nombra por su formato, nunca con una marca propia. Con una API anterior a la 103, sin `format` ni `readable`, la burbuja enseña `content` como antes.
 
 ### Cliente de solo envío (spec 077)
 
