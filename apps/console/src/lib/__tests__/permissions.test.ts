@@ -14,9 +14,10 @@ const API_MAP: Record<string, string[]> = {
   "clients:delete": ["owner", "admin"],
   "agents:read": ["owner", "admin", "builder", "analyst"],
   "agents:write": ["owner", "admin", "builder"],
-  // Spec 082 — rutinas.
-  "schedules:read": ["owner", "admin", "builder", "analyst"],
-  "schedules:write": ["owner", "admin", "builder"],
+  // Spec 082 — rutinas, apagadas en main el 2026-12-04: la fila se queda, sin
+  // ningún rol. Encenderlas es devolverles los de agents:read/write.
+  "schedules:read": [],
+  "schedules:write": [],
   "channels:read": ["owner", "admin", "builder", "analyst"],
   "channels:write": ["owner", "admin", "builder"],
   "conversations:read": ["owner", "admin", "builder", "analyst"],

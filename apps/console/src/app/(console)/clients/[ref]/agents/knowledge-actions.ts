@@ -8,6 +8,7 @@ import { backendFor } from "@/lib/backend";
 import { TEACH_MAX_CHARS, uploadAgentKnowledgeFile, type AgentKnowledge, type KnowledgeSource } from "@/lib/backend/agent-knowledge";
 import { KNOWLEDGE_MAX_UPLOAD_BYTES } from "@/lib/backend/agent-tools-types";
 import { can, requirePrincipal } from "@/lib/principal";
+import { uploadCap } from "@/lib/upload-limits";
 
 /**
  * Spec 047 (historia 22, T134) — la pestaña Conocimiento de un agente: sus
@@ -49,7 +50,7 @@ export async function uploadAgentKnowledgeAction(formData: FormData): Promise<Ac
   const ids = agentSchema.parse({ ref: formData.get("ref"), agent: formData.get("agent") });
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) return { ok: false, status: 422, message: "file required" };
-  if (file.size > KNOWLEDGE_MAX_UPLOAD_BYTES) return { ok: false, status: 413, message: "file exceeds 10 MB" };
+  if (file.size > uploadCap(KNOWLEDGE_MAX_UPLOAD_BYTES)) return { ok: false, status: 413, message: "file exceeds the console upload cap" };
   const title = z.string().max(255).optional().parse(formData.get("title")?.toString().trim() || undefined);
   const principal = await partner("knowledge:write");
   if (!principal) return forbidden;

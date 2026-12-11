@@ -271,6 +271,36 @@ async def test_the_list_and_the_panel_say_the_same(
         assert panel.json()["bag"]["days_left"] == rows[ref]["bag"]["days_left"], key
 
 
+async def test_a_number_left_unconfigured_does_not_take_down_the_list(
+    client: Any, db_session: AsyncSession, world: dict[str, Any]
+) -> None:
+    """Spec 090 (1.1, 1.4): un agente publicado cuyo único número está «Sin
+    configurar» tiraba con un 500 la lista entera del partner y el panel del
+    cliente. Es un paso normal del alta: todo número nace con la audiencia
+    ``unset``, y se queda así hasta que alguien elige a quién responde."""
+    a = world["a"]
+    new = await new_client(
+        client, a["headers"](), name="Concesionario Norte", niche="Concesionario"
+    )
+    tenant_id = await tenant_of(db_session, a["partner_id"], new["ref"])
+    await add_agent(db_session, tenant_id, "Ventas", channel="active", audience="unset")
+    other = await _client(
+        client, db_session, world, "Óptica Luz", "Óptica", cap=20 * USD, remaining=18 * USD
+    )
+
+    rows = {
+        r["external_client_ref"]: r
+        for r in (await _list(client, a["headers"](), filter="all"))["items"]
+    }
+    assert other["ref"] in rows
+    (agent,) = rows[new["ref"]]["agents"]
+    assert agent["visible_state"]["code"] == "ready_no_channel"
+    assert agent["visible_state"]["pause_reason"] is None
+
+    panel = await client.get(f"/console/clients/{new['ref']}/panel", headers=a["headers"]())
+    assert panel.status_code == 200, panel.text
+
+
 async def test_todays_console_keeps_its_list(
     client: Any, db_session: AsyncSession, world: dict[str, Any]
 ) -> None:

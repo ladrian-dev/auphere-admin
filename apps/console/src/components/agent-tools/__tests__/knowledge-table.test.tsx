@@ -69,7 +69,7 @@ describe("Guía del partner · como el prototipo", () => {
     const user = userEvent.setup();
     playbook();
     const upload = screen.getByRole("region", { name: "Subir archivo" });
-    expect(within(upload).getByText("PDF, TXT, MD o HTML · máx. 10 MB")).toBeInTheDocument();
+    expect(within(upload).getByText("PDF, TXT, MD o HTML · máx. 4 MB")).toBeInTheDocument();
     expect(within(upload).queryByRole("button", { name: "Subir e indexar" })).toBeNull();
     await user.type(within(upload).getByLabelText(/Título/), "Carta 2026");
     const file = new File(["hola"], "carta.pdf", { type: "application/pdf" });
@@ -88,12 +88,12 @@ describe("Guía del partner · como el prototipo", () => {
     await waitFor(() => expect(actions.upload).toHaveBeenCalledTimes(1));
   });
 
-  it("un archivo de más de 10 MB no sale de la pantalla", async () => {
+  it("un archivo de más de 4 MB no sale de la pantalla y dice que entre por URL", async () => {
     const user = userEvent.setup();
     playbook();
-    const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "grande.pdf", { type: "application/pdf" });
+    const big = new File([new Uint8Array(4 * 1024 * 1024 + 1)], "grande.pdf", { type: "application/pdf" });
     await user.upload(screen.getByLabelText("Elegir archivo"), big);
-    expect(await screen.findByText("El archivo supera 10 MB.")).toBeInTheDocument();
+    expect(await screen.findByText("El archivo supera 4 MB. Si está publicado, añádelo por URL: se lee hasta 10 MB.")).toBeInTheDocument();
     expect(actions.upload).not.toHaveBeenCalled();
   });
 
@@ -123,6 +123,6 @@ describe("el conocimiento del cliente no cambia", () => {
       </LocaleProvider>,
     );
     expect(screen.getByRole("button", { name: "Subir e indexar" })).toBeInTheDocument();
-    expect(screen.queryByText("PDF, TXT, MD o HTML · máx. 10 MB")).toBeNull();
+    expect(screen.queryByText("PDF, TXT, MD o HTML · máx. 4 MB")).toBeNull();
   });
 });

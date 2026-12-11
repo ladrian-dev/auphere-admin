@@ -283,3 +283,17 @@ it("offline: it says so, with what is on screen still readable", async () => {
   expect(screen.getByText("Sin conexión. Ves lo último que se cargó.")).toBeTruthy();
   expect(screen.getByText("Valeria Ríos")).toBeTruthy();
 });
+
+describe("a long business name never splits «Negocio» (spec 094, hotfix)", () => {
+  it("the label keeps its own width and the name wraps in its share, at the right", async () => {
+    const { StyleSheet } = require("react-native") as typeof import("react-native");
+    await render(<Ajustes />);
+    const label = StyleSheet.flatten(screen.getByText("Negocio").props.style);
+    // `flex: 1` gives the label a zero basis: a long value then squeezed it to one letter per line (owner, 2026-12-04).
+    expect(label.flex).toBeUndefined();
+    expect(label.flexBasis ?? "auto").toBe("auto");
+    const value = StyleSheet.flatten(screen.getByText("Flor y Encanto").props.style);
+    expect(value).toMatchObject({ flexShrink: 1, maxWidth: "55%", textAlign: "right" });
+    expect(screen.getByText("Flor y Encanto").props.numberOfLines).toBeUndefined();
+  });
+});
