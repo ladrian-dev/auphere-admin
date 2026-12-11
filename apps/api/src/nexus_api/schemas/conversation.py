@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler, model_validator
+
+from nexus_api.services.message_view import view_of
 
 
 class ConversationOut(BaseModel):
@@ -141,3 +144,21 @@ class MessageOut(BaseModel):
     # rows additionally populate ``actor_id`` with the admin uuid.
     actor_kind: str | None = None
     actor_id: uuid.UUID | None = None
+
+    # Spec 103 (9.1, D2): what the message is and a text without markers, from
+    # ``message_view``. ``content`` stays the raw text, for diagnosis.
+    # ``readable`` is ``""`` for a file sent without a caption.
+    format: str | None = None
+    readable: str | None = None
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _with_its_view(
+        cls, data: Any, handler: ModelWrapValidatorHandler[MessageOut]
+    ) -> MessageOut:
+        out = handler(data)
+        if out.format is None:
+            seen = view_of(SimpleNamespace(**data) if isinstance(data, dict) else data)
+            out.format = seen.format
+            out.readable = seen.readable
+        return out

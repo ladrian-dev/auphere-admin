@@ -26,8 +26,10 @@ from nexus_api.db.models import (
     Conversation,
     ConversationStatus,
     Message,
+    MessageDirection,
+    MessageStatus,
 )
-from nexus_api.services.inbox_view import _preview, _readable
+from nexus_api.services.message_view import MessageFacts, view
 from tests.conftest import make_inbox
 
 pytestmark = pytest.mark.asyncio
@@ -180,13 +182,66 @@ async def test_the_list_filters_by_channel(client, db_session, console_world) ->
     ).status_code == 422
 
 
-async def test_a_reaction_reads_as_its_emoji() -> None:
+async def test_a_reaction_reads_in_words_and_never_its_target() -> None:
     raw = "[reaction:❤:on=bmV3X2lnX2RtX2l0ZW06MTpJR01lc3NhZA]"
-    assert _readable(raw) == "❤"
-    assert _preview(raw) == "❤"
-    assert _readable("[reaction:(removed):on=abc]") == "✕"
-    assert _readable("hello [reaction:x:on=y]") == "hello [reaction:x:on=y]"
-    assert _readable(None) is None
+    facts = MessageFacts(direction="inbound", content=raw)
+    assert view(facts).readable == "Reaccionó ❤ a un mensaje"
+    assert view(facts).preview == "Reaccionó ❤ a un mensaje"
+    assert "bmV3" not in view(facts).preview
+    removed = MessageFacts(direction="inbound", content="[reaction:(removed):on=abc]")
+    assert view(removed).preview == "Quitó su reacción a un mensaje"
+    text = MessageFacts(direction="inbound", content="hello [reaction:x:on=y]")
+    assert view(text).readable == "hello [reaction:x:on=y]"
+
+
+async def test_the_list_preview_comes_from_the_view(client, db_session, console_world) -> None:
+    """Spec 103 (T004, 3.1): el resumen de la lista sin marcas, con el nombre del
+    formato y su dato breve; la fila de una edición no pasa por último mensaje."""
+    w = console_world["a"]
+    inbox = await make_inbox(db_session, partner_id=w["partner_id"], tenant_id=w["tenant_id"])
+    c0, c1 = inbox["conversations"]
+    now = datetime.now(UTC)
+
+    def _in(conv, seconds: int, **kw) -> Message:
+        return Message(
+            tenant_id=w["tenant_id"],
+            conversation_id=conv,
+            direction=MessageDirection.INBOUND,
+            status=MessageStatus.DELIVERED,
+            created_at=now + timedelta(seconds=seconds),
+            **kw,
+        )
+
+    db_session.add_all(
+        [
+            _in(
+                c0,
+                1,
+                content="[media:document]",
+                kind="document",
+                media_kind="document",
+                media_filename="menu.pdf",
+                media_s3_key="k",
+            ),
+            _in(c1, 1, content="[location:lat=10.492600,lon=-66.852800]Casa"),
+            # La fila de una edición (102, D9): no es el último mensaje.
+            _in(c1, 2, content="", kind="edit", no_reply_reason="edit"),
+        ]
+    )
+    await db_session.commit()
+
+    r = await client.get(BASE, headers=inbox["headers"]())
+    assert r.status_code == 200, r.text
+    last = {i["id"]: i["last_message"] for i in r.json()["items"]}
+    assert last[str(c0)]["preview"] == "Documento · menu.pdf"
+    assert last[str(c0)]["format"] == "document"
+    assert last[str(c1)]["preview"] == "Ubicación: Casa"
+    assert last[str(c1)]["format"] == "location"
+    assert all("[" not in m["preview"] for m in last.values() if m)
+
+    english = await client.get(BASE, headers={**inbox["headers"](), "Accept-Language": "en"})
+    last_en = {i["id"]: i["last_message"] for i in english.json()["items"]}
+    assert last_en[str(c0)]["preview"] == "Document · menu.pdf"
 
 
 async def test_the_agent_forgets_what_the_inbox_stopped_showing(

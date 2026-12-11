@@ -36,13 +36,14 @@ Servicio: `runner`. Negocio: siempre (el de la entrada del stream, también con
 | `outcome` | siempre | ver abajo |
 | `reason` | con `gated` y `no_turn` | código de la lista |
 | `waiting_reason` | con `gated`, si la conversación queda esperando | código |
+| `has_target` | con `no_turn` de `edit` o `delete` (spec 102) | bool: si el mensaje original apareció en la conversación |
 
 | `outcome` | Significa | `reason` |
 |---|---|---|
 | `turn` | Entró en un turno que el agente procesa | — |
 | `gated` | La puerta de admisión no dejó pasar el turno | `not_admin`, `tenant_inactive`, `channel_paused`, `channel_problem`, `send_only_channel`, `agent_unpublished`, `no_agent`, `agent_paused`, `human_takeover`, `wallet_empty`, `llm_proxy_unavailable`, `budget_hard_limit` |
 | `duplicate` | Ya estaba guardado (mismo identificador del proveedor) | — |
-| `no_turn` | Se guarda sin turno | `opted_out`, `reaction` |
+| `no_turn` | Se guarda sin turno | `opted_out`, `reaction`, `edit` (edición, con o sin original), `delete` (borrado) — los dos últimos, spec 102 |
 | `tenant_unknown` | El negocio o la conversación no existen | — |
 
 **Un turno que se reintenta** (mismo `turn_id`) vuelve a decidir el destino de
@@ -62,6 +63,19 @@ destino de un mensaje, sino cómo acabó un turno que ya entró:
 - `llm_failed` y `handoff` pasan a un campo `outcome` (`replied`, `llm_failed`,
   `handoff`) del evento `pipeline.run.done` que ya existe, con el motivo con
   que la conversación pasa a una persona en `reason`;
+- la spec 102 añade a `pipeline.run.done`:
+  - `silent`: el agente calló; `reason` lleva `closing` o `unreadable_repeat`;
+  - `discarded`: el borrador se descartó porque el cliente siguió escribiendo;
+    `reason` lleva `new_message`, `edit` o `delete`, y el campo `streak` el
+    contador de descartes seguidos después de este;
+  - `gated_mid_turn`: una persona o una pausa llegó durante el turno; `reason`
+    lleva `human_takeover` o `paused`;
+  - y dos eventos propios, que no son de cierre: `turn.discarded` (motivo y
+    contador, sin texto) y `turn.silence_decision`, uno por turno en que se
+    pidió `silent` al clasificador (modo `shadow` u `on`), con `mode`,
+    `silent`, `vetoed`, `veto` (`media`, `question`, `unreadable` o nulo) y
+    `applied`, también con `silent=false`. Sus campos están en
+    `specs/102-cuando-responder/contracts/events.md`;
 - `turn_failed` ya lo cuenta `turn.failed`, que se queda como está.
 
 **Fuera:** los descartes del webhook antes de encolar (`webhook.*.dedupe_*`,
@@ -100,11 +114,14 @@ enviado o falla para siempre. Servicio: `egress`. Negocio: siempre.
 | `window_closed` | `outbound.dispatcher.meta_window_closed` |
 | `opted_out` | `outbound.dispatcher.blocked_opt_out` (que además escribía el teléfono en claro en `recipient`) |
 | `media_storage_failed` | `outbound.dispatcher.media_storage_failed` |
+| `internal_marker` | — (nuevo, bug `ubicacion-sale-como-texto`, 2026-12-10). El texto de la fila es una marca interna (`[location:…]`, `[audio]` sin su archivo…) y no sale hacia el cliente |
 | `token_revoked` | — (hoy solo `meta_social_needs_attention`, sin negocio ni mensaje) |
 | `refused` | `outbound.dispatcher.meta_social_refused` (que no llevaba `tenant_id`) |
 | `unsupported_capability` | `outbound.dispatcher.unsupported_capability` |
 | `failed_no_retry` | `outbound.dispatcher.permanent_failure_no_retry` |
 | `failed_retries_exhausted` | `outbound.dispatcher.permanent_failure` |
+| `human_takeover` | — (nuevo, spec 102). Una respuesta del agente pendiente con la conversación ya tomada por una persona: no sale. Va en `info`, como las demás reglas que se cumplen |
+| `paused` | — (nuevo, spec 102). Lo mismo, con el agente, el canal o el cliente en pausa. En `info` |
 
 **Se quedan:** `picked_up`, `template_send`, `retry`, `batch` y los eventos
 del bucle. `sent` significa que el proveedor aceptó el mensaje; un fallo que

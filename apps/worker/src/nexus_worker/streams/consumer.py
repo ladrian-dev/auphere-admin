@@ -38,6 +38,7 @@ from nexus_api.core.otel_metrics import record_turn, record_turn_error
 from nexus_api.core.streams import INBOUND_DLQ_STREAM, xadd_capped
 from nexus_api.services.ad_referrals import STREAM_FIELD as REFERRAL_STREAM_FIELD
 from nexus_api.services.ad_referrals import parse_referral_field
+from nexus_channels.message_kinds import DETAILS_STREAM_FIELD, details_from_stream
 from opentelemetry import trace as otel_trace
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
@@ -131,6 +132,8 @@ def _to_event(fields: dict[str, str]) -> InboundEvent:
         mark_read=fields.get("mark_read") == "1",
         opted_out=fields.get("opted_out") == "true",
         referral=_referral(fields),
+        # Spec 102: ausente o roto da ``None``; el mensaje sigue.
+        details=details_from_stream(fields.get(DETAILS_STREAM_FIELD)),
     )
 
 
@@ -277,9 +280,11 @@ async def _execute_due_turn(
                 error=exc,
             )
             return None
-    if result.get("turn") == "busy":
+    if result.get("turn") in ("busy", "discarded"):
         # Requisito 1.2: one turn at a time. This message waits for the turn
-        # that is running and goes into the next one.
+        # that is running and goes into the next one. Spec 102 (D7): a
+        # discarded draft schedules the next turn explicitly, even when the
+        # new message already had its entry (it may have fired while busy).
         await turns.reschedule(redis, queue=queue, member=member, at_ms=now + window_ms)
         return result
     await turns.settle(redis, queue=queue, member=member, token=token)
@@ -725,9 +730,10 @@ async def _handle_event(
             # Below the cap: don't ack — leave it pending for retry.
             return False
         result = result if isinstance(result, dict) else {}
-        if result.get("turn") == "busy" and result.get("conversation_id"):
+        if result.get("turn") in ("busy", "discarded") and result.get("conversation_id"):
             # Inline turn, conversation busy: the message is saved without a
-            # turn and goes into the next one, from the deferred queue.
+            # turn and goes into the next one, from the deferred queue. Spec
+            # 102 (D7): a discarded draft too.
             with contextlib.suppress(Exception):
                 await turns.schedule_turn(
                     redis,

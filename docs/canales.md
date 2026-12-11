@@ -297,6 +297,14 @@ Spec 049. Meta aprobó los permisos el 2026-11-19 (solicitud del 2026-11-03).
   `feed`). Instagram, 8 (`comments`, `mentions`, `message_reactions`, `messages`,
   `messaging_handover`, `messaging_postbacks`, `messaging_referral`,
   `messaging_seen`).
+  - **Las ediciones se piden aparte** (spec 102, T011a): Instagram
+    `message_edit` y Messenger `message_edits` van en
+    `INSTAGRAM_OPTIONAL_FIELDS` y `MESSENGER_OPTIONAL_FIELDS`. Al conectar se
+    pide todo; si Meta rechaza un campo opcional, se reintenta sin él
+    (`meta_social.subscribe.optional_refused`) y el canal se conecta igual.
+    La revisión de salud vuelve a pedirlos a los canales que no los tienen, y
+    un rechazo nunca marca el canal como enfermo. **Falta que Luis los marque
+    en el panel de la app de Meta**: sin eso, Meta no manda las ediciones.
 
 ## 6. De qué anuncio viene cada persona (spec 076)
 
@@ -458,6 +466,19 @@ igual:
   y sus diferencias se ven en el admin (`GET /admin/reconciliations`).
 - Los consumidores de coexistencia mandan lo que falla a su buzón de descarte con
   el error.
+- **Una marca interna nunca sale hacia el cliente** (bug `ubicacion-sale-como-texto`,
+  2026-12-10). Las marcas son `[location:…]`, `[image]`, `[media:…]`, `[template:…]`…:
+  texto para el modelo y el panel. La gramática vive en `nexus_channels/markers.py`.
+  - Si el texto de una fila saliente es una marca, el despachador no la envía: queda
+    `failed` con `internal_marker` y `outbound.outcome` = `internal_marker`.
+  - Un pie que es una marca se envía como «sin pie».
+  - Un `internal_marker` en los registros es siempre un fallo de quien escribió la
+    fila, nunca del canal.
+- **La ubicación va en texto**: el agente da la dirección de la sede de la ficha
+  (nota `_LOCATION_NOTE` del runtime).
+  - `notification.send_location` está retirada (0253) y el runtime no la ofrece
+    aunque una lista blanca la nombre.
+  - No hay pin nativo: las sedes no guardan coordenadas.
 
 ## 10. Quién es cada persona y a qué teléfono se le escribe (spec 086)
 
@@ -515,3 +536,100 @@ solo BSUID, por el BSUID (spec 050); con un identificador sin punto, solo si
 `whatsapp_phone` lo da por teléfono. Si no (el id de Meta de un contacto de
 Instagram o Messenger), el mensaje queda `failed` con `no_whatsapp_phone`, sin
 reintento.
+
+## 11. Qué tipo de mensaje llegó (spec 102)
+
+Cada entrante se guarda con su tipo (`messages.kind`) y sus datos
+(`messages.details`). La forma de cada tipo está en
+`specs/102-cuando-responder/data-model.md`. **El texto que lee el modelo
+(`content`) no cambia:** lo fija `tests/unit/test_102_render_content_golden.py`.
+
+- **Una sola conversión:** el adaptador dice qué llegó con `InboundMessageKind`
+  (el tipo «del cable»). `nexus_channels.message_kinds.stored_kind` lo pasa al
+  de la base: `interactive` se guarda como `interactive_reply`. Un tipo que la
+  base no conoce deja la columna vacía, y el mensaje se guarda igual.
+- **Por el stream:** `kind` como siempre, y `details` como un único campo JSON.
+  Si falta o está roto, el worker lo deja en `NULL` y sigue.
+- **Los datos son del cliente final.** Una ubicación, unos teléfonos o el JSON
+  de lo no soportado (`details.raw`, 8 KB como mucho) **nunca van a los
+  registros**. Borrar a una persona (`erase_customer_in_channel`) vacía
+  `details`, `previous_content` y `edited_at`. `kind` se queda: dice qué era,
+  no qué decía.
+- **Nada se abre.** Una URL compartida o una ubicación se guardan tal como
+  llegaron, sin pedir nada a esa dirección. Solo se guardan URL `http(s)`.
+  **Una excepción: el archivo de una historia** (spec 103, D8). Meta lo borra a
+  las 24 h, así que la mención y la respuesta a una historia guardan una copia
+  por la descarga de siempre (`url:…`), solo si la URL es `https` de un host de
+  Meta (`ATTACHMENT_HOST_SUFFIXES` de `graph.py`). El webhook no manda
+  `media_kind`: el worker lo fija por el mime (`image`, `video`, y `document` si
+  no es ninguno). Si la descarga falla, la historia queda sin copia y la Bandeja
+  lo dice («No se pudo descargar el archivo», con `stored=false`). La copia no
+  va a visión ni a ningún modelo, y el turno lee la historia como antes.
+- **Las descargas de medios no salen de Meta** (spec 102 D13, `/cso` del
+  2026-12-11). Se cumplen tres reglas, que fijan
+  `apps/channels/tests/test_103_attachment_redirects.py` y
+  `apps/api/tests/unit/test_103_download_transport.py`:
+  - **Instagram y Messenger** (adjuntos, historias y la foto de perfil:
+    `MetaSocialClient.download_attachment`):
+    - las redirecciones se siguen a mano, como mucho tres;
+    - cada salto pasa la misma regla que la primera URL
+      (`graph.attachment_url_allowed`): `https`, un host de
+      `ATTACHMENT_HOST_SUFFIXES`, sin usuario y en el puerto por defecto;
+    - una redirección a la IP de metadatos, a un host interno o a otro esquema
+      se corta sin pedirla, y la descarga cuenta como fallida.
+  - **Por debajo**, el cliente se construye solo en
+    `meta_social_service.new_client`, tanto en la API como en el worker (el
+    arranque y el cron). Descarga por `PublicTransport`, que solo conecta a
+    direcciones públicas en los puertos 80 y 443, así que un nombre de Meta
+    que resuelva a una dirección privada también se rechaza.
+  - **WhatsApp** (`MetaClient.download_media`):
+    - el token solo viaja por `https`;
+    - un 3xx es un error: ni se sigue ni se guarda su cuerpo como archivo.
+- **Lo que cambió de tipo** (el texto para el modelo es el mismo):
+  - WhatsApp:
+    - el carrito del catálogo es `order`;
+    - una edición del cliente es `edit`, porque Meta manda `unsupported` con
+      `type=edit`, sin el mensaje original ni el texto nuevo;
+    - unas coordenadas fuera de rango son `unsupported`, y el modelo lee
+      `[unsupported:location]`.
+  - Instagram y Messenger:
+    - lo compartido (`share`, `ig_reel`, `fallback`) es `shared`, con su URL,
+      y ya no pierde el texto que lo acompaña;
+    - la mención en una historia y la respuesta a una historia son `story`.
+- **El borrado de WhatsApp no se conoce todavía.** Todo `unsupported` que no
+  sea una edición se guarda con `details.subtype` y `details.raw`, que es de
+  donde se leerá cuando se capture uno (spec 102, T001).
+
+### Ediciones y borrados (spec 102, D9)
+
+- **Un solo sitio los aplica: el worker** (`runtime/message_changes.py`, desde
+  `accept_inbound`). La API los encola como un entrante más, con quien los
+  manda: la edición con `edit:{mid}:{n}` y el borrado con `delete:{mid}`. La
+  API ya no toca filas (`_mark_unsent` desapareció).
+- **El original tiene que ser un entrante del mismo cliente, del mismo canal y
+  de la misma conversación**, y no una edición, un borrado ni una reacción. Si
+  no aparece, la edición o el borrado se guardan igual, sin origen
+  (`details.has_target = false`).
+- **Siempre queda una fila del cambio**: `kind` `edit` o `delete`, contenido
+  vacío, `no_reply_reason` con el mismo nombre y `details.target_provider_id`.
+  No abre turno, no manda los ticks azules, no mueve la ventana de 24 h ni el
+  orden de la Bandeja y no reabre una conversación cerrada. Una edición o un
+  borrado de alguien sin conversación no crea nada.
+- **Edición:** el original guarda el texto nuevo, `previous_content` (el
+  anterior) y `edited_at`. Si el original aún espera su turno, el turno lee el
+  texto nuevo.
+- **Borrado:** el original se vacía (texto, `details`, `previous_content` y el
+  archivo, que también se borra de S3 tras el commit), queda con `deleted_at`
+  y sale del turno que lo esperaba. La Bandeja lo enseña como eliminado
+  (`deleted_at` o el `unsent` antiguo). El archivo solo sale de S3 si ninguna
+  otra fila del negocio usa su clave: la copia «[comprobante]» que una revisión
+  de pago reenvía al revisor la comparte y sigue viéndose.
+- **WhatsApp:** la edición llega sin origen ni texto, así que solo queda la
+  fila del cambio. El borrado, cuando se capture uno (T001), irá por el mismo
+  camino.
+- **La Bandeja se entera:** cada cambio publica `conversation.updated`. Una
+  reacción que no abre turno, también (spec 103, 1.5): tras guardarse, sin el
+  emoji, y una sola vez aunque llegue repetida.
+- **Lo que lee el modelo:** el historial deja fuera reacciones, ediciones,
+  borrados y lo no soportado, y no repite los mensajes del turno en curso. Un
+  sticker suelto no se manda a describir: el modelo lee `[sticker]`.

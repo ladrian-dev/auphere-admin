@@ -35,6 +35,7 @@ from typing import Any
 import structlog
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from nexus_channels.base import InboundMessage
+from nexus_channels.message_kinds import DETAILS_STREAM_FIELD, details_to_stream
 from nexus_channels.whatsapp_meta import (
     MetaSignatureError,
     extract_business_phone,
@@ -627,6 +628,11 @@ async def _handle_inbound(
         fields[REFERRAL_STREAM_FIELD] = referral_json
     if opted_out:
         fields["opted_out"] = "true"
+    # Spec 102 (1.1): los datos del tipo, en un único campo JSON. Nunca a los
+    # registros: son del cliente final.
+    details_json = details_to_stream(inbound.details)
+    if details_json is not None:
+        fields[DETAILS_STREAM_FIELD] = details_json
 
     # Politeness: mark as read so the customer sees the two blue checks.
     #

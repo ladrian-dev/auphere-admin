@@ -101,7 +101,8 @@ def test_handler_messages_include_policy_and_knowledge_blocks() -> None:
     contents = [m["content"] for m in msgs if m["role"] == "system"]
     policy_idx = next(i for i, c in enumerate(contents) if c.startswith("Operating policy"))
     kb_idx = next(i for i, c in enumerate(contents) if c.startswith("Knowledge base"))
-    assert policy_idx == 4  # prompt, channel, now/timezone, gender, policy
+    # prompt, channel, location (bug ubicacion-sale-como-texto), now/timezone, gender, policy
+    assert policy_idx == 5
     assert kb_idx > policy_idx
     assert (
         '<knowledge_document title="Horario">\nLunes a viernes 9-18.\n</knowledge_document>'

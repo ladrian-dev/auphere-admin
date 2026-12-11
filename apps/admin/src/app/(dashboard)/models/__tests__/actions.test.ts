@@ -203,3 +203,39 @@ describe("spec 065: responder, el modelo por defecto y el de cada agente", () =>
     expect(last().headers["X-Operator-Id"]).toBe("op-1");
   });
 });
+
+/**
+ * Spec 102 (T043; requisito 4.6; plan D4): el modo de la decisión de callar, de
+ * plataforma. `GET` lo lee; `PUT` con `{mode}` lo cambia con el operador. Un modo
+ * que no existe da `422` con el detalle de validación de la API, sin código.
+ */
+describe("spec 102: el modo de callar", () => {
+  it("lo lee y lo cambia con el operador", async () => {
+    reply = { status: 200, body: { mode: "off", set_by: null, set_at: null } };
+    expect(await modelsBackend.getAgentSilence()).toEqual({ mode: "off", set_by: null, set_at: null });
+    expect(last().method).toBe("GET");
+    expect(last().url).toMatch(/\/admin\/platform\/agent-silence$/);
+
+    const saved = { mode: "shadow", set_by: "operator:luis@auphere.com", set_at: "2026-12-11T09:00:00Z" };
+    reply = { status: 200, body: saved };
+    const result = await actions.setAgentSilenceAction("shadow");
+    expect(last().method).toBe("PUT");
+    expect(last().url).toMatch(/\/admin\/platform\/agent-silence$/);
+    expect(last().body).toEqual({ mode: "shadow" });
+    expect(last().headers["X-Operator-Id"]).toBe("op-1");
+    expect(result).toEqual({ ok: true, data: saved });
+  });
+
+  it("dice en palabras un modo que la API no reconoce (422) y cualquier otro fallo", async () => {
+    reply = {
+      status: 422,
+      body: { detail: [{ type: "literal_error", loc: ["body", "mode"], msg: "Input should be 'off', 'shadow' or 'on'", input: "loud" }] },
+    };
+    const unknown = await actions.setAgentSilenceAction("on");
+    expect(!unknown.ok && unknown.error).toBe("La API no reconoce ese modo. Recarga la página y vuelve a elegir.");
+
+    reply = { status: 500, body: { detail: "boom" } };
+    const down = await actions.setAgentSilenceAction("on");
+    expect(!down.ok && down.error).toBe("La API respondió 500.");
+  });
+});

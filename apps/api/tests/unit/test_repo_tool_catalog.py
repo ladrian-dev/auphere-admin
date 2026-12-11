@@ -25,11 +25,13 @@ async def test_list_count(db_session):
     # + payments.request_review (0137, spec 025) = 32;
     # + los nueve reservas.* (0173, spec 043) = 41;
     # + reception.handoff (0200, spec 047) = 42;
-    # minus the five booking.* the 0205 retired (spec 048: ``deprecated``) = 37.
+    # minus the five booking.* the 0205 retired (spec 048: ``deprecated``) = 37;
+    # minus notification.send_location, retired by the 0253 (bug
+    # ``ubicacion-sale-como-texto``) = 36.
     # The ``agendapro.*`` internal rows are gone (0021 and 0205).
     # WooCommerce tools live in connectors, not in the global tool_catalog
     # seed this repo test sees.
-    assert len(items) == 37
+    assert len(items) == 36
     retired = await repo.list_all(include_deprecated=True)
     assert len(retired) == 42
 
@@ -49,8 +51,9 @@ async def test_get_by_name_unknown(db_session):
 
 
 async def test_list_excludes_deprecated_by_default(db_session):
-    """Spec 048: the five ``booking.*`` are the retired ones — only they fall
-    out of the default listing."""
+    """Spec 048: the five ``booking.*`` are retired, and the 0253 retires
+    ``notification.send_location`` (bug ``ubicacion-sale-como-texto``) — only
+    they fall out of the default listing."""
     repo = ToolCatalogRepository(db_session)
     a = {t.name for t in await repo.list_all(include_deprecated=False)}
     b = {t.name for t in await repo.list_all(include_deprecated=True)}
@@ -60,4 +63,5 @@ async def test_list_excludes_deprecated_by_default(db_session):
         "booking.modify_appointment",
         "booking.cancel_appointment",
         "booking.get_appointments",
+        "notification.send_location",
     }

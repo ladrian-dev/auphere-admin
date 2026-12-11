@@ -368,6 +368,21 @@ export type RespondDefaultAffected = {
 
 export type RespondDefaultIn = { model_id: string; reason: string; confirm: boolean };
 
+/**
+ * Spec 102 (requisito 4.6, D4): the mode of the decision to stay silent before a
+ * closing, for the whole platform. `off` answers as before, `shadow` decides and
+ * logs but answers, `on` stays silent.
+ */
+export type AgentSilenceMode = "off" | "shadow" | "on";
+
+/** `GET /admin/platform/agent-silence`. */
+export type AgentSilence = {
+  mode: AgentSilenceMode;
+  /** `operator:<email>`; `null` while nobody changed it from the panel. */
+  set_by: string | null;
+  set_at: string | null;
+};
+
 const op = (operatorId: string) => ({ "X-Operator-Id": operatorId });
 
 /**
@@ -472,6 +487,15 @@ export const modelsBackend = {
     call<RespondDefault>("/admin/platform/agent-respond-default", {
       method: "PUT",
       body,
+      headers: op(operatorId),
+    }),
+  /** Spec 102 (4.6): the mode of the decision to stay silent, with who set it and when. */
+  getAgentSilence: () => call<AgentSilence>("/admin/platform/agent-silence"),
+  /** A mode that is not `off`, `shadow` or `on` is `422`, with the API's validation detail. */
+  putAgentSilence: (mode: AgentSilenceMode, operatorId: string) =>
+    call<AgentSilence>("/admin/platform/agent-silence", {
+      method: "PUT",
+      body: { mode },
       headers: op(operatorId),
     }),
   /** Spec 065 (7.1): each active agent of the client, its choice and what it answers with. */

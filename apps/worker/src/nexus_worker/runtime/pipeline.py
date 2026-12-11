@@ -55,12 +55,13 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
+import sqlalchemy as sa
 import structlog
 from langgraph.graph import END, START, StateGraph
 from nexus_api.core import respond_catalog
@@ -78,7 +79,7 @@ from nexus_api.core.tenant_context import (
     tenant_scoped_session,
 )
 from nexus_api.db.base import get_sessionmaker
-from nexus_api.db.models import TurnSource
+from nexus_api.db.models import Message, TurnSource
 from nexus_api.services.activations import ToolPolicy, allowed_names
 from nexus_api.services.business.clock import BusinessClock
 from nexus_api.services.inbox_stream import publish_inbox_event
@@ -101,7 +102,7 @@ from nexus_worker.memory import (
 )
 from nexus_worker.metering.pricing import cheapest_model
 from nexus_worker.persistence.messages import persist_outbound_message
-from nexus_worker.runtime import booking_brake
+from nexus_worker.runtime import booking_brake, turns
 from nexus_worker.runtime.agent_loader import AgentBundle, AgentLoader
 from nexus_worker.runtime.console_context import (
     forced_escalation,
@@ -123,6 +124,7 @@ from nexus_worker.runtime.llm import (
 from nexus_worker.runtime.model_resolver import (
     PINNED_BASE_PROFILE,
     ClassifyResult,
+    ClassifySilenceResult,
     EscalationResult,
     ModelPolicy,
     RouteContext,
@@ -215,6 +217,23 @@ _CLASSIFY_LABEL_PROMPT: Final = (
     + _LABEL_LINES
     + "\nAnswer with exactly one label."
 )
+
+#: Spec 102 (requisito 4, D2): what a closing is, asked in the same call that labels
+#: the turn and only with the silence mode not ``off``. «In doubt, no» (4.4): the
+#: model answers when it is not sure.
+SILENCE_RULE: Final = (
+    "Also decide silent, true or false. silent is true only when the latest customer "
+    "message, all of it, just closes the exchange: thanks, a goodbye, an acknowledgement "
+    "such as ok, got it, perfect or great, an approving emoji, a reaction or a sticker; "
+    "and the assistant's last message asked nothing, offered or proposed nothing and left "
+    "no step pending for the customer. If the assistant's last message asked a question, "
+    "made an offer or a proposal, or gave options, the customer's message answers it: "
+    "silent is false, even for a bare yes, ok or a thumbs up. If the message also asks, "
+    "requests, corrects, objects, complains, greets or brings anything new, silent is "
+    "false. When in doubt, silent is false."
+)
+#: The label classifier with the silence asked (``llm.silent_label_format``).
+_CLASSIFY_LABEL_SILENT_PROMPT: Final = _CLASSIFY_LABEL_PROMPT + "\n" + SILENCE_RULE
 
 #: The transcript's own tags: inside a quoted message they would end the quote early.
 _TRANSCRIPT_TAG = re.compile(r"<\s*/?\s*conversation\s*>", re.IGNORECASE)
@@ -650,7 +669,7 @@ for _intent in ("fallback", "escalate"):
 
 # Notification tools usable from any intent. Phase 1 lets the booking /
 # queue / info / escalate handlers send native WhatsApp output (image of
-# a price list, audio reply, location pin, reaction). The whitelist
+# a price list, audio reply, reaction). The whitelist
 # filtering inside each handler still applies — these names only become
 # available when the operator explicitly whitelists them on the tenant's
 # agent_config.
@@ -664,10 +683,17 @@ _NATIVE_OUTPUT_TOOLS: tuple[str, ...] = (
     "notification.send_audio",
     "notification.send_video",
     "notification.send_document",
-    "notification.send_location",
     "notification.send_reaction",
     "response.send_interactive",
 )
+
+#: Bug ``ubicacion-sale-como-texto`` (2026-12-10): tools the model is never
+#: offered, even when an agent's whitelist still names them.
+#: ``notification.send_location`` sent its marker as text and took its
+#: coordinates from the model. The address goes as text, from the ficha
+#: (``_LOCATION_NOTE``). The tool stays registered so saved whitelists and agent
+#: versions that name it stay valid.
+_NOT_OFFERED_TOOLS: frozenset[str] = frozenset({"notification.send_location"})
 # ``fallback`` is included so single-purpose agents (e.g. the WooCommerce
 # sales agent, whose queries the classifier often lands on ``fallback``)
 # can still emit native components / product cards — the connector tools
@@ -686,8 +712,10 @@ _INTERACTIVE_TOOL_NAME = "response.send_interactive"
 # category tuples after the native-output tools are merged in. A tool in the
 # agent's whitelist that is NOT in this set belongs to an installed connector
 # (WooCommerce, Composio, …), not the vertical. See bug #11.
-_NATIVE_TOOL_NAMES: frozenset[str] = frozenset(
-    name for names in _INTENT_CATEGORIES.values() for name in names
+_NATIVE_TOOL_NAMES: frozenset[str] = (
+    frozenset(name for names in _INTENT_CATEGORIES.values() for name in names)
+    # Native too, so the connector branch below never offers it as a connector.
+    | _NOT_OFFERED_TOOLS
 )
 
 # Intents on which connector tools are offered to the LLM. Connector tools
@@ -904,7 +932,7 @@ _EVERY_INTENT_NATIVE: tuple[str, ...] = ("escalate.escalate_to_human",)
 
 def _filter_tools_for_intent(bundle: AgentBundle, intent: str) -> tuple[str, ...]:
     category = _INTENT_CATEGORIES.get(intent, ())
-    wl = bundle.tools
+    wl = bundle.tools - _NOT_OFFERED_TOOLS
     tools = [t for t in category if t in wl]
     tools.extend(t for t in _EVERY_INTENT_NATIVE if t in wl and t not in tools)
     return tuple(tools)
@@ -973,7 +1001,7 @@ def _filter_tools_for_intent_with_composio(bundle: AgentBundle, intent: str) -> 
                 extras.append(t)
         elif intent in _CONNECTOR_TOOL_INTENTS:
             extras.append(t)
-    return base + tuple(extras)
+    return tuple(t for t in base + tuple(extras) if t not in _NOT_OFFERED_TOOLS)
 
 
 async def _view_with_composio(
@@ -1065,6 +1093,10 @@ _CLASSIFY_TYPED_PROMPT = (
     "(low, medium or high: how bad a wrong answer would be), complexity (low, medium "
     "or high), language (the ISO 639-1 code of the message) and intents (how many "
     "distinct requests the message makes, 1 to 5). The labels:\n" + _LABEL_LINES
+)
+#: Spec 102 (D2): the typed classifier with ``silent`` (``ClassifySilenceResult``).
+_CLASSIFY_TYPED_SILENT_PROMPT: Final = (
+    _CLASSIFY_TYPED_PROMPT + "\nThe object has a seventh key, silent.\n" + SILENCE_RULE
 )
 
 #: The isolated escalation subcall (40.4): a summary in, a typed result out.
@@ -1189,9 +1221,16 @@ async def _classify_routed(
     bundle: AgentBundle,
     history: list[dict[str, str]],
     llm: LLMRouter,
+    *,
+    silence: bool = False,
 ) -> tuple[str, dict[str, Any]] | None:
     """The typed classifier through the router (40.5), apart from the answer
-    model. None = classify as today (see the block comment above)."""
+    model. None = classify as today (see the block comment above).
+
+    Spec 102 (D2): with ``silence`` it asks for ``silent`` too
+    (:class:`ClassifySilenceResult`), and ``classification`` carries it only when the
+    deployment that answered has strict structured outputs: anywhere else the field
+    was not enforced and is not trusted. Without it, ``classification`` is today's."""
     policy = model_policy_of(bundle.policies)
     snapshot = await _catalog()
     profile = (
@@ -1224,18 +1263,28 @@ async def _classify_routed(
         # Nothing leaves the client's residency; the handler routes its own task.
         log.warning("classify.no_model", tenant_id=state.get("tenant_id"))
     else:
-        messages = classification_messages(_CLASSIFY_TYPED_PROMPT, history, state["user_message"])
+        prompt = _CLASSIFY_TYPED_SILENT_PROMPT if silence else _CLASSIFY_TYPED_PROMPT
+        messages = classification_messages(prompt, history, state["user_message"])
+        output: type[ClassifyResult] = ClassifySilenceResult if silence else ClassifyResult
         try:
             with turn_budget(budget):
                 result = await llm.complete_structured(
                     decision=decision,
                     tenant_id=_tenant_uuid(state),
                     messages=messages,
-                    output=ClassifyResult,
+                    output=output,
                     role="classify",
                 )
             budget.add_cost(result.cost_micros)
-            classification = result.value.model_dump()
+            served = snapshot.deployments.get(result.served or "")
+            trusted = (
+                silence and served is not None and served.capabilities.strict_structured_outputs
+            )
+            classification = (
+                result.value.model_dump()
+                if trusted
+                else result.value.model_dump(exclude={"silent"})
+            )
             intent = result.value.intent.strip().lower()
         except Exception as exc:
             # Like today's classifier: a failed classification is a ``fallback``
@@ -1552,6 +1601,19 @@ def make_classify_node(loader: AgentLoader, llm: LLMRouter) -> NodeFn:
 
     async def classify(state: AgentState) -> dict[str, Any]:
         tenant_id = _tenant_uuid(state)
+        content = state.get("turn_content") or {}
+        if content.get("unreadable") == "repeat":
+            # Spec 102 (8.2): lo ilegible otra vez, tras el aviso y sin nada legible
+            # entre medias. Sin modelo y en cualquier modo: no es una decisión del
+            # clasificador, y el aviso ya se dio.
+            return {
+                "intent": "fallback",
+                "route": SILENT_ROUTE,
+                "silence": {"reason": "unreadable_repeat"},
+                "history": [],
+            }
+        # Spec 102 (D2): ``shadow`` u ``on``, y solo en un turno de canal (con sus hechos).
+        mode = content.get("mode") if content.get("mode") in ("shadow", "on") else None
         with tenant_context(tenant_id):
             # Warms the cache and raises if there is no active config. The
             # bundle also carries this tenant's model bindings (WP-19).
@@ -1562,31 +1624,52 @@ def make_classify_node(loader: AgentLoader, llm: LLMRouter) -> NodeFn:
                 exclude_message_id=state.get("inbound_message_id"),
                 clock=_business_clock_of(bundle),
             )
-            routed = await _classify_routed(state, bundle, history, llm)
+            routed = await _classify_routed(state, bundle, history, llm, silence=mode is not None)
             if routed is not None:
                 intent, routed_update = routed
                 if intent != "escalate" and forced_escalation(bundle.policies, history):
                     log.info("classify.turn_cap_escalation", tenant_id=str(tenant_id), was=intent)
                     intent = "escalate"
-                return {"intent": intent, "route": intent, "history": history, **routed_update}
+                update = {"intent": intent, "route": intent, "history": history, **routed_update}
+                classification = routed_update.get("classification") or {}
+                if mode is not None and "silent" in classification:
+                    update.update(
+                        _silence_update(state, mode, intent, silent=classification["silent"])
+                    )
+                return update
+            models = chain_for(
+                bundle.model_bindings,
+                "classify",
+                default_model=llm.classify_model,
+                global_fallback=llm.classify_fallback,
+            )
             # The conversation as data in one user message, the answer forced to a label
             # (bug el-clasificador-contesta-en-vez-de-clasificar). ``history`` itself
-            # travels to the handler as it is.
+            # travels to the handler as it is. Spec 102 (D2): la regla del cierre va
+            # solo a los modelos a los que se les puede pedir ``silent``; los demás
+            # reciben la petición de hoy, también en una cadena mixta.
             messages = classification_messages(
                 _CLASSIFY_LABEL_PROMPT, history, state["user_message"]
             )
+            silence_messages = (
+                classification_messages(
+                    _CLASSIFY_LABEL_SILENT_PROMPT, history, state["user_message"]
+                )
+                if mode is not None
+                else None
+            )
+            asked = False
+            silent = False
             try:
-                raw = await llm.classify(
+                classified = await llm.classify_turn(
                     tenant_id=tenant_id,
                     messages=messages,
-                    models=chain_for(
-                        bundle.model_bindings,
-                        "classify",
-                        default_model=llm.classify_model,
-                        global_fallback=llm.classify_fallback,
-                    ),
+                    models=models,
                     labels=VALID_INTENTS,
+                    silence=mode is not None,
+                    silence_messages=silence_messages,
                 )
+                raw, asked, silent = classified.label, classified.asked, classified.silent
             except Exception as exc:
                 # The router already retried + fell back. If it still
                 # failed, route to ``fallback`` so the turn completes with
@@ -1603,13 +1686,66 @@ def make_classify_node(loader: AgentLoader, llm: LLMRouter) -> NodeFn:
             if intent != "escalate" and forced_escalation(bundle.policies, history):
                 log.info("classify.turn_cap_escalation", tenant_id=str(tenant_id), was=intent)
                 intent = "escalate"
-            return {"intent": intent, "route": intent, "history": history}
+            update = {"intent": intent, "route": intent, "history": history}
+            if mode is not None and asked:
+                update.update(_silence_update(state, mode, intent, silent=silent))
+            return update
 
     return classify
 
 
+def silence_veto(content: Mapping[str, Any]) -> str | None:
+    """Spec 102 (4.5a): what vetoes the silence without a model, in this order — the
+    unreadable (it gets its notice, requisito 8), a readable file or other new data,
+    a question."""
+    if content.get("unreadable") in ("only", "mixed"):
+        return "unreadable"
+    if content.get("media"):
+        return "media"
+    if content.get("question"):
+        return "question"
+    return None
+
+
+def _silence_update(state: AgentState, mode: str, intent: str, *, silent: Any) -> dict[str, Any]:
+    """Spec 102 (requisito 4, D4): apply what the classifier said about ``silent`` and
+    record it (``turn.silence_decision``, never with the text). Only ``on``, with no
+    veto and no escalation, goes silent; ``shadow`` answers by the same route as
+    ``off``. The intent stays the one classified (4.5)."""
+    said = silent is True
+    veto = silence_veto(state.get("turn_content") or {})
+    applied = mode == "on" and said and veto is None and intent != "escalate"
+    ref = turns.current_turn()
+    log.info(
+        "turn.silence_decision",
+        tenant_id=str(state.get("tenant_id")),
+        agent_id=state.get("agent_id"),
+        conversation_id=state.get("conversation_id"),
+        turn_id=str(ref.turn_id) if ref is not None else None,
+        mode=mode,
+        silent=said,
+        vetoed=said and veto is not None,
+        veto=veto,
+        applied=applied,
+    )
+    if not applied:
+        return {}
+    return {"route": SILENT_ROUTE, "silence": {"reason": "closing"}}
+
+
 def _route_decider(state: AgentState) -> str:
     return state.get("route") or "fallback"
+
+
+#: Spec 102 (requisitos 4 y 8.2): the route of a turn that gets no reply.
+SILENT_ROUTE: Final = "silent"
+
+
+async def _silent_node(state: AgentState) -> dict[str, Any]:
+    """Spec 102 (4.1, 4.8): the turn ends without a reply — and without the empty
+    reply's apology, which belongs to the handler. Nothing of the previous turn
+    reaches ``checkpoint``: the thread's state is per conversation."""
+    return {"response": "", "interactive_payload": {}, "tool_calls": [], "turn_failure": None}
 
 
 def _channel_format_note(channel: str) -> str:
@@ -1651,6 +1787,41 @@ def _channel_format_note(channel: str) -> str:
 # mal).
 _now_note = now_note
 
+
+#: Bug ``ubicacion-sale-como-texto`` (2026-12-10), decisión de Luis: the address
+#: of the ficha (or of the location), as text, never invented; with several
+#: locations, ask which one; an agent rule wins. It goes before the turn clock,
+#: which changes every turn, so it stays in the cached prefix.
+_LOCATION_NOTE = (
+    "When the customer asks where the business is, for its address or how to get "
+    "there: give the name and the address of the location exactly as they appear "
+    "under 'Sedes' in your instructions. If there is more than one location and you "
+    "do not know which one the customer means, ask which one before answering. If "
+    "one of your rules says how to answer this, follow the rule. If no location is "
+    "registered, give the address only if it appears in the business information, "
+    "your rules or the FAQs; if it appears nowhere, say that you do not have it. "
+    "Never invent or estimate an address, coordinates or a map link: share a link "
+    "only if it appears in your rules, FAQs or business information."
+)
+
+#: Spec 102 (8.1, D11): a turn of only what the agent cannot open or read (a kind of
+#: message the channel does not show, a view-once photo, a file that could not be
+#: downloaded or read). After the turn directive, so the cached prefix stays as it is.
+UNREADABLE_NOTE: Final = (
+    "The customer's latest message is something you cannot open or read here: a kind "
+    "of message this channel does not show you, a photo or video that can only be "
+    "viewed once, or a file that could not be read. Never guess what it says or "
+    "contains. Tell the customer, briefly, that you could not open it and ask them "
+    "to write it or to send it another way."
+)
+#: Spec 102 (8.3): part of the turn is readable and part is not.
+UNREADABLE_MIXED_NOTE: Final = (
+    "Part of the customer's latest message is something you cannot open or read here "
+    "(a kind of message this channel does not show you, a photo or video that can "
+    "only be viewed once, or a file that could not be read). Answer what you can "
+    "read, and mention briefly that you could not open the rest, asking them to "
+    "write it if it matters. Never guess what it says or contains."
+)
 
 _GENDER_NEUTRAL_NOTE = (
     "Never assume the customer's gender. You do not know it from their "
@@ -1710,6 +1881,7 @@ def _build_handler_messages(
             "role": "system",
             "content": _channel_format_note(state.get("channel_type") or "whatsapp"),
         },
+        {"role": "system", "content": _LOCATION_NOTE},
         {"role": "system", "content": _turn_now_note(bundle)},
         {"role": "system", "content": _GENDER_NEUTRAL_NOTE},
     ]
@@ -1741,6 +1913,13 @@ def _build_handler_messages(
             ),
         }
     )
+    # Spec 102 (8.1, 8.3): lo que no se puede leer se dice, nunca se supone. Una nota
+    # propia y no el addendum, que cuenta como efecto y nunca dejaría descartar.
+    unreadable = (state.get("turn_content") or {}).get("unreadable")
+    if unreadable == "only":
+        messages.append({"role": "system", "content": UNREADABLE_NOTE})
+    elif unreadable == "mixed":
+        messages.append({"role": "system", "content": UNREADABLE_MIXED_NOTE})
     # Spec 063 (requisito 1): la regla de idioma, sola y la última de las de sistema,
     # para que mande sobre cualquier línea de idioma del prompt del agente.
     messages.append({"role": "system", "content": render_language_rule_message(bundle.policies)})
@@ -2912,9 +3091,19 @@ async def _load_recent_history(
     from sqlalchemy import func as _func
     from sqlalchemy import select as _select
     from sqlalchemy import text as _text
+    from sqlalchemy import true as _true
 
     conv_uuid = uuid.UUID(conversation_id)
     never = _text("'-infinity'::timestamptz")
+    # Spec 102 (7.1): todos los mensajes del turno van en su mensaje, no aquí.
+    # Fuera de la consulta, así el límite sigue contando mensajes anteriores.
+    from nexus_worker.runtime.turns import current_turn
+
+    ref = current_turn()
+    excluded: set[uuid.UUID] = set(ref.message_ids) if ref is not None else set()
+    if exclude_message_id:
+        with suppress(ValueError):
+            excluded.add(uuid.UUID(str(exclude_message_id)))
 
     def _of(column: Any) -> Any:
         return _func.coalesce(
@@ -2932,6 +3121,8 @@ async def _load_recent_history(
                 await session.execute(
                     _select(Message)
                     .where(Message.conversation_id == conv_uuid, Message.created_at >= floor)
+                    .where(Message.id.notin_(excluded) if excluded else _true())
+                    .where(_not_noise(Message))
                     .order_by(Message.created_at.desc())
                     .limit(limit + 1)
                 )
@@ -2953,8 +3144,9 @@ async def _load_recent_history(
 
     history: list[dict[str, str]] = []
     done: list[list[Any]] = []
+    skip = {str(i) for i in excluded} | ({str(exclude_message_id)} if exclude_message_id else set())
     for m in reversed(rows):  # DB gave newest-first; replay oldest-first
-        if exclude_message_id and str(m.id) == exclude_message_id:
+        if str(m.id) in skip:
             continue
         if m.direction != MessageDirection.INBOUND:
             done.append(m.tool_calls or [])
@@ -2974,6 +3166,27 @@ async def _load_recent_history(
     # Last, not first: right after the header it would merge into the cached system
     # block (``llm.py::_with_prompt_caching``) and every tool used would rewrite it.
     return history[-limit:] + notes
+
+
+def _not_noise(message: Any) -> Any:
+    """Spec 102 (3.4): lo que no entra en el historial como una marca suelta:
+    las reacciones que no abrieron turno, las ediciones, los borrados y lo no
+    soportado (también las filas de antes, ``[unsupported:…]`` sin tipo). Un
+    mensaje editado ya guarda el texto que quedó."""
+    from sqlalchemy import and_, not_, or_
+
+    return not_(
+        or_(
+            and_(message.no_reply_reason.is_not(None), message.no_reply_reason.in_(_NOISE_REASONS)),
+            and_(message.kind.is_not(None), message.kind.in_(_NOISE_KINDS)),
+            and_(message.reaction_target_wamid.is_not(None), message.turn_id.is_(None)),
+            message.content.like("[unsupported:%"),
+        )
+    )
+
+
+_NOISE_REASONS: tuple[str, ...] = ("reaction", "edit", "delete")
+_NOISE_KINDS: tuple[str, ...] = ("edit", "delete", "unsupported")
 
 
 async def _ad_of_this_cycle(
@@ -3664,6 +3877,9 @@ def make_checkpoint_node() -> NodeFn:
     async def checkpoint(state: AgentState) -> dict[str, Any]:
         tenant_id = _tenant_uuid(state)
         conv_id = uuid.UUID(state["conversation_id"])
+        silence = state.get("silence") or {}
+        if silence:
+            return await _checkpoint_silent(state, tenant_id, conv_id, str(silence["reason"]))
         response_text = state.get("response", "") or ""
         interactive = state.get("interactive_payload") or None
         tool_calls = state.get("tool_calls") or []
@@ -3691,6 +3907,20 @@ def make_checkpoint_node() -> NodeFn:
 
         sm = get_sessionmaker()
         async with sm() as session, tenant_scoped_session(session, tenant_id):
+            # Spec 102 (D5, D8), in this same transaction and before anything is
+            # written: a person or a pause that arrived mid-turn, or a customer
+            # who kept writing while the draft had no effect. Only in a channel
+            # turn (the Playground and the agent's tests have no turn).
+            ref = turns.current_turn()
+            if ref is not None and ref.conversation_id == conv_id:
+                hold = await turns.hold_at_checkpoint(
+                    session,
+                    ref,
+                    agent_id=_agent_uuid(state),
+                    had_effect=lambda: _turn_had_effect(state),
+                )
+                if hold is not None:
+                    return {**checkpoint_shrink_update(state), "turn_hold": hold}
             # Cross-turn resend guard (G-1): if the interactive is a payment
             # link we already sent on this conversation recently, don't push
             # the same "Pagar ahora" card again — the customer is just
@@ -3715,6 +3945,9 @@ def make_checkpoint_node() -> NodeFn:
             # dispatcher (ordered by created_at / sequence) drains text
             # before any interactive component.
             graded_message_id: uuid.UUID | None = None
+            # Spec 102 (8.2): el aviso de lo ilegible queda marcado en sus filas; con él
+            # se sabe que la siguiente vez ya se avisó.
+            notice = (state.get("turn_content") or {}).get("unreadable") == "only"
             if write_text:
                 text_row = await persist_outbound_message(
                     session,
@@ -3729,6 +3962,8 @@ def make_checkpoint_node() -> NodeFn:
                     outcome_feedback=outcome_feedback,
                 )
                 graded_message_id = text_row.id
+                if notice:
+                    text_row.details = {"notice": "unreadable"}
                 sources = list(state.get("knowledge_sources") or [])
                 if sources:
                     session.add(
@@ -3748,7 +3983,7 @@ def make_checkpoint_node() -> NodeFn:
             # operator panel renders a sensible preview.
             if interactive and not suppress_interactive:
                 body = str(interactive.get("body") or response_text or "[interactive]")
-                await persist_outbound_message(
+                interactive_row = await persist_outbound_message(
                     session,
                     conversation_id=conv_id,
                     agent_id=_agent_uuid(state),
@@ -3764,6 +3999,8 @@ def make_checkpoint_node() -> NodeFn:
                     outcome_retries=outcome_retries,
                     outcome_feedback=outcome_feedback,
                 )
+                if notice:
+                    interactive_row.details = {"notice": "unreadable"}
         # Spec 030: the agent's reply shows up live in the Inbox (after the
         # commit above, without a body).
         await publish_inbox_event(
@@ -3796,9 +4033,62 @@ def make_checkpoint_node() -> NodeFn:
         # WP-13: the end-of-turn checkpoint is the one that persists until
         # retention prunes it — shrink it (history reloads from Postgres
         # next turn; oversized tool dumps get clamped with a marker).
-        return checkpoint_shrink_update(state)
+        return {**checkpoint_shrink_update(state), "turn_hold": {}}
 
     return checkpoint
+
+
+async def _checkpoint_silent(
+    state: AgentState, tenant_id: uuid.UUID, conv_id: uuid.UUID, reason: str
+) -> dict[str, Any]:
+    """Spec 102 (4.1, 8.2, 9.1): the turn that gets no reply. Nothing is written but
+    why: each message of the turn keeps ``no_reply_reason``. A person, a pause or a
+    customer who kept writing still win (``hold_at_checkpoint``, fase 5), and that
+    check also puts the discard counter back to 0. Outside a channel turn there is
+    no row to mark."""
+    ref = turns.current_turn()
+    if ref is None or ref.conversation_id != conv_id:
+        return {
+            **checkpoint_shrink_update(state),
+            "turn_hold": {"outcome": "silent", "reason": reason},
+        }
+    async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
+        hold = await turns.hold_at_checkpoint(
+            session,
+            ref,
+            agent_id=_agent_uuid(state),
+            had_effect=lambda: _turn_had_effect(state),
+        )
+        if hold is not None:
+            return {**checkpoint_shrink_update(state), "turn_hold": hold}
+        await session.execute(
+            sa.update(Message)
+            .where(Message.conversation_id == conv_id)
+            .where(Message.id.in_(ref.message_ids))
+            .where(Message.no_reply_reason.is_(None))
+            .values(no_reply_reason=reason)
+            .execution_options(synchronize_session=False)
+        )
+    return {**checkpoint_shrink_update(state), "turn_hold": {"outcome": "silent", "reason": reason}}
+
+
+#: Spec 102 (D5): the turn's own interactive component is a draft too — it has
+#: not reached the customer — so it never prevents a discard.
+_DRAFT_TOOLS = frozenset({"response.send_interactive"})
+
+
+async def _turn_had_effect(state: AgentState) -> bool:
+    """Did the turn do something a discard cannot undo? A write that went
+    through (fail-safe: an unknown tool is a write, ``grading_policy``), a hand
+    over to a person or to another agent, or a provider failure that already
+    passes the conversation to a person."""
+    failure = state.get("turn_failure")
+    if isinstance(failure, dict) and failure.get("kind") in ("handoff", "llm_failed"):
+        return True
+    if state.get("system_addendum") or state.get("reception_handoff"):
+        return True
+    calls = [c for c in state.get("tool_calls") or [] if c.get("tool") not in _DRAFT_TOOLS]
+    return turn_writes(calls, await load_read_only_tools())
 
 
 # ── Builder ───────────────────────────────────────────────────────────────────
@@ -3868,15 +4158,18 @@ def build_pipeline(
         _traced("ucm_formatter", make_ucm_formatter_node(enabled=use_ucm_formatter)),
     )
     g.add_node("checkpoint", _traced("checkpoint", make_checkpoint_node()))
+    g.add_node(SILENT_ROUTE, _traced(SILENT_ROUTE, _silent_node))
 
     g.add_edge(START, "classify")
     g.add_conditional_edges(
         "classify",
         _route_decider,
-        {intent: intent for intent in VALID_INTENTS},
+        {**{intent: intent for intent in VALID_INTENTS}, SILENT_ROUTE: SILENT_ROUTE},
     )
     for intent in VALID_INTENTS:
         g.add_edge(intent, "grade_outcome")
+    # Spec 102 (4.1, 4.8): sin manejador, sin juez y sin formateador.
+    g.add_edge(SILENT_ROUTE, "checkpoint")
     g.add_edge("grade_outcome", "ucm_formatter")
     g.add_edge("ucm_formatter", "checkpoint")
     g.add_edge("checkpoint", END)

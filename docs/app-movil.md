@@ -852,3 +852,104 @@ aurora devuelve el fondo del tema. En iOS nada de esto cambia.
   aparecen líneas donde se juntan.
 - Ajustes, en Android, tiene la cabecera de las pestañas: sin fondo propio, con la
   aurora y el difuminado de lo que se desplaza bajo ella (`sheets.ts`, `AuroraScreen`).
+
+## Versión 1.4.0 (spec 103, la Bandeja multiformato)
+
+`version` 1.4.0 y `runtimeVersion` que la sigue. Cada mensaje se ve como lo que
+es (foto, sticker, nota de voz, vídeo, documento, ubicación, contacto,
+pedido…), con su nombre para el lector de pantalla, y el vídeo y la nota de
+voz se reproducen dentro de la app.
+
+**Entra solo por las tiendas, nunca por aire:** trae un módulo nativo nuevo,
+`expo-video`, y una OTA a la 1.3.1 llamaría a un módulo que no está. La salida a
+producción espera a que la API de producción tenga la 103 (Requisito 8.2).
+
+- **`expo-video`, fijada en 58.0.12 exacta (sin `~`).**
+  - `npx expo install` escribió `~58.0.12` y resolvió la 58.0.14. Su framework
+    de iOS viene precompilado contra un ExpoModulesCore más nuevo: importa un
+    símbolo (`AnyModule._classTypes`) que no existe en el ExpoModulesCore
+    58.0.24 de `expo` 58.0.17. La app moría al arrancar en iOS (dyld, antes de
+    cualquier JavaScript).
+  - La 58.0.12 es la que lista `expo` 58.0.17. Casa con su ExpoModulesCore
+    también en el framework de release que va a TestFlight (T030).
+  - **Solo se mueve junto con `expo`.** `__tests__/version.test.ts` lo vigila:
+    falla si deja de ser la 58.0.12 exacta.
+  - Licencia MIT (650 Industries, Inc.), en la tabla de
+    `specs/031-auphere-customers-movil/research.md`.
+- **El plugin, sin nada en segundo plano.** En `app.config.ts`,
+  `["expo-video", { supportsBackgroundPlayback: false, supportsPictureInPicture: false }]`:
+  - el vídeo de un cliente solo suena con la pantalla delante;
+  - sin reproducción en segundo plano ni imagen en imagen, así que ni el
+    `Info.plist` ni el manifiesto ganan nada;
+  - la misma prueba de la versión lo comprueba.
+- **Cómo se pide.** El vídeo y la nota de voz salen de la ruta de archivos de
+  la Bandeja, nunca de un enlace de almacenamiento ni del CDN del proveedor:
+  - con `Authorization: Bearer` en las cabeceras del reproductor: la llevan
+    todas sus peticiones (visto en T030), y la credencial se vuelve a leer en
+    cada «Reintentar»;
+  - **por rangos** (`206`): empieza a sonar antes de bajar el archivo entero y
+    se puede saltar hacia atrás y hacia delante;
+  - como archivo entero (`contentType: "progressive"`), porque la ruta no
+    tiene extensión;
+  - el reproductor se crea al tocar «Reproducir», nunca uno por fila.
+
+  El Bearer y los rangos se vieron en T030 en el simulador de iOS 26, contra
+  un stub de la ruta con su contrato, no contra la API real. En Android, sin
+  probar.
+- **Qué intenta reproducir cada plataforma** (`PLAYABLE`, en
+  `src/features/inbox/thread/formats/read.ts`):
+
+  | | Audio | Vídeo |
+  |---|---|---|
+  | iOS | `audio/ogg` (la nota de voz de WhatsApp), `audio/mpeg`, `audio/mp4`, `audio/aac` | `video/mp4` |
+  | Android | los de iOS y `audio/amr` | `video/mp4`, `video/3gpp` |
+
+  - **La ruta (`inbox_media.py`) sirve con su tipo solo lo de `INLINE_TYPES`.**
+    Lo demás llega como `application/octet-stream`, en una URL sin extensión,
+    y el reproductor no lo reconoce: un M4A declarado `audio/x-m4a` no sonó en
+    T030. Por eso la lista solo lleva tipos de `INLINE_TYPES`.
+  - En iOS, solo lo que se vio sonar en el simulador de iOS 26.0 (T030). AMR y
+    3GPP no se midieron allí y se ofrecen para abrir fuera.
+  - Android no se ha medido todavía: su lista es la de Media3, por lectura.
+  - Lo que no está en la lista es el estado parcial: «Este formato no se
+    reproduce aquí» y «Abrir {nombre}». Sin tipo, se intenta; si falla, el
+    error también ofrece «Abrir».
+- **Los cinco estados de cada archivo** (6.1):
+  - cargando, con la caja de su tamaño final;
+  - vacío: «No se pudo descargar el archivo»;
+  - error: «Reintentar» y «Abrir». Sin credencial (el teléfono cerrado, o sin
+    red al renovarla) también es el error, nunca un esqueleto sin fin;
+  - parcial (arriba) e ideal.
+
+  La tapa de «cargando» del vídeo solo cubre la primera carga. Al saltar o al
+  recargar, `expo-video` vuelve a «cargando», y la imagen y los controles
+  nativos siguen a la vista (T037).
+- **Lector de pantalla** (7.1, 7.2):
+  - la burbuja es un solo elemento para VoiceOver y TalkBack;
+  - cada control de un formato (reproducir, pausar, abrir, reintentar, el
+    mapa, un enlace) es también una acción de la burbuja, con las mismas
+    palabras;
+  - el estado parcial se dice;
+  - cada control alcanza 44 pt (48 dp en Android) en los dos sentidos, contando
+    su margen táctil.
+- **Contraste** (T037). Lo que va dentro de la burbuja (una tarjeta, la caja
+  de un archivo) se pinta sobre el fondo que elige la burbuja
+  (`LOOK[…].inset`, en `bubble.tsx`):
+  - el gris suave (`borderSoft`) en casi todas;
+  - la tarjeta (`card`) en la del agente, donde el gris dejaba la línea
+    secundaria a 3,96:1 en oscuro.
+
+  El borde de «Reintentar» y «Abrir» es la tinta de la burbuja, y la barra de
+  la nota de voz es esa tinta al 30 % (`TRACK_INK`). Queda en 3:1 o más en
+  todas las burbujas, en claro y en oscuro.
+- **El modo de ejemplo** (`EXPO_PUBLIC_DEMO=1`):
+  - Pablo manda un vídeo, `al-morder.mp4` (`video/mp4`, 1,9 MB), junto al
+    informe en PDF;
+  - los archivos del ejemplo llevan su tipo y su tamaño;
+  - los bytes los pide a la ruta de la Bandeja de `EXPO_PUBLIC_API_URL` (en
+    desarrollo, `http://localhost:8000`), así que hace falta un servidor que
+    los sirva. T030 usó un stub de la ruta con su contrato.
+- **Maestro** (`e2e/bandeja-formatos.yaml`, T032): escrito y sin ejecutar.
+  Maestro 2.11.0 no arranca su driver en el simulador de iOS 26
+  (`iOS driver not ready in time`, también con 240 s). El recorrido se hizo a
+  mano en T030. Cómo correrlo, en `e2e/README.md`.

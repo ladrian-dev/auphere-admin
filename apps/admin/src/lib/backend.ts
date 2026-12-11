@@ -940,7 +940,34 @@ export type MessageOut = {
   // rows written before migration 0041 (back-compat).
   actor_kind: "agent" | "operator" | "owner" | "system" | null;
   actor_id: string | null;
+  // Spec 103 (D1, D2): what the message is and a text without markers
+  // (`[image]`, `[unsupported:…]`), from the API's `MessageView`. `content`
+  // stays the raw text. Both are absent from an API older than the 103, and
+  // `readable` can be `""` (a file sent without a caption).
+  format?: MessageFormat | string | null;
+  readable?: string | null;
 };
+
+/** Spec 103 (`contracts/inbox-thread.md`): the formats the API knows today. Open: a new one may come first. */
+export type MessageFormat =
+  | "text"
+  | "image"
+  | "sticker"
+  | "audio"
+  | "video"
+  | "document"
+  | "location"
+  | "contacts"
+  | "interactive_reply"
+  | "order"
+  | "shared"
+  | "story"
+  | "edit"
+  | "delete"
+  | "unsupported"
+  | "template"
+  | "interactive"
+  | "reaction";
 
 /** Bloque C — body for the operator-side send endpoint. */
 export type OperatorSendInput = { content: string };

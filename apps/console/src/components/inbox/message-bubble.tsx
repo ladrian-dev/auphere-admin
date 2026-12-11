@@ -1,14 +1,11 @@
-import { AlertTriangle, FileText, ImageIcon, Mic, PencilLine, Video } from "lucide-react";
-import * as React from "react";
-
-import { cn } from "@nexus/ui";
+import { AlertTriangle, PencilLine } from "lucide-react";
 
 import { useLocale, useT } from "@/i18n/client";
 import type { InboxThreadItem } from "@/lib/backend/inbox";
-import { inboxMediaUrl } from "@/lib/inbox-urls";
 
 import { CommentPost, type LoadCommentPost } from "./comment-post";
 import { ContactAvatar } from "./contact-avatar";
+import { MessageBody, NoReplyLine, Quote, Reactions } from "./formats";
 
 import { clock } from "./inbox-model";
 import { useInboxZone } from "./inbox-zone";
@@ -18,6 +15,12 @@ import { useInboxZone } from "./inbox-zone";
  * agent, a person of the business and the Auphere team on the right, each
  * in its own tone so a glance says who wrote. An outbound says whether it
  * arrived; a failed one says why (R8.4).
+ *
+ * Spec 103: inside, each format as what it is (`formats/`), with the message
+ * it answers above, its reactions below, «editado», and — under the bubble —
+ * why the agent did not answer it. A reaction, an edit or a deletion of
+ * WhatsApp is not a bubble of its own: a reaction sits on its message, the
+ * other two are a quiet line.
  */
 export function MessageBubble({
   item,
@@ -40,19 +43,46 @@ export function MessageBubble({
   const inbound = item.direction === "inbound";
   const author = item.author;
 
+  const deleted = Boolean(item.deleted || item.unsent);
+  const edited = item.edited && !deleted ? ` · ${t("inbox.message.edited")}` : "";
+
+  // Spec 103: the rows of a change are not bubbles (D3).
+  if (item.format === "reaction") return <NoReplyLine reason={item.no_reply_reason} side={inbound ? "start" : "end"} />;
+  if (item.format === "edit" || item.format === "delete") {
+    return (
+      <>
+        <p data-slot="message-change" className="self-start pl-9 text-xs text-muted-foreground italic text-pretty">
+          {item.format === "edit" ? t("inbox.format.edit") : t("inbox.format.delete")} · {time}
+        </p>
+        <NoReplyLine reason={item.no_reply_reason} side="start" />
+      </>
+    );
+  }
+
   if (inbound) {
     return (
-      <div className="flex max-w-[72%] items-end gap-2 self-start">
-        <ContactAvatar conversationId={contactId ?? ""} initials={contactInitials} className="mb-5 size-7 text-xs" />
-        <div className="flex min-w-0 flex-col items-start gap-1">
-          {item.comment && loadCommentPost ? <CommentPost messageId={item.id} load={loadCommentPost} /> : null}
-          <MediaPreview item={item} tone="light" />
-          {item.text ? <Text tone="contact">{item.text}</Text> : null}
-          {item.unsent ? <span className="text-sm text-muted-foreground italic">{t("inbox.message.unsent")}</span> : null}
-          {item.opted_out ? <span className="text-sm text-muted-foreground italic">{t("inbox.message.opted_out")}</span> : null}
-          <span className="text-xs text-muted-foreground">{time}</span>
+      <>
+        <div data-slot="message-bubble" className="flex max-w-[72%] items-end gap-2 self-start">
+          <ContactAvatar conversationId={contactId ?? ""} initials={contactInitials} className="mb-5 size-7 text-xs" />
+          <div className="flex min-w-0 flex-col items-start gap-1">
+            {item.comment && loadCommentPost ? <CommentPost messageId={item.id} load={loadCommentPost} /> : null}
+            {item.quote && !deleted ? <Quote quote={item.quote} /> : null}
+            {/* Deleted (decision 2): emptied, and it says so — once, not with the API's sentence as well. */}
+            {deleted ? (
+              <span className="text-sm text-muted-foreground italic">{t("inbox.message.unsent")}</span>
+            ) : (
+              <MessageBody item={item} textTone="contact" />
+            )}
+            {item.opted_out ? <span className="text-sm text-muted-foreground italic">{t("inbox.message.opted_out")}</span> : null}
+            {item.reactions?.length ? <Reactions reactions={item.reactions} align="start" /> : null}
+            <span className="text-xs text-muted-foreground">
+              {time}
+              {edited}
+            </span>
+          </div>
         </div>
-      </div>
+        <NoReplyLine reason={item.no_reply_reason} side="start" />
+      </>
     );
   }
 
@@ -68,12 +98,14 @@ export function MessageBubble({
   const failed = item.delivery === "failed";
 
   return (
-    <div className="flex max-w-[72%] min-w-0 flex-col items-end gap-1 self-end">
-      <MediaPreview item={item} tone={tone === "agent" ? "light" : "dark"} />
-      {item.text ? <Text tone={tone}>{item.text}</Text> : null}
+    <div data-slot="message-bubble" className="flex max-w-[72%] min-w-0 flex-col items-end gap-1 self-end">
+      {item.quote ? <Quote quote={item.quote} /> : null}
+      <MessageBody item={item} textTone={tone} />
+      {item.reactions?.length ? <Reactions reactions={item.reactions} align="end" /> : null}
       <span className="flex flex-wrap items-center justify-end gap-1 text-xs text-muted-foreground">
         <span>
           {who} · {time}
+          {edited}
         </span>
         {item.delivery && !failed ? <span>· {deliveryText(item.delivery, t)}</span> : null}
       </span>
@@ -111,90 +143,6 @@ function deliveryText(d: NonNullable<InboxThreadItem["delivery"]>, t: ReturnType
     default:
       return t("inbox.delivery.failed");
   }
-}
-
-function Text({ tone, children }: { tone: "contact" | "agent" | "person"; children: string }) {
-  return (
-    <p
-      className={cn(
-        "max-w-full rounded-md px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap text-pretty [overflow-wrap:anywhere]",
-        tone === "contact" && "bg-muted text-foreground",
-        // Primary at 15 % — not `accent-soft`: that pistachio does not follow
-        // the theme, and under dark `text-foreground` it read light on light.
-        tone === "agent" && "bg-primary/15 text-foreground",
-        tone === "person" && "bg-bg-inverse text-fg-on-dark",
-      )}
-    >
-      {children}
-    </p>
-  );
-}
-
-/**
- * A received or sent file. The bytes come through the BFF
- * (`/api/lite/inbox/media/{id}`), never from a storage link. Images keep a
- * fixed box so the thread does not jump while they load (CLS).
- */
-export function MediaPreview({ item, tone }: { item: InboxThreadItem; tone: "light" | "dark" }) {
-  const t = useT();
-  const media = item.media;
-  // An image that does not load (expired, removed) falls back to the file
-  // link below — never the browser's broken-image icon.
-  const [broken, setBroken] = React.useState(false);
-  if (!media?.kind) return null;
-  const src = inboxMediaUrl(item.id);
-  const box = cn(
-    "flex max-w-full items-center gap-2 rounded-md px-3 py-2 text-sm",
-    tone === "dark" ? "bg-bg-inverse text-fg-on-dark" : "bg-muted text-foreground",
-  );
-  if ((media.kind === "image" || media.kind === "sticker") && !broken) {
-    const alt = media.filename ?? t("inbox.media.image");
-    return (
-      <a href={src} target="_blank" rel="noreferrer" className="block max-w-full overflow-hidden rounded-md bg-muted">
-        {/* eslint-disable-next-line @next/next/no-img-element -- the bytes come from our own BFF route, not a static asset */}
-        <img
-          src={src}
-          alt={alt}
-          width={220}
-          height={148}
-          loading="lazy"
-          onError={() => setBroken(true)}
-          className="block h-auto w-56 max-w-full object-cover"
-        />
-      </a>
-    );
-  }
-  if (media.kind === "audio") {
-    return (
-      <div className="flex max-w-full flex-col gap-1">
-        <span className={box}>
-          <Mic className="size-4 shrink-0" aria-hidden="true" />
-          <audio controls preload="none" src={src} className="h-8 w-56 max-w-full min-w-0">
-            {t("inbox.media.audio")}
-          </audio>
-        </span>
-        {media.transcript ? (
-          <span className="max-w-xs text-xs text-muted-foreground italic text-pretty">
-            {t("inbox.media.transcript", { text: media.transcript })}
-          </span>
-        ) : null}
-      </div>
-    );
-  }
-  const name =
-    media.filename ??
-    (media.kind === "video"
-      ? t("inbox.media.video")
-      : media.kind === "image" || media.kind === "sticker"
-        ? t("inbox.media.image")
-        : t("inbox.media.document"));
-  const Icon = media.kind === "video" ? Video : media.kind === "image" || media.kind === "sticker" ? ImageIcon : FileText;
-  return (
-    <a href={src} target="_blank" rel="noreferrer" className={cn(box, "underline-offset-4 hover:underline")} aria-label={t("inbox.media.open", { name })}>
-      <Icon className="size-4 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 truncate">{name}</span>
-    </a>
-  );
 }
 
 /** What the provider answered goes to the logs: a person reads why in their words (INC-59). */

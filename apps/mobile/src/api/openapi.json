@@ -2998,6 +2998,37 @@
           "author": {
             "$ref": "#/components/schemas/AuthorOut"
           },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "text",
+                  "image",
+                  "sticker",
+                  "audio",
+                  "video",
+                  "document",
+                  "location",
+                  "contacts",
+                  "interactive_reply",
+                  "order",
+                  "shared",
+                  "story",
+                  "edit",
+                  "delete",
+                  "unsupported",
+                  "template",
+                  "interactive",
+                  "reaction"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
           "has_media": {
             "title": "Has Media",
             "type": "boolean"
@@ -5533,6 +5564,62 @@
         "title": "QuietSettings",
         "type": "object"
       },
+      "QuoteOut": {
+        "description": "Spec 103 (D4): el mensaje citado, solo de la misma conversación.\n``missing``: no está guardado. ``deleted``: se borró, y no se da su texto.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted": {
+            "default": false,
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "missing": {
+            "default": false,
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "QuoteOut",
+        "type": "object"
+      },
+      "ReactionOut": {
+        "description": "Spec 103 (D3): la última reacción de un autor a este mensaje.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/AuthorOut"
+          },
+          "emoji": {
+            "title": "Emoji",
+            "type": "string"
+          }
+        },
+        "required": [
+          "emoji",
+          "author"
+        ],
+        "title": "ReactionOut",
+        "type": "object"
+      },
       "ReadAllOut": {
         "properties": {
           "marked": {
@@ -7147,6 +7234,11 @@
             "title": "Comment",
             "type": "boolean"
           },
+          "deleted": {
+            "default": false,
+            "title": "Deleted",
+            "type": "boolean"
+          },
           "delivery": {
             "anyOf": [
               {
@@ -7169,6 +7261,18 @@
             ],
             "title": "Detail"
           },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
           "direction": {
             "anyOf": [
               {
@@ -7180,6 +7284,11 @@
             ],
             "title": "Direction"
           },
+          "edited": {
+            "default": false,
+            "title": "Edited",
+            "type": "boolean"
+          },
           "failure_reason": {
             "anyOf": [
               {
@@ -7190,6 +7299,37 @@
               }
             ],
             "title": "Failure Reason"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "text",
+                  "image",
+                  "sticker",
+                  "audio",
+                  "video",
+                  "document",
+                  "location",
+                  "contacts",
+                  "interactive_reply",
+                  "order",
+                  "shared",
+                  "story",
+                  "edit",
+                  "delete",
+                  "unsupported",
+                  "template",
+                  "interactive",
+                  "reaction"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
           },
           "id": {
             "format": "uuid",
@@ -7210,28 +7350,54 @@
           "media": {
             "anyOf": [
               {
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "type": "object"
+                "$ref": "#/components/schemas/ThreadMediaOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "no_reply_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reaction",
+                  "edit",
+                  "delete",
+                  "closing",
+                  "unreadable_repeat",
+                  "human_takeover",
+                  "paused"
+                ],
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Media"
+            "title": "No Reply Reason"
           },
           "opted_out": {
             "default": false,
             "title": "Opted Out",
             "type": "boolean"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reactions": {
+            "items": {
+              "$ref": "#/components/schemas/ReactionOut"
+            },
+            "title": "Reactions",
+            "type": "array"
           },
           "text": {
             "anyOf": [
@@ -7264,6 +7430,69 @@
           "at"
         ],
         "title": "ThreadItemOut",
+        "type": "object"
+      },
+      "ThreadMediaOut": {
+        "description": "El archivo de un mensaje. Nunca la clave de almacenamiento: se descarga\npor ``…/messages/{id}/media``.",
+        "properties": {
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "stored": {
+            "default": false,
+            "title": "Stored",
+            "type": "boolean"
+          },
+          "transcript": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ThreadMediaOut",
         "type": "object"
       },
       "TokensOut": {
@@ -13632,6 +13861,23 @@
           },
           {
             "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          },
+          {
+            "in": "header",
             "name": "Authorization",
             "required": false,
             "schema": {
@@ -13687,6 +13933,12 @@
               }
             },
             "description": "Successful Response"
+          },
+          "206": {
+            "description": "A piece of the file (Range)"
+          },
+          "416": {
+            "description": "The range does not fit the file"
           },
           "422": {
             "content": {

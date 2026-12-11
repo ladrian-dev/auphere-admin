@@ -6,6 +6,7 @@ import { modelsBackend, type SalePolicy } from "@/lib/backend-models";
 import { ROUTER_PANEL_VISIBLE } from "@/lib/router-panel";
 
 import { AgentDefaultCard } from "./agent-default";
+import { AgentSilenceCard } from "./agent-silence";
 import { MultiplierDialog, NewDeploymentDialog } from "./deployment-dialogs";
 import { DeploymentsTable } from "./deployments-table";
 import { STATUS_FILTERS, formatMultiplier, problemWords } from "./labels";
@@ -25,16 +26,23 @@ export const dynamic = "force-dynamic";
  * Spec 065: above the catalog, Auphere's default model for the agents without a
  * chosen one (T078); each row says whether it can answer the agents here, and
  * «⋯» enables or disables it (T075).
+ *
+ * Spec 102 (T043): next to it, the mode of the decision to stay silent before a
+ * closing, for every business, with its own read too.
  */
 export default async function ModelsPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   await requirePageOperator("read");
   const status = (await searchParams).status;
   const valid = STATUS_FILTERS.some((f) => f.key === status) ? status : undefined;
   // Spec 065 (T078): Auphere's default for the agents, read apart: a failure stays in its card.
-  const [data, respondDefault] = await Promise.all([
+  // Spec 102 (T043): the same for the mode of staying silent.
+  const [data, respondDefault, agentSilence] = await Promise.all([
     modelsBackend.listDeployments(valid && valid !== "all" ? { status: valid } : {}).catch(() => null),
     Promise.resolve()
       .then(() => modelsBackend.getRespondDefault())
+      .catch(() => null),
+    Promise.resolve()
+      .then(() => modelsBackend.getAgentSilence())
       .catch(() => null),
   ]);
   const policy = data?.sale_policy ?? null;
@@ -74,6 +82,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Promi
         })}
       </nav>
       <AgentDefaultCard data={respondDefault} />
+      <AgentSilenceCard data={agentSilence} />
       {data === null ? (
         <ReadError title="No se pudo leer el catálogo" description="La API no respondió. Vuelve a intentarlo en un momento." />
       ) : (

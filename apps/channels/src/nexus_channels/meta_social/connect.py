@@ -52,6 +52,7 @@ from nexus_channels.meta_social.exceptions import (
 )
 from nexus_channels.meta_social.graph import (
     INSTAGRAM_FIELDS,
+    INSTAGRAM_OPTIONAL_FIELDS,
     MESSENGER_FIELDS,
     MESSENGER_OPTIONAL_FIELDS,
     MetaSocialClient,
@@ -445,7 +446,7 @@ class MetaSocialConnector:
         creds = await self._credentials.get(channel.id)
         if kind is None or creds is None:
             return HealthResult(ok=False, reason="no_credentials")
-        fields = INSTAGRAM_FIELDS if kind == "instagram" else MESSENGER_FIELDS
+        fields, optional = _fields_of(kind)
         try:
             apps = await self._client.subscribed_apps(
                 object_id=channel.provider_identifier, access_token=creds.send_token
@@ -459,8 +460,10 @@ class MetaSocialConnector:
         ours = [a for a in apps if str(a.get("id")) == self._app_id]
         subscribed = set((ours[0].get("subscribed_fields") or []) if ours else [])
         if ours and set(fields) <= subscribed:
-            if kind == "messenger" and not set(MESSENGER_OPTIONAL_FIELDS) <= subscribed:
-                # The Page's comments: asked for again, never a failure.
+            if not set(optional) <= subscribed:
+                # The Page's comments, the customer's edits: asked for again,
+                # never a failure (spec 102, T011a: an account connected before
+                # the edits existed gets them here).
                 with contextlib.suppress(MetaAPIError):
                     await self._subscribe(
                         kind, object_id=channel.provider_identifier, token=creds.send_token
@@ -477,30 +480,45 @@ class MetaSocialConnector:
         return HealthResult(ok=True, resubscribed=True)
 
     async def _subscribe(self, kind: Kind, *, object_id: str, token: str) -> None:
-        """Subscribe the account or Page. A Page is asked for its comments
-        (``MESSENGER_OPTIONAL_FIELDS``) too; when Meta refuses those, it is
-        subscribed to messaging alone and still connects."""
-        if kind == "instagram":
-            await self._client.subscribe(
-                object_id=object_id, access_token=token, fields=INSTAGRAM_FIELDS
-            )
-            return
-        try:
-            await self._client.subscribe(
-                object_id=object_id,
-                access_token=token,
-                fields=MESSENGER_FIELDS + MESSENGER_OPTIONAL_FIELDS,
-            )
-        except MetaAPIError as exc:
-            log.info(
-                "meta_social.subscribe.optional_refused",
-                fields=list(MESSENGER_OPTIONAL_FIELDS),
-                error_code=exc.code,
-                error=exc,
-            )
-            await self._client.subscribe(
-                object_id=object_id, access_token=token, fields=MESSENGER_FIELDS
-            )
+        """Subscribe the account or Page to its fields and, on top, to the
+        optional ones (``*_OPTIONAL_FIELDS``). When Meta refuses an optional
+        field, it is dropped and the rest is asked for again: the account
+        connects with what Meta allows, and only a refusal of the required
+        fields fails."""
+        fields, optional = _fields_of(kind)
+        attempts = _attempts(fields, optional)
+        for n, attempt in enumerate(attempts, start=1):
+            try:
+                await self._client.subscribe(
+                    object_id=object_id, access_token=token, fields=attempt
+                )
+                return
+            except MetaAPIError as exc:
+                if n == len(attempts):
+                    raise
+                log.info(
+                    "meta_social.subscribe.optional_refused",
+                    fields=[f for f in optional if f in attempt],
+                    error_code=exc.code,
+                    error=exc,
+                )
+
+
+def _fields_of(kind: Kind) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The required and the optional fields of a channel."""
+    if kind == "instagram":
+        return INSTAGRAM_FIELDS, INSTAGRAM_OPTIONAL_FIELDS
+    return MESSENGER_FIELDS, MESSENGER_OPTIONAL_FIELDS
+
+
+def _attempts(fields: tuple[str, ...], optional: tuple[str, ...]) -> list[tuple[str, ...]]:
+    """What to ask for, in order: everything; then each optional field alone
+    (one refused field must not cost the others); then the required ones."""
+    attempts = [fields + optional]
+    if len(optional) > 1:
+        attempts.extend((*fields, extra) for extra in reversed(optional))
+    attempts.append(fields)
+    return attempts
 
 
 def _account_dict(a: ConnectableAccount) -> dict[str, Any]:

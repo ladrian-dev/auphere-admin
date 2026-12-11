@@ -65,6 +65,7 @@ from nexus_api.core.scaling_metrics import start_scaling_publisher, stop_scaling
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
+    Agent,
     Channel,
     ChannelType,
     Conversation,
@@ -85,6 +86,7 @@ from nexus_api.services.membership_gate import MEMBERSHIP_INACTIVE, blocks_sendi
 from nexus_api.services.meta_social_service import PROBLEM_REASON_OF
 from nexus_api.services.meta_window import PERSON_ACTORS, decide, private_reply_allowed
 from nexus_channels.base import ChannelCapabilityError
+from nexus_channels.markers import caption_or_none, is_internal_marker
 from nexus_channels.meta_social import COMMENT_PREFIX, META_SOCIAL_PROVIDERS, PROVIDER_INSTAGRAM
 from nexus_channels.meta_social.exceptions import (
     is_messages_disabled,
@@ -96,6 +98,7 @@ from nexus_channels.whatsapp_meta.exceptions import TokenInvalidatedError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_worker.metering.collector import record_channel_message, record_media_unit
+from nexus_worker.runtime.turns import hold_reason
 
 if TYPE_CHECKING:
     from nexus_channels.base import SendResult
@@ -122,7 +125,17 @@ log = structlog.get_logger(__name__)
 
 #: Spec 096 (requisito 7.2): los finales de ``outbound.outcome`` que son una
 #: regla que se cumple (no un fallo) van en ``info``; el resto, en ``warning``.
-_POLICY_OUTCOMES = frozenset({"blocked_membership", "code_expired", "window_closed", "opted_out"})
+_POLICY_OUTCOMES = frozenset(
+    {
+        "blocked_membership",
+        "code_expired",
+        "window_closed",
+        "opted_out",
+        # Spec 102 (6.2): una respuesta del agente que ya no debe salir.
+        "human_takeover",
+        "paused",
+    }
+)
 
 
 def _kind_of(msg: Message) -> str:
@@ -688,6 +701,27 @@ def _fail_stale_code(msg: Message, tenant_id: uuid.UUID) -> None:
     _write_outcome(msg, tenant_id, "code_expired")
 
 
+class InternalMarkerError(Exception):
+    """The row's text is an internal marker, not a message for a person."""
+
+
+def _fail_internal_marker(
+    msg: Message,
+    tenant_id: uuid.UUID,
+    *,
+    channel_id: uuid.UUID | None = None,
+    provider: str | None = None,
+) -> None:
+    """Bug ``ubicacion-sale-como-texto``: park a row whose text is an internal
+    marker. Terminal: the marker is not a message, so retrying cannot help. It
+    logs at ``warning``: whoever wrote the row has a bug, the channel does not."""
+    msg.status = MessageStatus.FAILED
+    msg.failed_at = datetime.now(UTC)
+    msg.failure_code = "internal_marker"
+    msg.last_error = "the row's text is an internal marker, not a message"
+    _write_outcome(msg, tenant_id, "internal_marker", channel_id=channel_id, provider=provider)
+
+
 def _redact_code(msg: Message) -> None:
     """Spec 077 (R4.6, guarantee 6): wipe a one-time code from the stored row
     once its send ends. A retryable failure stays ``pending`` with the code; a
@@ -710,6 +744,15 @@ def _redact_code(msg: Message) -> None:
         ]
     # A new dict, so the JSONB change is flushed.
     msg.template_payload = {**tp, "params": params}
+
+
+def _agent_lifecycle(msg: Message) -> Any:
+    """The lifecycle of the agent that wrote ``msg`` (or of the channel's agent),
+    as a scalar subquery of the send's select."""
+    agent_ref = msg.agent_id if msg.agent_id is not None else Channel.agent_id
+    return (
+        sa.select(Agent.lifecycle).where(Agent.id == agent_ref).correlate(Channel).scalar_subquery()
+    )
 
 
 async def _send_one(
@@ -736,9 +779,17 @@ async def _send_one(
             Channel.config,
             Customer.phone,
             Customer.id,
+            # Spec 102 (D8): who is in control, read in this same select.
+            Conversation.agent_active,
+            Conversation.takeover_until,
+            Conversation.takeover_context,
+            Tenant.status,
+            Channel.status,
+            _agent_lifecycle(msg),
         )
         .join(Conversation, Conversation.channel_id == Channel.id)
         .join(Customer, Customer.id == Conversation.customer_id)
+        .join(Tenant, Tenant.id == Channel.tenant_id)
         .where(Conversation.id == msg.conversation_id)
         .limit(1)
     )
@@ -768,7 +819,33 @@ async def _send_one(
         return
     # Spec 096 (2.1): desde aquí, el canal del mensaje en toda línea.
     with tenant_log_scope(tenant_id, row[0]):
-        await _send_resolved(session, msg, adapters, tenant_id, row)
+        # Spec 102 (6.2, D8): only the agent's own rows. What a person, the
+        # system or a template writes goes out whoever is in control.
+        hold = (
+            hold_reason(
+                agent_active=bool(row[8]),
+                takeover_until=row[9],
+                takeover_context=row[10],
+                tenant_status=row[11],
+                channel_status=row[12],
+                agent_lifecycle=row[13],
+            )
+            if msg.actor_kind == "agent"
+            else None
+        )
+        if hold is not None:
+            msg.status = MessageStatus.FAILED
+            msg.attempts += 1
+            msg.failed_at = datetime.now(UTC)
+            msg.failure_code = hold
+            msg.last_error = (
+                "a person took the conversation before the agent's reply went out"
+                if hold == "human_takeover"
+                else "the agent, the channel or the client is paused"
+            )
+            _write_outcome(msg, tenant_id, hold, channel_id=row[0], provider=row[3])
+            return
+        await _send_resolved(session, msg, adapters, tenant_id, tuple(row[:8]))
 
 
 async def _send_resolved(
@@ -935,6 +1012,9 @@ async def _send_resolved(
             failure=exc,
             error_code=_extract_meta_code(exc) or None,
         )
+        return
+    except InternalMarkerError:
+        _fail_internal_marker(msg, tenant_id, channel_id=channel_id, provider=provider)
         return
     except MediaStorageError as exc:
         # Media couldn't be resolved to a presigned URL. Park failed.
@@ -1109,10 +1189,13 @@ async def _dispatch_message(
                 channel_id=str(channel_id),
                 products=len(payload.get("products") or []),
             )
+            fallback = str(payload.get("body") or msg.content or "")
+            if is_internal_marker(fallback):
+                raise InternalMarkerError(fallback)
             return await adapter.send_text(
                 from_phone=from_phone,
                 recipient=recipient,
-                text=str(payload.get("body") or msg.content or ""),
+                text=fallback,
                 tenant_id=tenant_id,
                 channel_id=channel_id,
                 context_message_id=payload.get("context_message_id") or context,
@@ -1155,7 +1238,9 @@ async def _dispatch_message(
         storage = get_media_storage()
         link = await storage.presign_get(msg.media_s3_key)
         kind = msg.media_kind
-        caption = msg.content if msg.content and not msg.content.startswith("[media:") else None
+        # Bug ``ubicacion-sale-como-texto``: ``[image]`` / ``[video]`` (un archivo
+        # enviado sin pie) salían como pie. Una marca no es un pie.
+        caption = caption_or_none(msg.content)
         if kind == "image":
             return await adapter.send_image(
                 from_phone=from_phone,
@@ -1200,12 +1285,15 @@ async def _dispatch_message(
                 context_message_id=context,
                 **extra,
             )
-        # Sticker / location / contacts: location and contacts live in
-        # tool_calls as structured JSON; sticker reuses send_image with
-        # the sticker URL once Cloud API exposes a separate endpoint
-        # (it doesn't as of 2026). Fall through to text.
+        # Sticker / location / contacts have no send path: they fall through to
+        # text, where the guard below refuses their marker.
 
     # 3) Plain text. ``send_text`` already accepts ``context_message_id``.
+    # Bug ``ubicacion-sale-como-texto`` (2026-12-10): a row whose text is an
+    # internal marker (``[location:…]``, ``[audio]`` without its file…) never
+    # reaches the customer. ``_send_one`` parks it failed with its own code.
+    if is_internal_marker(msg.content):
+        raise InternalMarkerError(msg.content or "")
     return await adapter.send_text(
         from_phone=from_phone,
         recipient=recipient,

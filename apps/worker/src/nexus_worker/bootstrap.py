@@ -37,13 +37,13 @@ from nexus_api.core.redis_client import get_redis
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Channel
+from nexus_api.services import meta_social_service
 from nexus_channels.base import ChannelCapabilityError
 from nexus_channels.meta_social import (
     PROVIDER_INSTAGRAM,
     PROVIDER_MESSENGER,
     URL_MEDIA_PREFIX,
     MetaSocialChannelAdapter,
-    MetaSocialClient,
     SendContext,
 )
 from nexus_channels.meta_social.credentials import SocialCredentialsRepository
@@ -343,11 +343,8 @@ def build_context(service_name: str) -> WorkerContext:
     )
     # Spec 049 — Instagram and Messenger. One Graph client, two adapters; the
     # token is resolved per CHANNEL (each account / Page has its own).
-    social_client = MetaSocialClient(
-        nexus_settings.meta_app_secret,
-        version=nexus_settings.meta_social_graph_api_version,
-        require_appsecret_proof=nexus_settings.meta_require_appsecret_proof,
-    )
+    # Its downloads go through the public-only transport (spec 102 D13).
+    social_client = meta_social_service.new_client(nexus_settings)
 
     async def _load_social_context(*, tenant_id: uuid.UUID, channel_id: uuid.UUID) -> SendContext:
         async with sm() as cred_session, tenant_scoped_session(cred_session, tenant_id):

@@ -1,7 +1,7 @@
 """Spec 096 (requisito 7.2, T038): un ``outbound.outcome`` por mensaje saliente.
 
 Contra el despachador de verdad (``_drain_tenant``) y la base; el proveedor es
-un adaptador de mentira. Cada uno de los 15 resultados del contrato
+un adaptador de mentira. Cada uno de los 18 resultados del contrato
 (``events.md`` §2) sale una vez, cuando el mensaje queda enviado o falla para
 siempre. Un reintento solo deja su evento intermedio (``outbound.dispatcher.retry``),
 y un fallo de Meta lleva su código en ``error.code`` (escenario 5.2).
@@ -50,11 +50,15 @@ CONTRACT_OUTCOMES = {
     "window_closed",
     "opted_out",
     "media_storage_failed",
+    "internal_marker",
     "token_revoked",
     "refused",
     "unsupported_capability",
     "failed_no_retry",
     "failed_retries_exhausted",
+    # Spec 102 (6.2): una respuesta del agente que ya no debe salir.
+    "human_takeover",
+    "paused",
 }
 
 IGSID = "530000000000096"
@@ -320,6 +324,19 @@ async def test_media_that_cannot_be_read_says_media_storage_failed(
     assert event["error"]["kind"].endswith("MediaStorageError")
 
 
+async def test_an_internal_marker_says_internal_marker_and_never_goes_out(
+    two_tenants_with_channels, fake_adapter
+) -> None:
+    """Bug ``ubicacion-sale-como-texto``: the location marker reached a customer."""
+    info = two_tenants_with_channels["a"]
+    msg_id = await _pending(info, "[location:lat=10.492600,lon=-66.852800]Jemma's Hair Salón")
+
+    event = _one(await _drain(info, {"meta": fake_adapter}), msg_id)
+
+    assert event["outcome"] == "internal_marker"
+    assert fake_adapter.text_calls == []
+
+
 async def test_a_dead_instagram_token_says_token_revoked(two_tenants_with_channels) -> None:
     info = two_tenants_with_channels["a"]
     await _as_instagram(info, last_dm_ago=timedelta(hours=1))
@@ -419,7 +436,7 @@ async def test_retries_leave_only_their_intermediate_event_until_the_last(
 # ── el catálogo entero ───────────────────────────────────────────────────────
 
 
-def test_the_fifteen_outcomes_are_the_contract() -> None:
+def test_the_eighteen_outcomes_are_the_contract() -> None:
     """Cada resultado de arriba es uno del contrato, y no falta ninguno."""
     import ast
     from pathlib import Path
@@ -443,3 +460,47 @@ def test_the_fifteen_outcomes_are_the_contract() -> None:
         and node.elts[0].value in CONTRACT_OUTCOMES
     }
     assert tested == CONTRACT_OUTCOMES
+
+
+# ── spec 102: quién manda al enviar ──────────────────────────────────────────
+
+
+async def test_an_agent_reply_after_a_takeover_says_human_takeover(
+    two_tenants_with_channels, fake_adapter
+) -> None:
+    info = two_tenants_with_channels["a"]
+    await _in_tenant(
+        info,
+        update(Conversation)
+        .where(Conversation.id == info["conversation_id"])
+        .values(
+            last_inbound_at=datetime.now(UTC),
+            agent_active=False,
+            takeover_context={"operator_id": "luis@cultor"},
+        ),
+    )
+    msg_id = await _pending(info, actor_kind="agent")
+
+    event = _one(await _drain(info, {"meta": fake_adapter}), msg_id)
+
+    assert event["outcome"] == "human_takeover"
+    assert event["level"] == "info"
+
+
+async def test_an_agent_reply_on_a_paused_channel_says_paused(
+    two_tenants_with_channels, fake_adapter
+) -> None:
+    info = two_tenants_with_channels["a"]
+    await _in_tenant(
+        info,
+        update(Conversation)
+        .where(Conversation.id == info["conversation_id"])
+        .values(last_inbound_at=datetime.now(UTC)),
+        update(Channel).where(Channel.id == info["channel_id"]).values(status="paused"),
+    )
+    msg_id = await _pending(info, actor_kind="agent")
+
+    event = _one(await _drain(info, {"meta": fake_adapter}), msg_id)
+
+    assert event["outcome"] == "paused"
+    assert event["level"] == "info"

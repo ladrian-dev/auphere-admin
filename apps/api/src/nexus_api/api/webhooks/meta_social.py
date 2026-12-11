@@ -30,10 +30,11 @@ from typing import Any
 
 import httpx
 import structlog
+from nexus_channels.message_kinds import DETAILS_STREAM_FIELD, details_to_stream
 from nexus_channels.meta_social import SocialEvent, entry_account_ids, iter_events, provider_for
 from nexus_channels.meta_social.webhook_adapter import COMMENT_PREFIX
 from redis.asyncio import Redis
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_api.config import get_settings
@@ -44,9 +45,8 @@ from nexus_api.core.otel import inject_trace_fields
 from nexus_api.core.streams import stream_for_tier, xadd_capped
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.core.tenant_resolver import resolve_tenant, resolve_tenant_tier
-from nexus_api.db.models import ChannelStatus, Message, MessageDirection
+from nexus_api.db.models import ChannelStatus, Message
 from nexus_api.repositories import ChannelRepository
-from nexus_api.services.inbox_stream import publish_inbox_event
 
 log = structlog.get_logger()
 
@@ -100,18 +100,11 @@ async def handle_meta_social(
         tenant_id = owners.get(event.account_id)
         if tenant_id is None:
             continue
-        if event.kind == "deleted" and event.detail:
-            await _mark_unsent(event.detail, tenant_id=tenant_id, session=session, redis=redis)
-            continue
         if event.inbound is None:
-            log.info(
-                "webhook.meta_social.event",
-                provider=provider,
-                tenant_id=str(tenant_id),
-                kind=event.kind,
-                provider_message_id=event.detail,
-            )
             continue
+        # Spec 102 (2.1 a 2.8): una edición o un borrado van a la cola como
+        # cualquier mensaje, con quien los manda. El worker los aplica solo en la
+        # conversación de esa persona y nunca abren turno.
         if await _enqueue(event, tenant_id=tenant_id, session=session, redis=redis):
             enqueued += 1
 
@@ -145,43 +138,6 @@ async def _forward(body: bytes, signature: str | None, *, provider: str) -> bool
         return False
     log.info("webhook.meta_social.forwarded", provider=provider, status=resp.status_code)
     return resp.status_code < 400
-
-
-async def _mark_unsent(
-    mid: str, *, tenant_id: uuid.UUID, session: AsyncSession, redis: Redis
-) -> None:
-    """The customer unsent a DM (INC-56): its content goes, as Meta asks, and the
-    row stays as a shape so the thread says a message was deleted there. An
-    empty text is also what the agent's history skips."""
-    if session.in_transaction():
-        await session.rollback()
-    bind_tenant(tenant_id)
-    async with tenant_scoped_session(session, tenant_id):
-        conversation_id = await session.scalar(
-            update(Message)
-            .where(
-                Message.provider_message_id == mid, Message.direction == MessageDirection.INBOUND
-            )
-            .values(
-                content="",
-                media_kind=None,
-                media_s3_key=None,
-                media_mime=None,
-                media_filename=None,
-                media_transcript=None,
-                interactive_payload={"unsent": True},
-            )
-            .returning(Message.conversation_id)
-        )
-        await session.commit()
-    log.info("webhook.meta_social.unsent", tenant_id=str(tenant_id), found=bool(conversation_id))
-    if conversation_id is not None:
-        await publish_inbox_event(
-            redis,
-            tenant_id=tenant_id,
-            event="conversation.updated",
-            conversation_id=conversation_id,
-        )
 
 
 async def _enqueue(
@@ -288,6 +244,12 @@ async def _enqueue_once(
     }:
         fields["media_kind"] = inbound.kind.value
         fields["media_provider_id"] = inbound.media.provider_media_id
+    elif inbound.media is not None and inbound.kind.value == "story":
+        # Spec 103 (D8): la foto o el vídeo de la historia, que Meta borra a las
+        # 24 h, por la descarga de siempre. Sin ``media_kind``: imagen o vídeo lo
+        # dice el mime al descargar (el worker), y un worker anterior no la intenta.
+        # El adaptador ya solo da ``url:`` https de hosts de Meta.
+        fields["media_provider_id"] = inbound.media.provider_media_id
     if inbound.context_message_id:
         # A comment turn carries ``comment:<id>``: the worker stamps it on the
         # agent's reply, which then leaves as a private reply to that comment.
@@ -295,6 +257,10 @@ async def _enqueue_once(
     if inbound.reaction is not None:
         fields["reaction_emoji"] = inbound.reaction.emoji
         fields["reaction_target_wamid"] = inbound.reaction.target_message_id
+    # Spec 102 (1.1): los datos del tipo, en un único campo JSON.
+    details_json = details_to_stream(inbound.details)
+    if details_json is not None:
+        fields[DETAILS_STREAM_FIELD] = details_json
 
     inject_trace_fields(fields)
     tier = await resolve_tenant_tier(session, redis, tenant_id)
@@ -340,6 +306,9 @@ def _render_content(inbound: Any) -> str:
     string, media as a prefix the multimodal step replaces."""
     if inbound.text is not None and inbound.kind.value == "text":
         return str(inbound.text)
+    if inbound.kind.value in {"edit", "delete"}:
+        # Spec 102: la edición lleva su texto nuevo; el borrado, nada.
+        return str(inbound.text or "")
     if inbound.interactive is not None:
         title = inbound.interactive.title or ""
         return f"[interactive:{inbound.interactive.kind}:{inbound.interactive.payload_id}]{title}"

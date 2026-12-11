@@ -24,7 +24,8 @@ export type InboxConversation = {
   /** Spec 045 (R3.1): why and since when it waits for a person; `null` unless `state = "waiting"`. */
   waiting: InboxWaiting | null;
   assignee: InboxAuthor | null;
-  last_message: { at: string; author: InboxAuthor; preview: string; has_media: boolean } | null;
+  /** Spec 103 (3.1): `preview` is the readable summary of `format` («Foto», «Documento · menu.pdf»). */
+  last_message: { at: string; author: InboxAuthor; preview: string; has_media: boolean; format?: InboxFormat | null } | null;
   unread: boolean;
   tags: string[];
   /** Spec 047 (50.7, 53.2): «La atiende {agente}», también con un solo agente o tras una derivación de Recepción. */
@@ -95,7 +96,73 @@ export type InboxDetail = {
 
 export type InboxAdOrigin = { kind: "ad" | "post"; headline: string | null; url: string | null };
 
-export type InboxMedia = { kind: string | null; filename: string | null; transcript: string | null };
+/**
+ * Spec 103 (contract `inbox-thread.md`): `mime`, `size_bytes` and `stored` are
+ * new and optional — an API without them paints the file as before. `stored:
+ * false` means there is no copy: the Inbox says so without asking for it.
+ */
+export type InboxMedia = {
+  kind: string | null;
+  filename: string | null;
+  transcript: string | null;
+  mime?: string | null;
+  size_bytes?: number | null;
+  stored?: boolean;
+};
+
+/**
+ * Spec 103 (D1): what the message is. `kind` stays the type of **event**. An
+ * API without `format` (before the 103) paints the message as it always did.
+ */
+export type InboxFormat =
+  | "text"
+  | "image"
+  | "sticker"
+  | "audio"
+  | "video"
+  | "document"
+  | "location"
+  | "contacts"
+  | "interactive_reply"
+  | "order"
+  | "shared"
+  | "story"
+  | "edit"
+  | "delete"
+  | "unsupported"
+  | "template"
+  | "interactive"
+  | "reaction";
+
+/** Spec 102 (`ck_messages_no_reply_reason`): why the agent did not answer this message. */
+export type InboxNoReplyReason = "reaction" | "edit" | "delete" | "closing" | "unreadable_repeat" | "human_takeover" | "paused";
+
+/**
+ * Spec 103 (D4): the quoted message, only from the same conversation. The API
+ * (`QuoteOut`) always sends the four fields: `missing` (not stored) and
+ * `deleted` (its text is not given) are flags, not variants.
+ */
+export type InboxQuote = { text?: string | null; author?: InboxAuthor | null; missing?: boolean; deleted?: boolean };
+
+/** Spec 103 (D3): the last reaction of each author on this message; removed ones do not come. */
+export type InboxReaction = { emoji: string; author: InboxAuthor };
+
+/**
+ * What can be shown of a message, by `format` (contract `inbox-thread.md`). It
+ * comes from a provider and, for the agent's buttons, from the model without
+ * validation (research R7): the components read it field by field and never
+ * trust its shape — hence `Record<string, unknown>` and not a union.
+ *
+ * - `location`: `{name?, address?, map_url}` (`map_url` null without valid coordinates)
+ * - `contacts`: `{contacts: [{name, phones: [str]}]}`
+ * - `interactive_reply`: `{title}`
+ * - `order`: `{items: [{product_id, quantity, price?, currency?}], total?: {amount, currency}}`
+ * - `shared`, `story`: `{url?, caption?}`, `story` with `relation: "mention" | "reply"`
+ * - `interactive`: `{body, header?, footer?, options: [str], cta?: {text, url}}`
+ * - `template`: `{name, values: [{name?, value}]}` (a one-time code gives `values: []`)
+ * - `unsupported`: `{what}`
+ */
+export type InboxDetails = Record<string, unknown>;
 
 export type InboxThreadItem = {
   type: "message" | "event";
@@ -115,6 +182,15 @@ export type InboxThreadItem = {
   comment?: boolean;
   /** A stop word: the contact opted out of marketing and the agent did not answer. */
   opted_out?: boolean;
+  // ── Spec 103: all optional, an API before it sends none of them ──────────
+  format?: InboxFormat | null;
+  details?: InboxDetails | null;
+  quote?: InboxQuote | null;
+  reactions?: InboxReaction[];
+  no_reply_reason?: InboxNoReplyReason | null;
+  edited?: boolean;
+  /** The customer deleted it (`deleted_at` or `unsent`). */
+  deleted?: boolean;
 };
 
 export type InboxCommentPost = { text: string | null; image_url: string | null; permalink: string | null };

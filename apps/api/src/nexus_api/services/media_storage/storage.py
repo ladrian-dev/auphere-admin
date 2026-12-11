@@ -24,6 +24,7 @@ import asyncio
 import hashlib
 import logging
 import mimetypes
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -36,6 +37,39 @@ log = logging.getLogger(__name__)
 
 class MediaStorageError(RuntimeError):
     """Raised when an upload, presign or fetch fails."""
+
+
+class RangeNotSatisfiable(MediaStorageError):
+    """Spec 103 (D5): the asked range falls outside the object. ``total`` is its
+    size, for ``Content-Range: bytes */total``."""
+
+    def __init__(self, total: int) -> None:
+        super().__init__(f"range not satisfiable for an object of {total} bytes")
+        self.total = total
+
+
+@dataclass(frozen=True)
+class ObjectRange:
+    """A piece of an object: bytes ``start``…``end`` (inclusive) of ``total``."""
+
+    body: bytes
+    content_type: str
+    start: int
+    end: int
+    total: int
+
+
+def resolve_range(first: int | None, last: int | None, total: int) -> tuple[int, int]:
+    """``a-b``, ``a-`` (``last`` is None) or ``-n`` (``first`` is None: the last
+    ``n`` bytes) over an object of ``total`` bytes, as RFC 9110 (14.1.2) reads
+    them. An end past the object is cut to it; a start past it does not fit."""
+    if first is None:
+        if not last or total == 0:
+            raise RangeNotSatisfiable(total)
+        return max(0, total - last), total - 1
+    if first >= total or (last is not None and last < first):
+        raise RangeNotSatisfiable(total)
+    return first, total - 1 if last is None else min(last, total - 1)
 
 
 @dataclass(frozen=True)
@@ -84,6 +118,21 @@ class MediaStorage(abc.ABC):
     @abc.abstractmethod
     async def get_object(self, key: str) -> tuple[bytes, str]:
         """Read an object's bytes + content-type. Used by the multimodal pipeline."""
+
+    async def get_object_range(
+        self, key: str, *, first: int | None, last: int | None
+    ) -> ObjectRange:
+        """Spec 103 (D5): a piece of an object, so a video or a voice note can
+        be skipped through (``206``). This default reads the whole object and
+        cuts it: fine in memory, not for S3, which asks only for the piece."""
+        body, content_type = await self.get_object(key)
+        start, end = resolve_range(first, last, len(body))
+        return ObjectRange(body[start : end + 1], content_type, start, end, len(body))
+
+    async def object_size(self, key: str) -> int:
+        """The size of an object, for a ``416`` that says how big it is."""
+        body, _ = await self.get_object(key)
+        return len(body)
 
     @abc.abstractmethod
     async def put_object(self, *, key: str, content: bytes, content_type: str) -> StoredMedia:
@@ -245,6 +294,14 @@ class S3MediaStorage(MediaStorage):
     async def get_object(self, key: str) -> tuple[bytes, str]:
         return await asyncio.to_thread(self._get_blocking, key)
 
+    async def get_object_range(
+        self, key: str, *, first: int | None, last: int | None
+    ) -> ObjectRange:
+        return await asyncio.to_thread(self._get_range_blocking, key, first, last)
+
+    async def object_size(self, key: str) -> int:
+        return await asyncio.to_thread(self._size_blocking, key)
+
     async def put_object(self, *, key: str, content: bytes, content_type: str) -> StoredMedia:
         await self._put(key=key, body=content, content_type=content_type)
         return StoredMedia(
@@ -307,6 +364,46 @@ class S3MediaStorage(MediaStorage):
             return body, ct
         except Exception as exc:
             raise MediaStorageError(f"s3 GET failed for {key}: {exc}") from exc
+
+    def _get_range_blocking(self, key: str, first: int | None, last: int | None) -> ObjectRange:
+        spec = (
+            f"bytes=-{last}" if first is None else f"bytes={first}-{'' if last is None else last}"
+        )
+        try:
+            response = self._client.get_object(Bucket=self._bucket, Key=key, Range=spec)
+            body: bytes = response["Body"].read()
+        except Exception as exc:
+            if _is_invalid_range(exc):
+                raise RangeNotSatisfiable(self._size_blocking(key)) from None
+            raise MediaStorageError(f"s3 ranged GET failed for {key}: {exc}") from exc
+        ct = response.get("ContentType") or "application/octet-stream"
+        given = _CONTENT_RANGE.fullmatch(response.get("ContentRange") or "")
+        if given is None:
+            # Without ``ContentRange`` the whole object came back: cut it here.
+            start, end = resolve_range(first, last, len(body))
+            return ObjectRange(body[start : end + 1], ct, start, end, len(body))
+        start, end, total = (int(g) for g in given.groups())
+        return ObjectRange(body, ct, start, end, total)
+
+    def _size_blocking(self, key: str) -> int:
+        try:
+            return int(self._client.head_object(Bucket=self._bucket, Key=key)["ContentLength"])
+        except Exception as exc:
+            raise MediaStorageError(f"s3 HEAD failed for {key}: {exc}") from exc
+
+
+#: ``ContentRange`` of a ranged S3 answer: ``bytes 0-99/1234``.
+_CONTENT_RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)")
+
+
+def _is_invalid_range(exc: Exception) -> bool:
+    """S3 answers a start past the object with ``416 InvalidRange``."""
+    response = getattr(exc, "response", None)
+    if not isinstance(response, dict):
+        return False
+    code = (response.get("Error") or {}).get("Code")
+    status = (response.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+    return code == "InvalidRange" or status == 416
 
 
 # ── in-memory impl (tests + dev without S3) ─────────────────────────────────

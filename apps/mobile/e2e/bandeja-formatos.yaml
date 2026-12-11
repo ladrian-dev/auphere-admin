@@ -1,0 +1,66 @@
+# Spec 103 · T032 (1.1, 8.1) — un vídeo del cliente se reproduce dentro de la
+# conversación, con la credencial del teléfono, y se puede saltar hacia delante.
+# Vale en es y en.
+#
+# CONVERSATION_ID es una conversación con un vídeo. En el modo de ejemplo
+# (`EXPO_PUBLIC_DEMO=1`) es la de Pablo, la que va por defecto; el archivo lo
+# sirve la ruta de la Bandeja en `EXPO_PUBLIC_API_URL` (en un build de
+# desarrollo, la del Mac). El flujo arrastra la barra hacia atrás; que el salto
+# llegó a la ruta se ve en su registro, con rangos nuevos hacia atrás
+# (`e2e/README.md`).
+appId: ${APP_ID || "com.auphere.customers.dev"}
+---
+- stopApp
+- launchApp
+# Lo primero que pinte: el lanzador de un build de desarrollo, o la app.
+- extendedWaitUntil:
+    visible: "Development Build|Tu negocio, en el bolsillo|Your business, in your pocket|Hola, .*|Hi, .*"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Development Build"
+    file: _dev-server.yaml
+# Sin sesión, se entra: en el modo de ejemplo vale cualquier correo y contraseña.
+- runFlow:
+    when:
+      visible: "Tu negocio, en el bolsillo|Your business, in your pocket"
+    commands:
+      - tapOn:
+          id: "sign-in-email"
+      - inputText: ${EMAIL || "camila@clinicabrisa.test"}
+      - pressKey: Enter
+      - inputText: ${PASSWORD || "ejemplo"}
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible: "Entérate de lo que te necesita|Hear about what needs you"
+          timeout: 20000
+      - tapOn:
+          id: "notices-later"
+# Directo a la conversación por su enlace (el mismo que abre un aviso).
+- openLink: "auphere-customers://inbox/${CONVERSATION_ID || 'c0000000-0000-4000-8000-00000000000b'}"
+# El vídeo no se pide hasta que se toca: antes, solo su portada con el nombre.
+- extendedWaitUntil:
+    visible:
+      id: "video-poster"
+    timeout: 20000
+- tapOn:
+    id: "video-poster"
+# Carga en su caja (con su tamaño) y arranca solo.
+- extendedWaitUntil:
+    notVisible: "Cargando Vídeo|Loading Video"
+    timeout: 30000
+- assertNotVisible: "No se pudo cargar el archivo|The file couldn't be loaded"
+- takeScreenshot: bandeja-formatos-video
+# Salta: los controles son los del sistema (AVKit / Media3). Un toque en el
+# vídeo los enseña y se arrastra la barra hacia atrás. Las coordenadas son las
+# de la conversación de Pablo en un iPhone 13 (T030: de 0:45 a 0:20); en otro
+# teléfono o con otra conversación hay que medirlas.
+- tapOn:
+    point: "34%,33%"
+    label: "Enseña los controles del reproductor"
+- swipe:
+    start: "38%,48.5%"
+    end: "23%,48.5%"
+    duration: 1200
+    label: "Arrastra la barra del vídeo hacia atrás"
+- takeScreenshot: bandeja-formatos-salto

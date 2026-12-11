@@ -1,0 +1,398 @@
+{
+ "text": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K1",
+   "text": "hola"
+  }
+ },
+ "text_quoting": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K2",
+   "text": "esa misma",
+   "reply_to": {
+    "mid": "m_PREV"
+   }
+  }
+ },
+ "image": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K3",
+   "attachments": [
+    {
+     "type": "image",
+     "payload": {
+      "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=3"
+     }
+    }
+   ]
+  }
+ },
+ "image_with_text": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K4",
+   "text": "así",
+   "attachments": [
+    {
+     "type": "image",
+     "payload": {
+      "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=4"
+     }
+    }
+   ]
+  }
+ },
+ "video": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K5",
+   "attachments": [
+    {
+     "type": "video",
+     "payload": {
+      "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=5"
+     }
+    }
+   ]
+  }
+ },
+ "audio": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K6",
+   "attachments": [
+    {
+     "type": "audio",
+     "payload": {
+      "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=6"
+     }
+    }
+   ]
+  }
+ },
+ "file": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K7",
+   "attachments": [
+    {
+     "type": "file",
+     "payload": {
+      "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=7"
+     }
+    }
+   ]
+  }
+ },
+ "sticker": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K8",
+   "attachments": [
+    {
+     "type": "sticker",
+     "payload": {
+      "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=8"
+     }
+    }
+   ]
+  }
+ },
+ "animated_image": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K9",
+   "attachments": [
+    {
+     "type": "animated_image",
+     "payload": {
+      "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=9"
+     }
+    }
+   ]
+  }
+ },
+ "share": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K10",
+   "attachments": [
+    {
+     "type": "share",
+     "payload": {
+      "url": "https://www.instagram.com/p/ABC/"
+     }
+    }
+   ]
+  }
+ },
+ "share_with_text": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K11",
+   "text": "mira esto",
+   "attachments": [
+    {
+     "type": "share",
+     "payload": {
+      "url": "https://www.instagram.com/p/ABC/"
+     }
+    }
+   ]
+  }
+ },
+ "ig_reel": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K12",
+   "attachments": [
+    {
+     "type": "ig_reel",
+     "payload": {
+      "reel_video_id": "123",
+      "title": "Corte",
+      "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=12"
+     }
+    }
+   ]
+  }
+ },
+ "story_mention": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K13",
+   "attachments": [
+    {
+     "type": "story_mention",
+     "payload": {
+      "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=13"
+     }
+    }
+   ]
+  }
+ },
+ "story_reply": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K14",
+   "text": "¡qué lindo!",
+   "reply_to": {
+    "story": {
+     "url": "https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=14",
+     "id": "17890"
+    }
+   }
+  }
+ },
+ "fallback": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K15",
+   "attachments": [
+    {
+     "type": "fallback",
+     "payload": {
+      "url": "https://example.com/x",
+      "title": "Algo"
+     }
+    }
+   ]
+  }
+ },
+ "unknown_attachment": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K16",
+   "attachments": [
+    {
+     "type": "template",
+     "payload": {}
+    }
+   ]
+  }
+ },
+ "quick_reply": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K17",
+   "text": "Mañana",
+   "quick_reply": {
+    "payload": "DAY_TOMORROW"
+   }
+  }
+ },
+ "postback": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "postback": {
+   "mid": "m_K18",
+   "title": "Reservar",
+   "payload": "BOOK"
+  }
+ },
+ "reaction": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "reaction": {
+   "mid": "m_AGENT1",
+   "action": "react",
+   "reaction": "love",
+   "emoji": "❤️"
+  }
+ },
+ "unreact": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "reaction": {
+   "mid": "m_AGENT1",
+   "action": "unreact"
+  }
+ },
+ "message_edit": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message_edit": {
+   "mid": "m_K1",
+   "text": "hola, ¿abren el domingo?",
+   "num_edit": 1
+  }
+ },
+ "deleted": {
+  "sender": {
+   "id": "IGSID1"
+  },
+  "recipient": {
+   "id": "IGACC1"
+  },
+  "timestamp": 1761760600000,
+  "message": {
+   "mid": "m_K1",
+   "is_deleted": true
+  }
+ }
+}

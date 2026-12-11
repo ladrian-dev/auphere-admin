@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import type { ThreadItem } from "@/api/endpoints";
 import { eventText, withDaySeparators } from "@/features/inbox/model";
 import { EventLine, MessageBubble } from "@/features/inbox/thread/bubble";
+import { visibleItems } from "@/features/inbox/thread/formats/read";
 import { motionFor } from "@/motion/use-motion";
 import { t as translate, type MessageKey } from "@/i18n/t";
 import { bizClockOf } from "@/lib/biz-clock";
@@ -58,7 +59,7 @@ it("a failed send says why", async () => {
 });
 
 it("a received image is fetched with the phone's credential", async () => {
-  await view(msg({ id: "img1", text: null, media: { kind: "image", filename: null, transcript: null } }));
+  await view(msg({ id: "img1", text: null, media: { kind: "image", filename: null, transcript: null, stored: true } }));
   await waitFor(() => expect(mockImage).toHaveBeenCalled());
   const props = mockImage.mock.calls.at(-1)![0] as { source: { uri: string; headers: Record<string, string> } };
   expect(props.source.uri).toContain("/messages/img1/media");
@@ -67,7 +68,7 @@ it("a received image is fetched with the phone's credential", async () => {
 
 it("an image that can't be loaded shows its file tile, not a grey box forever (spec 069, R3.1; seen on iOS)", async () => {
   const { act } = require("@testing-library/react-native") as typeof import("@testing-library/react-native");
-  await view(msg({ id: "img2", text: null, media: { kind: "image", filename: null, transcript: null } }));
+  await view(msg({ id: "img2", text: null, media: { kind: "image", filename: null, transcript: null, stored: true } }));
   await waitFor(() => expect(mockImage).toHaveBeenCalled());
   const props = mockImage.mock.calls.at(-1)![0] as { onError?: () => void };
   expect(props.onError).toBeInstanceOf(Function);
@@ -76,11 +77,15 @@ it("an image that can't be loaded shows its file tile, not a grey box forever (s
   expect(screen.getByRole("button", { name: "Abrir Imagen" })).toBeTruthy();
 });
 
-it("a document opens in the system's viewer", async () => {
+it("a document opens in the system's viewer, with its own type (spec 103: not always a PDF)", async () => {
   const onOpen = jest.fn();
-  await view(msg({ id: "doc1", text: null, media: { kind: "document", filename: "factura.pdf", transcript: null } }), onOpen);
+  await view(msg({ id: "doc1", text: null, media: { kind: "document", filename: "factura.pdf", transcript: null, stored: true, mime: "application/pdf" } }), onOpen);
   await fireEvent.press(screen.getByRole("button", { name: "Abrir factura.pdf" }));
   expect(onOpen).toHaveBeenCalledWith("doc1", "application/pdf");
+  // An API before the 103 sends no type: a «.pdf» name still opens as one, anything else lets the system decide.
+  await view(msg({ id: "doc2", text: null, media: { kind: "document", filename: "lista.xlsx", transcript: null, stored: true } }), onOpen);
+  await fireEvent.press(screen.getByRole("button", { name: "Abrir lista.xlsx" }));
+  expect(onOpen).toHaveBeenLastCalledWith("doc2", null);
 });
 
 it("system notices read as sentences, with «Tú» verbs for this person", async () => {
@@ -89,6 +94,17 @@ it("system notices read as sentences, with «Tú» verbs for this person", async
   expect(eventText("takeover", { kind: "member", name: null, is_me: true }, null, t)).toBe("Tomaste el control");
   expect(eventText("released", { kind: "member", name: "Luis", is_me: false }, null, t)).toBe("Luis se la devolvió al agente");
   expect(eventText("reopened", { kind: "contact", name: "Ana", is_me: false }, null, t)).toBe("El contacto volvió a escribir y se reabrió");
+});
+
+it("spec 103 (D3): a reaction row is not a bubble — its emoji sits on its message — and leaves no day line behind", () => {
+  const rows = withDaySeparators(
+    visibleItems([
+      msg({ id: "a", at: "2026-10-07T10:00:00Z", reactions: [{ emoji: "👍", author: { kind: "contact", name: "Ana", is_me: false } }] }),
+      msg({ id: "r", at: "2026-10-08T10:00:00Z", format: "reaction", text: "Reaccionó 👍 a un mensaje" }),
+    ]),
+    BIZ.timeZone,
+  );
+  expect(rows.map((r) => r.key)).toEqual([expect.stringMatching(/^day-/), "a"]);
 });
 
 it("days are separated", () => {

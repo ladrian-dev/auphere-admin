@@ -30,7 +30,7 @@ from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import AuditLog, Channel, ChannelStatus, Tenant
 from nexus_api.services.channel_config import health_degraded, set_health
 from nexus_api.services.meta_social_retention import due_for_purge, purge_channel
-from nexus_api.services.meta_social_service import PROBLEM_REASON_OF
+from nexus_api.services.meta_social_service import PROBLEM_REASON_OF, new_client
 from nexus_channels.meta_social import META_SOCIAL_PROVIDERS, MetaSocialClient
 from nexus_channels.meta_social.connect import MetaSocialConnector
 from redis.asyncio import Redis
@@ -54,11 +54,7 @@ async def run_meta_social_cron(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     settings = get_settings()
-    client = MetaSocialClient(
-        settings.meta_app_secret,
-        version=settings.meta_social_graph_api_version,
-        require_appsecret_proof=settings.meta_require_appsecret_proof,
-    )
+    client = new_client(settings)  # downloads through the public-only transport (102 D13)
     sm = get_sessionmaker()
 
     async def one_pass() -> dict[str, int]:

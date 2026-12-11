@@ -1115,8 +1115,10 @@ Los requisitos se agrupan por bloque. La numeración es única y la citan las ta
 
 1. WHEN llegan varios mensajes del mismo contacto en la misma conversación con menos de la ventana de agrupación entre uno y otro (3 segundos por defecto, configurable por Auphere) THEN el sistema DEBE procesarlos en un solo turno que los tenga en cuenta todos.
 2. El sistema DEBE procesar como mucho un turno a la vez por conversación. Un mensaje que llega durante un turno DEBE esperar a que ese turno termine y entrar en el siguiente.
+   - *Enmienda del 2026-12-11 (spec 102, requisito 5):* IF llega un mensaje, una edición o un borrado durante un turno que todavía no hizo nada que no se pueda deshacer THEN el sistema PUEDE descartar el borrador sin enviarlo y retomar el turno con todo lo nuevo, como mucho dos veces seguidas; el descarte se cobra. Si el turno ya reservó, cobró, envió un archivo, escaló o programó un recordatorio, la respuesta sale y lo nuevo entra en el turno siguiente.
 3. IF un turno se reintenta tras un fallo THEN cada acción con efecto (reservar, cobrar, enviar un enlace, enviar una respuesta) DEBE ejecutarse como mucho una vez, identificada por turno y acción, y NO DEBE llegar al contacto una respuesta duplicada.
 4. WHEN un turno llega a su última iteración de herramientas THEN el sistema DEBE pedir al modelo una respuesta final sin herramientas, y NO DEBE terminar el turno sin respuesta salvo que una regla lo exija: pausa, audiencia o una persona que tomó el control.
+   - *Enmienda del 2026-12-11 (spec 102, requisitos 4, 5, 6 y 8):* también termina sin respuesta, y sin disculpa, el turno en que el agente decide callar ante un cierre sin nada pendiente («ok», «gracias», 👍), el que repite lo ilegible tras un aviso, el que se descarta (1.2) y aquel en que una persona o una pausa llegaron mientras se preparaba la respuesta. Cada uno deja su motivo en los mensajes (2.3).
 5. IF el modelo o su proveedor fallan sin posibilidad de recuperación THEN el sistema DEBE pasar la conversación a la Bandeja con el motivo y avisar a los destinatarios de escalado del canal, y NO DEBE dejar el turno a medias sin rastro.
 6. El sistema DEBE cobrar cada turno una sola vez, aunque se reintente.
 
@@ -1136,6 +1138,8 @@ Los requisitos se agrupan por bloque. La numeración es única y la citan las ta
    - el contacto está fuera de la audiencia.
 
    Salvo en el caso de fuera de audiencia, DEBE ponerla además en la Bandeja como «Espera a una persona».
+
+   *Enmienda del 2026-12-11 (spec 102, requisito 9):* la lista de motivos sin turno se amplía con los que deja cada mensaje en `messages.no_reply_reason`: una reacción, una edición, un borrado, un cierre (`closing`), lo ilegible repetido (`unreadable_repeat`), una persona al mando (`human_takeover`) y una pausa llegada durante el turno (`paused`). Ninguno de estos pone la conversación en la Bandeja: no hay nada que una persona tenga que atender.
 4. WHEN el motivo es falta de saldo o tope del agente THEN el sistema DEBE avisar al partner (campana y correo) y a las personas del cliente (campana, correo y push), y NO DEBE repetir el aviso más de una vez por motivo, cliente y día.
 5. WHERE el cliente no tiene el módulo de Bandeja, el sistema DEBE avisar a los destinatarios de escalado del canal y, si el canal tiene mensaje de espera, enviarlo como mucho una vez cada 6 horas por conversación.
 6. El sistema DEBE conciliar cada día los mensajes que Meta entregó con los guardados y avisar a Auphere de cualquier diferencia.
@@ -2711,6 +2715,7 @@ Lo sustenta el agente «Anfitriones Quédate» de staging (§Clarifications, ses
   - **Se enmienda** (owner, 2026-10-26): su requisito 4 decía que activar un cliente exige agente publicado, canal que conversa y saldo. Ahora no se activa el cliente, que siempre está activo (requisito 4.7): se activa cada canal, y «A todos» exige agente publicado y saldo (requisito 32.8). Su tarea T011 no se construye. La enmienda está escrita también en la spec 046.
 - **KB**: `architecture/agent-isolation.md` gana la garantía 9, y se escribe `decisions/ADR-049-la-fabrica-de-agentes.md`.
 - **Spec 048, retirar AgendaPro** (2026-10-29): sale el conector AgendaPro y las herramientas `booking.*`; la agenda de todos los agentes es Reservas (`reservas.*`). Las guías del sector (requisito 58) salen de las plantillas ya pasadas a Reservas, así que la 048 va antes que las tareas de la guía (fase 27).
+- **Enmienda del 2026-12-11** (criterios 1.2, 1.4 y 2.3): la spec 102 («el agente responde solo cuando toca») permite descartar un borrador que el cliente dejó atrás, terminar un turno sin respuesta al callar ante un cierre o ante lo ilegible repetido, y amplía los motivos sin turno. Decisiones de Luis del 2026-12-10, en `specs/102-cuando-responder/spec.md`.
 - **Enmienda del 2026-11-16** (requisito 70): el constructor y las herramientas de la spec 061 que escriben los datos de la persona del turno; y las propuestas sobre un agente con el aviso de IA ya decidido. Precisa el 16.6. No cambia el inventario de la garantía 8.
 - **Enmienda del 2026-11-11** (criterio 44.9): el owner pausa los correos de «sin saldo» (`client.out_of_quota`, `client.wallet.empty` y `client.balance_out`) y los del saldo de la cuenta del partner (`wallet.low` y `wallet.empty`); la campana y el teléfono se quedan. Enmienda también lo que las specs 016 (R2.2), 030 (R15.3), 033 y 051 dicen de esos correos.
 - **Enmienda del 2026-11-10** (criterio 51.7): el owner retira por ahora las sugerencias semanales. Una spec nueva definirá cómo se mejora solo el agente.
