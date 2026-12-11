@@ -55,7 +55,7 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -2938,9 +2938,19 @@ async def _load_recent_history(
     from sqlalchemy import func as _func
     from sqlalchemy import select as _select
     from sqlalchemy import text as _text
+    from sqlalchemy import true as _true
 
     conv_uuid = uuid.UUID(conversation_id)
     never = _text("'-infinity'::timestamptz")
+    # Spec 102 (7.1): todos los mensajes del turno van en su mensaje, no aquí.
+    # Fuera de la consulta, así el límite sigue contando mensajes anteriores.
+    from nexus_worker.runtime.turns import current_turn
+
+    ref = current_turn()
+    excluded: set[uuid.UUID] = set(ref.message_ids) if ref is not None else set()
+    if exclude_message_id:
+        with suppress(ValueError):
+            excluded.add(uuid.UUID(str(exclude_message_id)))
 
     def _of(column: Any) -> Any:
         return _func.coalesce(
@@ -2958,6 +2968,8 @@ async def _load_recent_history(
                 await session.execute(
                     _select(Message)
                     .where(Message.conversation_id == conv_uuid, Message.created_at >= floor)
+                    .where(Message.id.notin_(excluded) if excluded else _true())
+                    .where(_not_noise(Message))
                     .order_by(Message.created_at.desc())
                     .limit(limit + 1)
                 )
@@ -2979,8 +2991,9 @@ async def _load_recent_history(
 
     history: list[dict[str, str]] = []
     done: list[list[Any]] = []
+    skip = {str(i) for i in excluded} | ({str(exclude_message_id)} if exclude_message_id else set())
     for m in reversed(rows):  # DB gave newest-first; replay oldest-first
-        if exclude_message_id and str(m.id) == exclude_message_id:
+        if str(m.id) in skip:
             continue
         if m.direction != MessageDirection.INBOUND:
             done.append(m.tool_calls or [])
@@ -3000,6 +3013,27 @@ async def _load_recent_history(
     # Last, not first: right after the header it would merge into the cached system
     # block (``llm.py::_with_prompt_caching``) and every tool used would rewrite it.
     return history[-limit:] + notes
+
+
+def _not_noise(message: Any) -> Any:
+    """Spec 102 (3.4): lo que no entra en el historial como una marca suelta:
+    las reacciones que no abrieron turno, las ediciones, los borrados y lo no
+    soportado (también las filas de antes, ``[unsupported:…]`` sin tipo). Un
+    mensaje editado ya guarda el texto que quedó."""
+    from sqlalchemy import and_, not_, or_
+
+    return not_(
+        or_(
+            and_(message.no_reply_reason.is_not(None), message.no_reply_reason.in_(_NOISE_REASONS)),
+            and_(message.kind.is_not(None), message.kind.in_(_NOISE_KINDS)),
+            and_(message.reaction_target_wamid.is_not(None), message.turn_id.is_(None)),
+            message.content.like("[unsupported:%"),
+        )
+    )
+
+
+_NOISE_REASONS: tuple[str, ...] = ("reaction", "edit", "delete")
+_NOISE_KINDS: tuple[str, ...] = ("edit", "delete", "unsupported")
 
 
 async def _ad_of_this_cycle(

@@ -130,7 +130,10 @@ async def _accept(entry: dict[str, str], db_session: AsyncSession, biz: Biz) -> 
         ("contacts", "contacts"),
         ("button_reply", "interactive_reply"),
         ("order", "order"),
-        ("unsupported_edit", "edit"),
+        # La edición de WhatsApp ya no se guarda como un mensaje con su
+        # contenido: desde la Fase 3 (T018, D9) deja una fila del cambio, vacía y
+        # sin turno, y solo si su autor tiene conversación. Lo prueba
+        # ``test_102_edits.py`` (edición de WhatsApp sin origen).
         ("unsupported_other", "unsupported"),
     ],
 )

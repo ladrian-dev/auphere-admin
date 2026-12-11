@@ -61,12 +61,19 @@ MESSENGER_FIELDS: Final = (
     "message_echoes",
     "messaging_policy_enforcement",
 )
-#: Asked for on top of ``MESSENGER_FIELDS``, never instead of them: the Page's
-#: posts (``feed``), where its comments arrive. Meta refuses it without the
-#: Page-content permissions, and a Page that can only message must still
-#: connect and stay healthy (owner, 2026-10-31: the agent answers Page
-#: comments too).
-MESSENGER_OPTIONAL_FIELDS: Final = ("feed",)
+#: Asked for on top of ``MESSENGER_FIELDS``, never instead of them:
+#:
+#: - the Page's posts (``feed``), where its comments arrive. Meta refuses it
+#:   without the Page-content permissions, and a Page that can only message must
+#:   still connect and stay healthy (owner, 2026-10-31: the agent answers Page
+#:   comments too);
+#: - the customer's edits (``message_edits``, spec 102, T011a). The field must
+#:   also be on in the app's dashboard: if Meta refuses it, the Page connects
+#:   without edits rather than not at all.
+MESSENGER_OPTIONAL_FIELDS: Final = ("feed", "message_edits")
+#: Asked for on top of ``INSTAGRAM_FIELDS``: the customer's edits
+#: (``message_edit``, spec 102, T011a), on the same terms as Messenger's.
+INSTAGRAM_OPTIONAL_FIELDS: Final = ("message_edit",)
 
 #: Hosts Meta serves message attachments from. Anything else is refused, so
 #: a crafted payload cannot make the worker fetch an arbitrary URL.

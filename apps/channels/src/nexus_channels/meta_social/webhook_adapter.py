@@ -160,7 +160,28 @@ def _messaging_event(item: dict[str, Any], *, provider: str, account_id: str) ->
         if message.get("is_echo"):
             return SocialEvent("echo", provider, account_id, detail=message.get("mid"))
         if message.get("is_deleted"):
-            return SocialEvent("deleted", provider, account_id, detail=message.get("mid"))
+            # Spec 102 (2.5, 2.8): el borrado viaja a la cola con quien lo manda,
+            # y el worker lo aplica solo en la conversación de esa persona.
+            target = str(message.get("mid") or "")
+            if not sender or sender == account_id or not target:
+                return SocialEvent("other", provider, account_id, detail="deleted_without_sender")
+            return SocialEvent(
+                "deleted",
+                provider,
+                account_id,
+                inbound=InboundMessage(
+                    kind=InboundMessageKind.DELETE,
+                    provider=provider,
+                    provider_message_id=f"delete:{target}"[:255],
+                    provider_identifier=account_id,
+                    sender_identifier=sender,
+                    text=None,
+                    raw_event_type="is_deleted",
+                    details={"target_provider_id": target},
+                    received_at=received,
+                ),
+                detail=target,
+            )
         if not sender or sender == account_id or not message.get("mid"):
             return SocialEvent("other", provider, account_id, detail="message_without_sender")
         return SocialEvent(

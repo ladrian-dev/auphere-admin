@@ -297,9 +297,14 @@ Spec 049. Meta aprobó los permisos el 2026-11-19 (solicitud del 2026-11-03).
   `feed`). Instagram, 8 (`comments`, `mentions`, `message_reactions`, `messages`,
   `messaging_handover`, `messaging_postbacks`, `messaging_referral`,
   `messaging_seen`).
-  - **Las ediciones no están suscritas** (Instagram `message_edit`, Messenger
-    `message_edits`): hasta la tarea T011a de la spec 102, una edición del
-    cliente no llega. El adaptador ya la entiende y la ruta no la encola.
+  - **Las ediciones se piden aparte** (spec 102, T011a): Instagram
+    `message_edit` y Messenger `message_edits` van en
+    `INSTAGRAM_OPTIONAL_FIELDS` y `MESSENGER_OPTIONAL_FIELDS`. Al conectar se
+    pide todo; si Meta rechaza un campo opcional, se reintenta sin él
+    (`meta_social.subscribe.optional_refused`) y el canal se conecta igual.
+    La revisión de salud vuelve a pedirlos a los canales que no los tienen, y
+    un rechazo nunca marca el canal como enfermo. **Falta que Luis los marque
+    en el panel de la app de Meta**: sin eso, Meta no manda las ediciones.
 
 ## 6. De qué anuncio viene cada persona (spec 076)
 
@@ -566,3 +571,33 @@ Cada entrante se guarda con su tipo (`messages.kind`) y sus datos
 - **El borrado de WhatsApp no se conoce todavía.** Todo `unsupported` que no
   sea una edición se guarda con `details.subtype` y `details.raw`, que es de
   donde se leerá cuando se capture uno (spec 102, T001).
+
+### Ediciones y borrados (spec 102, D9)
+
+- **Un solo sitio los aplica: el worker** (`runtime/message_changes.py`, desde
+  `accept_inbound`). La API los encola como un entrante más, con quien los
+  manda: la edición con `edit:{mid}:{n}` y el borrado con `delete:{mid}`. La
+  API ya no toca filas (`_mark_unsent` desapareció).
+- **El original tiene que ser un entrante del mismo cliente, del mismo canal y
+  de la misma conversación**, y no una edición, un borrado ni una reacción. Si
+  no aparece, la edición o el borrado se guardan igual, sin origen
+  (`details.has_target = false`).
+- **Siempre queda una fila del cambio**: `kind` `edit` o `delete`, contenido
+  vacío, `no_reply_reason` con el mismo nombre y `details.target_provider_id`.
+  No abre turno, no manda los ticks azules, no mueve la ventana de 24 h ni el
+  orden de la Bandeja y no reabre una conversación cerrada. Una edición o un
+  borrado de alguien sin conversación no crea nada.
+- **Edición:** el original guarda el texto nuevo, `previous_content` (el
+  anterior) y `edited_at`. Si el original aún espera su turno, el turno lee el
+  texto nuevo.
+- **Borrado:** el original se vacía (texto, `details`, `previous_content` y el
+  archivo, que también se borra de S3 tras el commit), queda con `deleted_at`
+  y sale del turno que lo esperaba. La Bandeja lo enseña como eliminado
+  (`deleted_at` o el `unsent` antiguo).
+- **WhatsApp:** la edición llega sin origen ni texto, así que solo queda la
+  fila del cambio. El borrado, cuando se capture uno (T001), irá por el mismo
+  camino.
+- **La Bandeja se entera:** cada cambio publica `conversation.updated`.
+- **Lo que lee el modelo:** el historial deja fuera reacciones, ediciones,
+  borrados y lo no soportado, y no repite los mensajes del turno en curso. Un
+  sticker suelto no se manda a describir: el modelo lee `[sticker]`.

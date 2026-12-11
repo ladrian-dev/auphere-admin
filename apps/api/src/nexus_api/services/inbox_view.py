@@ -897,7 +897,9 @@ async def thread(
                 media_transcript=m.media_transcript,
                 delivery=status if m.direction == MessageDirection.OUTBOUND else None,
                 failure_reason=(m.last_error or m.failure_code) if status == "failed" else None,
-                unsent=bool((m.interactive_payload or {}).get("unsent")),
+                # Spec 102 (2.7): ``deleted_at`` o la marca de antes.
+                unsent=m.deleted_at is not None
+                or bool((m.interactive_payload or {}).get("unsent")),
                 opted_out=m.skipped_reason == "opted_out",
                 comment=m.direction == MessageDirection.INBOUND
                 and (m.provider_message_id or "").startswith("comment:"),

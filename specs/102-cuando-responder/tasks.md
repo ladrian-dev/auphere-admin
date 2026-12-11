@@ -110,13 +110,16 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
 - [x] **T011** `channels/meta_social/webhook_adapter.py`: los tipos de T005, con `message_edit` como evento propio. La ruta no lo encola: una edición nunca abre turno (T018 la aplica).
   - _Requisitos: 1.1, 1.4_
   - Entregado: sin commit, 2026-12-11.
-- [ ] **T011a** Suscribir las ediciones. Hoy no llegan: ni Instagram ni Messenger están suscritos.
+- [x] **T011a** Suscribir las ediciones. Hoy no llegan: ni Instagram ni Messenger están suscritos.
   - `INSTAGRAM_FIELDS` gana `message_edit` y `MESSENGER_FIELDS` gana `message_edits` (`channels/meta_social/graph.py`).
   - El chequeo de salud vuelve a suscribir las cuentas ya conectadas (`connect.py`).
   - **Luis**: suscribir los dos campos en el panel de la app de Meta. Instagram no deja suscribirse por API.
   - Sin esto, la decisión 6 no se cumple en ninguna plataforma y CE-002 no se puede comprobar.
   - Fuentes: [Instagram webhooks](https://developers.facebook.com/documentation/instagram-platform/webhooks/examples) y [Messenger webhooks](https://developers.facebook.com/documentation/business-messaging/messenger-platform/webhooks).
   - _Requisitos: 2.1, 2.7_
+  - Entregado: sin commit, 2026-12-11.
+  - Decisión: los dos campos se piden **encima** de los de siempre (`INSTAGRAM_OPTIONAL_FIELDS`, `MESSENGER_OPTIONAL_FIELDS`), como `feed`. Si Meta rechaza uno, la cuenta se conecta igual y el chequeo de salud nunca la da por enferma: una conexión que falla por las ediciones sería peor que no recibirlas. Prueba: `apps/api/tests/unit/test_102_edit_subscriptions.py`.
+  - Pendiente de Luis: activar los dos campos en el panel de la app de Meta.
 - [x] **T012** `api/api/webhooks/meta.py`, `meta_social.py`, `worker/streams/consumer.py` y `worker/runtime/dispatcher.py` (`InboundEvent` y `accept_inbound`): llevar `kind` y `details` por el stream y guardarlos.
   - Ruta de TikTok incluida: también publica el tipo.
   - _Requisitos: 1.1, 1.3_
@@ -137,50 +140,68 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
 
 ### Pruebas (en rojo primero)
 
-- [ ] **T014** `apps/api/tests/integration/channels/test_102_edits.py`:
+- [x] **T014** `apps/api/tests/integration/channels/test_102_edits.py`:
   1. edición de Instagram de un mensaje ya respondido: el original guarda el texto nuevo, `previous_content` y `edited_at`; no hay turno;
   2. edición de un mensaje que espera su turno: el turno lee el texto nuevo y responde una sola vez;
   3. varias ediciones: queda la última, y `previous_content` es la penúltima;
   4. edición de WhatsApp sin origen: fila `kind='edit'` con `no_reply_reason='edit'`, sin turno y sin cambiar ningún mensaje;
   5. edición con un id que no está en la conversación: se guarda como no soportada, sin turno.
   - _Requisitos: 2.1, 2.1a, 2.2, 2.4, 3.1_
-- [ ] **T015** `apps/api/tests/integration/channels/test_102_deletes.py`:
+  - Entregado: sin commit, 2026-12-11.
+- [x] **T015** `apps/api/tests/integration/channels/test_102_deletes.py`:
   1. borrado de Instagram: vacía el contenido, los `details` y el archivo guardado, y pone `deleted_at`; no hay turno;
   2. borrado de un mensaje que espera su turno: sale del turno, y si era el único no hay turno;
   3. la Bandeja da por borrado un mensaje con `deleted_at` **o** con `unsent`;
   4. borrado de WhatsApp sin origen: fila `kind='delete'` sin turno.
   - _Requisitos: 2.5, 2.6, 2.7, 3.1_
-- [ ] **T016** `apps/worker/tests/unit/test_102_untaken.py`. `_UNTAKEN_SQL` no toma filas con `deleted_at`, con `no_reply_reason` ni reacciones (salvo `details.opens_turn`).
+  - Entregado: sin commit, 2026-12-11.
+  - El borrado de Instagram y Messenger ya no se aplica en la API: viaja a la cola con quien lo manda (`delete:{mid}`) y lo aplica el worker (ver T018). `test_endpoint_webhook_meta_social.py` lo comprueba de punta a punta.
+- [x] **T016** `apps/worker/tests/unit/test_102_untaken.py`. `_UNTAKEN_SQL` no toma filas con `deleted_at`, con `no_reply_reason` ni reacciones (salvo `details.opens_turn`).
   - _Requisitos: 2.6, 3.1_
-- [ ] **T017** `apps/api/tests/integration/channels/test_102_inbox_event_on_edit.py`. Una edición o un borrado publican `conversation.updated` en `inbox:{tenant}`.
+  - Entregado: sin commit, 2026-12-11.
+  - Va en `apps/api/tests/integration/test_102_untaken.py`: la consulta es SQL y las pruebas unitarias del worker no tienen base.
+- [x] **T017** `apps/api/tests/integration/channels/test_102_inbox_event_on_edit.py`. Una edición o un borrado publican `conversation.updated` en `inbox:{tenant}`.
   - _Requisitos: 2.2, 2.5_
+  - Entregado: sin commit, 2026-12-11.
 
-- [ ] **T022a** `tests/isolation/test_102_message_writes_scoped.py`. **Barrido** de `apps/{api,worker,mcp,channels}/src`.
+- [x] **T022a** `tests/isolation/test_102_message_writes_scoped.py`. **Barrido** de `apps/{api,worker,mcp,channels}/src`.
   - Toda sentencia (SQL o ORM) que escribe en `messages` buscando por `provider_message_id` también filtra por `conversation_id`.
   - El barrido no enumera sitios: los encuentra.
   - Hoy falla en `_mark_unsent`.
   - _Requisitos: 2.8_
+  - Entregado: sin commit, 2026-12-11.
+  - Alcance: las escrituras que cambian **lo que dice** un mensaje (`content`, `details`, `deleted_at`, `media_*`…), las lecturas `FOR UPDATE` y los `DELETE`. Los acuses de estado de Meta (`meta.py`, `sent`/`delivered`/`read`) quedan fuera: cambian el estado de un saliente nuestro y su id no lo elige un cliente. Se vio en rojo en `meta_social.py` (`_mark_unsent`), que ya no existe.
 
 ### Implementación
 
-- [ ] **T018** Aplicar ediciones y borrados, en el worker para WhatsApp y en `meta_social.py` para Instagram:
+- [x] **T018** Aplicar ediciones y borrados, en el worker para WhatsApp y en `meta_social.py` para Instagram:
   - buscar el original solo en la misma conversación, canal y cliente, y solo entre los entrantes;
   - escribir `previous_content`, `edited_at`, `deleted_at` y el vaciado;
   - publicar `conversation.updated`;
   - emitir `inbound.outcome` con `no_turn` y `has_target`.
   - El vaciado de WhatsApp con origen solo se enciende si T001 lo confirma.
   - _Requisitos: 2.1–2.8, 9.2_
-- [ ] **T019** `worker/runtime/turns.py`: `_UNTAKEN_SQL` con `deleted_at IS NULL` y `no_reply_reason IS NULL`.
+  - Entregado: sin commit, 2026-12-11.
+  - **Cambio de diseño (D9):** ediciones y borrados de las tres plataformas se aplican en un solo sitio, el worker (`runtime/message_changes.py`, llamado desde `accept_inbound`), y no en `meta_social.py`. La API no sabe de qué conversación es un mensaje (el borrado ni siquiera traía remitente), no puede guardar la fila del cambio, y el original puede estar aún en la cola. En el worker la conversación sale del canal y del remitente con la misma regla que un mensaje (`find_person`).
+  - La fila del cambio se guarda siempre, sin contenido, con `no_reply_reason` y `details.has_target`: la entrega repetida se reconoce por su id. Un original que no aparece deja `kind='edit'`/`'delete'` con `has_target=false` (no `unsupported`): es lo que dice `data-model.md` y lo que la Bandeja debe enseñar.
+  - Un cambio no es un mensaje nuevo: sin acuse de lectura, sin mover `last_inbound_at` ni `last_message_at`, sin reabrir. Alguien sin conversación no crea nada.
+  - El archivo del mensaje borrado se borra del almacén tras el commit.
+  - El vaciado de WhatsApp con origen queda listo en el mismo camino; el adaptador no produce borrados de WhatsApp hasta que T001 capture uno.
+- [x] **T019** `worker/runtime/turns.py`: `_UNTAKEN_SQL` con `deleted_at IS NULL` y `no_reply_reason IS NULL`.
   - _Requisitos: 2.6, 3.1_
+  - Entregado: sin commit, 2026-12-11.
 
 ### Aislamiento (garantías 1 y 8)
 
-- [ ] **T020** `tests/isolation/test_102_edit_delete_scope.py::test_another_customer_same_tenant`: una edición y un borrado con el id de un mensaje de **otro cliente del mismo negocio** no lo cambian.
+- [x] **T020** `tests/isolation/test_102_edit_delete_scope.py::test_another_customer_same_tenant`: una edición y un borrado con el id de un mensaje de **otro cliente del mismo negocio** no lo cambian.
   - _Requisitos: 2.8_
-- [ ] **T021** `…::test_another_tenant`: con el id de un mensaje de **otro negocio**, no cambian nada. Se comprueba con RLS y también con el filtro de conversación.
+  - Entregado: sin commit, 2026-12-11.
+- [x] **T021** `…::test_another_tenant`: con el id de un mensaje de **otro negocio**, no cambian nada. Se comprueba con RLS y también con el filtro de conversación.
   - _Requisitos: 2.8_
-- [ ] **T022** `…::test_outbound_message`: con el id de un mensaje **saliente** de la misma conversación, no lo cambian.
+  - Entregado: sin commit, 2026-12-11.
+- [x] **T022** `…::test_outbound_message`: con el id de un mensaje **saliente** de la misma conversación, no lo cambian.
   - _Requisitos: 2.8_
+  - Entregado: sin commit, 2026-12-11.
 
 ---
 
@@ -188,19 +209,27 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
 
 ### Pruebas (en rojo primero)
 
-- [ ] **T023** `apps/worker/tests/unit/test_102_history_once.py`. Con una ráfaga de 3 mensajes, el historial no contiene ninguno de los tres, y el límite del historial se mantiene en mensajes anteriores. `forced_escalation` cuenta lo mismo que antes para una conversación sin ráfaga.
+- [x] **T023** `apps/worker/tests/unit/test_102_history_once.py`. Con una ráfaga de 3 mensajes, el historial no contiene ninguno de los tres, y el límite del historial se mantiene en mensajes anteriores. `forced_escalation` cuenta lo mismo que antes para una conversación sin ráfaga.
   - _Requisitos: 7.1_
-- [ ] **T024** `apps/worker/tests/unit/test_102_history_skips_noise.py`. Las reacciones sin turno, las ediciones, los borrados y los no soportados no entran en el historial como marcas sueltas. Un mensaje editado se lee con el texto que quedó.
+  - Entregado: sin commit, 2026-12-11.
+  - Va con T024 en `apps/api/tests/integration/test_102_history.py`: `_load_recent_history` lee la base.
+- [x] **T024** `apps/worker/tests/unit/test_102_history_skips_noise.py`. Las reacciones sin turno, las ediciones, los borrados y los no soportados no entran en el historial como marcas sueltas. Un mensaje editado se lee con el texto que quedó.
   - _Requisitos: 3.4_
-- [ ] **T025** `apps/worker/tests/unit/test_102_sticker_no_vision.py`. Un sticker, solo o con texto, no llama a visión ni registra `media.sticker`. El modelo lo lee como `[sticker]`.
+  - Entregado: sin commit, 2026-12-11.
+- [x] **T025** `apps/worker/tests/unit/test_102_sticker_no_vision.py`. Un sticker, solo o con texto, no llama a visión ni registra `media.sticker`. El modelo lo lee como `[sticker]`.
   - _Requisitos: 3.3_
+  - Entregado: sin commit, 2026-12-11.
 
 ### Implementación
 
-- [ ] **T026** `worker/runtime/pipeline.py` (`_load_recent_history`): excluir `current_turn().message_ids`, ampliar la lectura y quitar las marcas de T024.
+- [x] **T026** `worker/runtime/pipeline.py` (`_load_recent_history`): excluir `current_turn().message_ids`, ampliar la lectura y quitar las marcas de T024.
   - _Requisitos: 3.4, 7.1_
-- [ ] **T027** `worker/runtime/dispatcher.py` (`_process_media`): saltar los stickers.
+  - Entregado: sin commit, 2026-12-11.
+  - Los ids del turno salen del turno en curso (`turns.current_turn()`); se filtran en la consulta, así el límite cuenta mensajes anteriores.
+- [x] **T027** `worker/runtime/dispatcher.py` (`_process_media`): saltar los stickers.
   - _Requisitos: 3.3_
+  - Entregado: sin commit, 2026-12-11.
+  - El modelo lee `[sticker]` en lugar de `[media:sticker]`.
 
 ---
 

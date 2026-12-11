@@ -98,6 +98,7 @@ Todo deja un motivo que se puede leer y un evento del catálogo de la 096.
     - `message_edit {mid, text}` se aplica sobre el original;
     - `is_deleted` vacía el original y pone `deleted_at`. Se lee `deleted_at` **o** `unsent`, así no hace falta rellenar las filas antiguas y se cubren las escritas por código viejo durante el despliegue.
     - Las dos operaciones exigen que el original sea un entrante del **mismo cliente, en el mismo canal y en la misma conversación**.
+  - **Enmienda del 2026-12-11 (implementación):** las tres plataformas aplican ediciones y borrados en un solo sitio, el worker (`runtime/message_changes.py`, desde `accept_inbound`). La API los encola como un entrante más (`edit:{mid}:{n}` y `delete:{mid}`), con quien los manda, y `_mark_unsent` desaparece. Motivo: la API no sabe de qué conversación es un mensaje (el borrado de Instagram ni traía remitente) ni guarda filas, y el original puede estar todavía en la cola.
 - **D10. Los descartes no dejan motivo en los mensajes.** El turno siguiente les responde. El descarte vive en `turn_effects` (`{turn}:turn` con estado `discarded` y su motivo), en `discard_streak` y en el evento `pipeline.run.done` con `outcome=discarded`.
 - **D11. Ilegible.**
   - El turno que solo tiene ilegible lleva una nota de sistema, y su fila saliente guarda `details = {"notice": "unreadable"}`.

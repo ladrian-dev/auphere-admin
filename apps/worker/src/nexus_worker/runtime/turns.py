@@ -162,7 +162,10 @@ _RUNNING_SQL = sa.text(
 
 # Una reacción o una palabra de baja se guardan pero no son mensajes que
 # contestar: tampoco entran en el turno del siguiente mensaje (spec 049, «se
-# registran sin disparar al agente»; spec 050, D6).
+# registran sin disparar al agente»; spec 050, D6). Spec 102 (2.6, 3.1): ni un
+# mensaje que el cliente borró, ni uno que ya tiene su motivo para no recibir
+# respuesta (una edición, un borrado, una reacción…). La reacción que abre turno
+# (3.2, ``details.opens_turn``) sí entra.
 _UNTAKEN_SQL = sa.text(
     """
     SELECT id
@@ -170,8 +173,11 @@ _UNTAKEN_SQL = sa.text(
      WHERE conversation_id = :c
        AND direction = 'inbound'
        AND turn_id IS NULL
-       AND reaction_target_wamid IS NULL
+       AND (reaction_target_wamid IS NULL
+            OR COALESCE((details->>'opens_turn')::boolean, false))
        AND skipped_reason IS NULL
+       AND no_reply_reason IS NULL
+       AND deleted_at IS NULL
        AND created_at > now() - make_interval(secs => :horizon)
      ORDER BY created_at, id
     """

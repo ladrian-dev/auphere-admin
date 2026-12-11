@@ -36,13 +36,14 @@ Servicio: `runner`. Negocio: siempre (el de la entrada del stream, también con
 | `outcome` | siempre | ver abajo |
 | `reason` | con `gated` y `no_turn` | código de la lista |
 | `waiting_reason` | con `gated`, si la conversación queda esperando | código |
+| `has_target` | con `no_turn` de `edit` o `delete` (spec 102) | bool: si el mensaje original apareció en la conversación |
 
 | `outcome` | Significa | `reason` |
 |---|---|---|
 | `turn` | Entró en un turno que el agente procesa | — |
 | `gated` | La puerta de admisión no dejó pasar el turno | `not_admin`, `tenant_inactive`, `channel_paused`, `channel_problem`, `send_only_channel`, `agent_unpublished`, `no_agent`, `agent_paused`, `human_takeover`, `wallet_empty`, `llm_proxy_unavailable`, `budget_hard_limit` |
 | `duplicate` | Ya estaba guardado (mismo identificador del proveedor) | — |
-| `no_turn` | Se guarda sin turno | `opted_out`, `reaction` |
+| `no_turn` | Se guarda sin turno | `opted_out`, `reaction`, `edit` (edición, con o sin original), `delete` (borrado) — los dos últimos, spec 102 |
 | `tenant_unknown` | El negocio o la conversación no existen | — |
 
 **Un turno que se reintenta** (mismo `turn_id`) vuelve a decidir el destino de
@@ -62,6 +63,13 @@ destino de un mensaje, sino cómo acabó un turno que ya entró:
 - `llm_failed` y `handoff` pasan a un campo `outcome` (`replied`, `llm_failed`,
   `handoff`) del evento `pipeline.run.done` que ya existe, con el motivo con
   que la conversación pasa a una persona en `reason`;
+- la spec 102 añade a `pipeline.run.done`:
+  - `silent`: el agente calló; `reason` lleva `closing` o `unreadable_repeat`;
+  - `discarded`: el borrador se descartó porque el cliente siguió escribiendo;
+    `reason` lleva `new_message`, `edit` o `delete`, y el campo `streak` el
+    contador de descartes seguidos después de este;
+  - `gated_mid_turn`: una persona o una pausa llegó durante el turno; `reason`
+    lleva `human_takeover` o `paused`;
 - `turn_failed` ya lo cuenta `turn.failed`, que se queda como está.
 
 **Fuera:** los descartes del webhook antes de encolar (`webhook.*.dedupe_*`,

@@ -99,7 +99,7 @@ from nexus_worker.persistence.messages import (
     upsert_conversation_for_customer,
 )
 from nexus_worker.persistence.messages import upsert_customer as _upsert_customer
-from nexus_worker.runtime import turns
+from nexus_worker.runtime import message_changes, turns
 from nexus_worker.runtime.budget_gate import apply_hard_cutoff
 from nexus_worker.runtime.read_receipts import send_read_receipt
 from nexus_worker.runtime.state import new_state
@@ -286,6 +286,9 @@ class AcceptedInbound:
 def _no_turn_reason(event: InboundEvent) -> str | None:
     if event.opted_out:
         return "opted_out"
+    if event.kind in message_changes.CHANGE_KINDS:
+        # Spec 102 (3.1): una edición o un borrado nunca abren turno.
+        return event.kind
     return "reaction" if event.reaction_target_wamid else None
 
 
@@ -305,10 +308,13 @@ def _write_inbound_outcome(
     provider: str | None = None,
     reason: str | None = None,
     waiting_reason: str | None = None,
+    has_target: bool | None = None,
 ) -> None:
     """Spec 096 (requisito 7.1): ``inbound.outcome``, el destino de un entrante
     (contrato ``events.md`` §1). Uno por mensaje cada vez que se decide: un
-    turno que se reintenta lo vuelve a escribir con el mismo ``turn_id``."""
+    turno que se reintenta lo vuelve a escribir con el mismo ``turn_id``.
+    Spec 102: ``has_target`` dice si una edición o un borrado encontraron su
+    original en la conversación."""
     write = log.warning if outcome == "tenant_unknown" else log.info
     write(
         "inbound.outcome",
@@ -322,6 +328,7 @@ def _write_inbound_outcome(
         outcome=outcome,
         reason=reason,
         waiting_reason=waiting_reason,
+        has_target=has_target,
     )
 
 
@@ -334,6 +341,10 @@ _PRIOR_INBOUND_SQL = sa.text(
 async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
     """Guarda el entrante, sea cual sea el estado del cliente, del agente, del
     canal o de la bolsa (requisito 2.1). No decide nada más."""
+    if event.kind in message_changes.CHANGE_KINDS:
+        # Spec 102 (requisito 2): una edición o un borrado no son un mensaje
+        # nuevo. Ni acuse de lectura, ni descarga, ni conversación nueva.
+        return await _accept_change(event)
     # Lo primero: el acuse de lectura es cortesía y cuanto antes llegue,
     # mejor. Best-effort por contrato — no lanza, y un acuse perdido nunca
     # cuesta un turno.
@@ -513,6 +524,127 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
         )
     if needs_profile and event.provider in _profile_fetchers:
         await fill_profile(event, customer_id=customer_id)
+    return accepted
+
+
+async def _accept_change(event: InboundEvent) -> AcceptedInbound:
+    """Spec 102 (requisito 2): aplica una edición o un borrado en la conversación
+    de quien lo manda (``message_changes``) y guarda su fila, sin turno."""
+    kind = event.kind
+    target_id = (event.details or {}).get("target_provider_id")
+    target_id = str(target_id) if target_id else None
+    has_target = False
+    stored_key: str | None = None
+    sm = get_sessionmaker()
+    async with sm() as session, tenant_scoped_session(session, event.tenant_id):
+        known = await session.scalar(sa.select(Tenant.id).where(Tenant.id == event.tenant_id))
+        if known is None:
+            _write_inbound_outcome(
+                tenant_id=event.tenant_id,
+                message_id=None,
+                outcome="tenant_unknown",
+                channel_id=event.channel_id,
+                provider=event.provider,
+            )
+            return AcceptedInbound(event.tenant_id, event.channel_id, skipped="tenant_unknown")
+        if event.provider_message_id:
+            prior = (
+                await session.execute(_PRIOR_INBOUND_SQL, {"wamid": event.provider_message_id})
+            ).first()
+            if prior is not None:
+                _write_inbound_outcome(
+                    tenant_id=event.tenant_id,
+                    message_id=prior[0],
+                    outcome="duplicate",
+                    channel_id=event.channel_id,
+                    conversation_id=prior[1],
+                    provider=event.provider,
+                )
+                return AcceptedInbound(
+                    event.tenant_id,
+                    event.channel_id,
+                    conversation_id=prior[1],
+                    message_id=prior[0],
+                    duplicate=True,
+                    no_turn=kind,
+                )
+        conversation = await message_changes.conversation_of(
+            session,
+            channel_id=event.channel_id,
+            user_id=event.user_id,
+            bsuid=event.customer_bsuid,
+            phone=event.customer_phone,
+        )
+        if conversation is None:
+            # Nadie con quien hablar todavía: no hay mensaje que cambiar ni
+            # conversación a la que colgar la fila. No se crea nada.
+            _write_inbound_outcome(
+                tenant_id=event.tenant_id,
+                message_id=None,
+                outcome="no_turn",
+                channel_id=event.channel_id,
+                provider=event.provider,
+                reason=kind,
+                has_target=False,
+            )
+            return AcceptedInbound(event.tenant_id, event.channel_id, no_turn=kind)
+        at = message_changes.now()
+        if target_id:
+            original = await message_changes.find_target(
+                session, conversation_id=conversation.id, target_provider_id=target_id
+            )
+            if original is not None:
+                has_target = True
+                if kind == "edit":
+                    message_changes.apply_edit(original, event.content, at=at)
+                else:
+                    stored_key = message_changes.apply_delete(original, at=at)
+        row = message_changes.change_row(
+            tenant_id=event.tenant_id,
+            conversation_id=conversation.id,
+            kind=kind,
+            provider_message_id=event.provider_message_id,
+            target_provider_id=target_id,
+            has_target=has_target,
+        )
+        session.add(row)
+        await session.flush()
+        accepted = AcceptedInbound(
+            event.tenant_id,
+            event.channel_id,
+            conversation_id=conversation.id,
+            message_id=row.id,
+            no_turn=kind,
+        )
+    _write_inbound_outcome(
+        tenant_id=event.tenant_id,
+        message_id=accepted.message_id,
+        outcome="no_turn",
+        channel_id=event.channel_id,
+        conversation_id=accepted.conversation_id,
+        provider=event.provider,
+        reason=kind,
+        has_target=has_target,
+    )
+    if stored_key:
+        # El archivo del mensaje borrado (2.5): tras el commit, sin bloquear.
+        try:
+            from nexus_api.services.media_storage import get_media_storage
+
+            await get_media_storage().delete_object(stored_key)
+        except Exception as exc:
+            log.warning(
+                "inbound.deleted_media_not_removed",
+                tenant_id=str(event.tenant_id),
+                error_kind=type(exc).__name__,
+            )
+    assert accepted.conversation_id is not None
+    await publish_inbox_event(
+        None,
+        tenant_id=event.tenant_id,
+        event="conversation.updated",
+        conversation_id=accepted.conversation_id,
+    )
     return accepted
 
 
@@ -825,6 +957,11 @@ async def _load_turn(ref: turns.TurnRef) -> _Turn | None:
                 "media_filename": m.media_filename,
                 "media_transcript": m.media_transcript,
                 "provider_message_id": m.provider_message_id,
+                # Spec 102: el tipo y los datos, para los vetos del silencio y
+                # lo ilegible.
+                "kind": m.kind,
+                "details": m.details,
+                "reaction_emoji": m.reaction_emoji,
             }
             for m in rows
         ]
@@ -1095,6 +1232,10 @@ async def _process_media(turn: _Turn) -> dict[uuid.UUID, str]:
     for row in turn.messages:
         if not (row["media_kind"] and row["media_s3_key"]):
             continue
+        if row["media_kind"] == "sticker":
+            # Spec 102 (3.3): un sticker vale lo que un 👍. Describirlo no aporta
+            # y cuesta una llamada de visión: el modelo lo lee como ``[sticker]``.
+            continue
         if row["media_transcript"]:
             # A retried turn: what the first attempt read, without paying again.
             header = _MEDIA_HEADERS.get(row["media_kind"], "[texto del documento]: ")
@@ -1155,6 +1296,9 @@ def _user_message(turn: _Turn, notes: dict[uuid.UUID, str]) -> str:
     parts: list[str] = []
     for row in turn.messages:
         text = row["content"]
+        if row.get("media_kind") == "sticker":
+            # Spec 102 (3.3): sin descripción, lo que es.
+            text = text.replace("[media:sticker]", "[sticker]", 1) or "[sticker]"
         note = notes.get(row["id"])
         parts.append(f"{text}\n{note}" if note else text)
     return "\n".join(p for p in parts if p)
