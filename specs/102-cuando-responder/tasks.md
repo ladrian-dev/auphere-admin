@@ -376,7 +376,7 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
 - [x] **T043** `api/services/agent_silence.py` (modo y caché), `api/api/admin/platform_settings.py` (la ruta) y el vocabulario de auditoría, si hace falta. En el panel, el control en `agent-models-section.tsx` y `lib/backend-models.ts`, con su prueba de Vitest.
   - _Requisitos: 4.6_
   - Entregado: sin commit, 2026-12-11.
-  - API: `services/agent_silence.py` y `GET/PUT /admin/platform/agent-silence` (operador, auditoría `admin.platform.agent_silence_mode` con `tenant_id` nulo). Sin migración de vocabulario: es auditoría de plataforma y no sale en las consolas. Panel: la tarjeta «Callar ante un cierre» va en **Modelos**, debajo del modelo por defecto (`models/agent-silence.tsx`), no en `agent-models-section.tsx`: el modo es de toda la plataforma, no de un agente. Encender pide confirmación con el aviso de 4.7.
+  - API: `services/agent_silence.py` y `GET/PUT /admin/platform/agent-silence` (operador, auditoría `admin.platform.agent_silence_mode` con `tenant_id` nulo). La frase de auditoría va en la migración `0255_agent_silence_audit_words` (corrige lo que se dijo al principio: toda acción escrita necesita su frase, lo exige `test_every_action_the_code_writes_has_a_sentence`). Panel: la tarjeta «Callar ante un cierre» va en **Modelos**, debajo del modelo por defecto (`models/agent-silence.tsx`), no en `agent-models-section.tsx`: el modo es de toda la plataforma, no de un agente. Encender pide confirmación con el aviso de 4.7.
 - [x] **T044** `worker/runtime/dispatcher.py`: la reacción que abre turno (`details.opens_turn`), solo con el modo `on`. Las demás quedan con `no_reply_reason='reaction'`.
   - _Requisitos: 3.2_
   - Entregado: sin commit, 2026-12-11.
