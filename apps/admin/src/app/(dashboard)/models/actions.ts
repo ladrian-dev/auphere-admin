@@ -6,6 +6,8 @@ import { toFailure, type Failure, type Result } from "@/lib/action-result";
 import { BackendError } from "@/lib/backend";
 import {
   modelsBackend,
+  type AgentSilence,
+  type AgentSilenceMode,
   type DeploymentIn,
   type DeploymentRow,
   type PriceIn,
@@ -19,7 +21,7 @@ import {
 import type { Permission } from "@/lib/permissions";
 import { requireOperator } from "@/lib/session";
 
-import { ERRORS, POLICY_ERRORS, PRICE_ERRORS, refusalWords } from "./labels";
+import { ERRORS, POLICY_ERRORS, PRICE_ERRORS, SILENCE_UNKNOWN_MODE, refusalWords } from "./labels";
 
 /**
  * Spec 047 (T150) and spec 059: the catalog's writes. Each one carries the
@@ -147,4 +149,24 @@ export async function previewRespondDefaultAction(
 /** Spec 065 (13.2–13.5): the change, confirmed, with its reason. Silent for the partners (13.6). */
 export async function confirmRespondDefaultAction(modelId: string, reason: string): Promise<Result<RespondDefault>> {
   return guarded("platform", (op) => modelsBackend.putRespondDefault({ model_id: modelId, reason, confirm: true }, op));
+}
+
+/**
+ * Spec 102 (4.6, D4): the mode of the decision to stay silent, for every
+ * business. The API audits it with the operator (`admin.platform.agent_silence_mode`)
+ * and the workers see it within 300 s, their cache. A mode the API does not know
+ * is a `422` with Pydantic's detail and no code: said here in words.
+ */
+export async function setAgentSilenceAction(mode: AgentSilenceMode): Promise<Result<AgentSilence>> {
+  const operator = await requireOperator("platform");
+  try {
+    const data = await modelsBackend.putAgentSilence(mode, operator.id);
+    revalidatePath("/models");
+    return { ok: true, data: data as AgentSilence };
+  } catch (err) {
+    if (err instanceof BackendError && err.status === 422) {
+      return { ok: false, error: SILENCE_UNKNOWN_MODE, code: "unknown_mode" };
+    }
+    return refusal(err, ERRORS);
+  }
 }

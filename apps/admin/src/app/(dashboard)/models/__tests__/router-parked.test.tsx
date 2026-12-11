@@ -20,7 +20,8 @@ vi.mock("@/lib/router-panel", () => ({
 }));
 
 // Spec 065: the page also reads Auphere's default model for the agents.
-const api = vi.hoisted(() => ({ listDeployments: vi.fn(), getRespondDefault: vi.fn() }));
+// Spec 102 (T043): and the mode of the decision to stay silent.
+const api = vi.hoisted(() => ({ listDeployments: vi.fn(), getRespondDefault: vi.fn(), getAgentSilence: vi.fn() }));
 vi.mock("@/lib/backend-models", () => ({ modelsBackend: api }));
 vi.mock("../actions", () => ({
   activateAction: vi.fn(),
@@ -81,6 +82,7 @@ describe("the page of Modelos", () => {
   beforeEach(() => {
     api.listDeployments.mockReset().mockResolvedValue({ items: [row(), DRAFT], statuses: [], sale_policy: POLICY });
     api.getRespondDefault.mockReset().mockResolvedValue({ model_id: "openai/gpt-5.6-sol", display_name: "Sol", set_by: null, set_at: null, options: [] });
+    api.getAgentSilence.mockReset().mockResolvedValue({ mode: "off", set_by: null, set_at: null });
   });
 
   it("parked, offers no «Nuevo despliegue» and does not speak of the router", async () => {

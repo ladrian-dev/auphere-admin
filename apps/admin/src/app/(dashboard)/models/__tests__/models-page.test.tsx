@@ -10,7 +10,8 @@ vi.mock("@/lib/session", () => ({ requireOperator: async () => ({ id: "op-1", ac
 vi.mock("@/lib/router-panel", () => ({ ROUTER_PANEL_VISIBLE: false }));
 
 // Spec 065: the page also reads Auphere's default model for the agents.
-const api = vi.hoisted(() => ({ listDeployments: vi.fn(), getRespondDefault: vi.fn() }));
+// Spec 102 (T043): and the mode of the decision to stay silent.
+const api = vi.hoisted(() => ({ listDeployments: vi.fn(), getRespondDefault: vi.fn(), getAgentSilence: vi.fn() }));
 vi.mock("@/lib/backend-models", () => ({ modelsBackend: api }));
 const h = vi.hoisted(() => ({ policy: vi.fn(), success: vi.fn(), refresh: vi.fn() }));
 vi.mock("../actions", () => ({
@@ -34,6 +35,7 @@ beforeEach(() => {
   for (const fn of Object.values(h)) fn.mockReset();
   api.listDeployments.mockReset().mockResolvedValue({ items: [row(), SOL, DRIFT], statuses: [], sale_policy: POLICY });
   api.getRespondDefault.mockReset().mockResolvedValue({ model_id: "openai/gpt-5.6-sol", display_name: "Sol", set_by: null, set_at: null, options: [] });
+  api.getAgentSilence.mockReset().mockResolvedValue({ mode: "off", set_by: null, set_at: null });
 });
 
 async function page() {
@@ -163,5 +165,29 @@ describe("the default model of the agents", () => {
     await page();
     expect(screen.getByText("No se pudo leer el modelo por defecto")).toBeTruthy();
     expect(screen.getAllByRole("row")).toHaveLength(4);
+  });
+});
+
+/** Spec 102 (T043): the mode of the decision to stay silent, next to the default model, with a read of its own. */
+describe("the silence switch", () => {
+  it("is next to the default model, above the catalog", async () => {
+    await page();
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("Callar ante un cierre")).toBe(headings.indexOf("Modelo por defecto de los agentes") + 1);
+    expect(screen.getByRole("radio", { name: "Apagado" })).toBeChecked();
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+  });
+
+  it("a failed read stays in its card: the default model and the catalog are still there", async () => {
+    api.getAgentSilence.mockRejectedValue(new Error("down"));
+    await page();
+    expect(screen.getByText("No se pudo leer el modo de callar")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Modelo por defecto de los agentes" })).toBeTruthy();
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+  });
+
+  it("loading draws its card too", async () => {
+    render(<ModelsLoading />);
+    expect(screen.getByRole("status", { name: "Cargando el modo de callar" })).toBeTruthy();
   });
 });

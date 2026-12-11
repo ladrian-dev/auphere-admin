@@ -511,6 +511,33 @@ recargado con el libro.
     igual con `409 model_in_use`, que el diálogo dice en palabras, como
     `no_respond_profile`.
 
+  Spec 102 (T043; requisitos 4.6 y 4.7; plan D4):
+  - **Callar ante un cierre** (`agent-silence.tsx`), justo debajo del modelo por
+    defecto: el modo de la decisión de callar, para todos los negocios a la vez. Es
+    de la plataforma: lo cambia solo Auphere y el partner no lo ve en ninguna parte.
+    Tres modos, con su explicación junto a cada uno:
+    - **Apagado** (el de por defecto): el agente responde como hoy, y el
+      clasificador ni siquiera pide la decisión.
+    - **Observación**: decide y lo registra (`turn.silence_decision`), pero
+      responde igual. Sirve para medir la decisión con conversaciones reales.
+    - **Encendido**: calla ante un cierre («gracias», «ok», 👍 o un sticker) cuando
+      el último mensaje del agente no preguntó, no propuso nada ni dejó un paso
+      pendiente.
+
+    Lee `GET /admin/platform/agent-silence` (modo, quién lo cambió y cuándo) y
+    guarda con `PUT` y `{mode}`, con el operador en `X-Operator-Id`
+    (`admin.platform.agent_silence_mode` en la auditoría). Pasar a Apagado o a
+    Observación guarda al momento: apagarlo es lo que arregla un silencio donde
+    tocaba responder. Pasar a Encendido pide confirmación. La tarjeta y la
+    confirmación avisan de que en producción solo se enciende si la evaluación
+    (CE-001) supera su umbral con los modelos que clasifican allí; si no, se queda
+    en Observación (4.7). Solo el proceso de la API que atiende el `PUT` lo ve al
+    momento; **los workers, y cualquier otro proceso, lo ven en 300 s como mucho**,
+    lo que dura su caché, y la tarjeta lo dice en minutos. Un
+    modo que la API no conoce es `422` y se dice en palabras. Se lee aparte del
+    catálogo y del modelo por defecto: si falla, lo dice su tarjeta, con
+    «Reintentar».
+
 El catálogo de modelos, la política del router y las certificaciones, sin tocar la
 base a mano (historia 30; `contracts/admin-api.md` §1 a §3). Cada escritura lleva
 `X-Operator-Id` y un **motivo**, que van a la auditoría de plataforma, y se aplica

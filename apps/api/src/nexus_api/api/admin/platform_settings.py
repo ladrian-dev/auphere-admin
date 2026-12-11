@@ -1,4 +1,9 @@
-"""``GET/PUT /admin/platform/agent-respond-default`` — spec 065, requisito 13 (contracts/api.md).
+"""Ajustes de plataforma del panel: ``/admin/platform/...``.
+
+- ``agent-respond-default`` (spec 065, requisito 13): el modelo por defecto.
+- ``agent-silence`` (spec 102, requisito 4.6): el modo de la decisión de callar.
+
+``GET/PUT /admin/platform/agent-respond-default`` — spec 065, requisito 13 (contracts/api.md).
 
 El modelo con el que responden los agentes sin elección propia, en este entorno. Cambiarlo
 mueve a muchos agentes de golpe, así que el ``PUT`` sin ``confirm`` no escribe: devuelve
@@ -10,7 +15,7 @@ avisa a los partners (13.6).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 import structlog
@@ -26,6 +31,7 @@ from nexus_api.core.respond_profiles import profile_for
 from nexus_api.core.security import require_admin_token
 from nexus_api.db.models import AuditLog, OperatorAccount
 from nexus_api.db.models.model_profile import ModelProfile
+from nexus_api.services import agent_silence
 from nexus_api.services.agent_respond_default import (
     following_default,
     read_setting,
@@ -172,3 +178,59 @@ async def put_agent_respond_default(
         agents=len(affected),
     )
     return await _view(session)
+
+
+# ── Spec 102 (requisito 4.6, D4): el modo de la decisión de callar ────────────
+
+silence_router = APIRouter(prefix="/platform/agent-silence")
+
+
+class AgentSilenceOut(BaseModel):
+    mode: Literal["off", "shadow", "on"]
+    set_by: str | None = None
+    set_at: datetime | None = None
+
+
+class AgentSilenceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["off", "shadow", "on"]
+
+
+@silence_router.get("", response_model=AgentSilenceOut, dependencies=[Depends(require_admin_token)])
+async def get_agent_silence(
+    session: AsyncSession = Depends(get_db_session),
+) -> AgentSilenceOut:
+    return AgentSilenceOut(**await agent_silence.read_setting(session))
+
+
+@silence_router.put(
+    "",
+    response_model=AgentSilenceOut,
+    dependencies=[Depends(require_admin_token)],
+    responses={422: {"description": "A mode that is not off, shadow or on."}},
+)
+async def put_agent_silence(
+    body: AgentSilenceIn,
+    operator: OperatorAccount = Depends(require_operator),
+    session: AsyncSession = Depends(get_db_session),
+) -> AgentSilenceOut:
+    """Cambia el modo para toda la plataforma. Los workers lo ven en 300 s como mucho
+    (su caché); este proceso, al momento."""
+    actor = f"operator:{operator.email}"
+    before = await agent_silence.store_mode(session, body.mode, actor=actor)
+    session.add(
+        AuditLog(
+            # De plataforma: no es de ningún cliente.
+            tenant_id=None,
+            actor=actor,
+            action="admin.platform.agent_silence_mode",
+            target=f"platform:{agent_silence.SETTING_KEY}",
+            before_json={"mode": before},
+            after_json={"mode": body.mode},
+        )
+    )
+    await session.commit()
+    agent_silence.invalidate()
+    log.info("admin.platform.agent_silence_mode", before=before, after=body.mode)
+    return AgentSilenceOut(**await agent_silence.read_setting(session))
