@@ -252,6 +252,52 @@ async def test_the_recorded_payload_carries_no_card_data(client) -> None:
         assert needle not in blob, f"«{needle}» quedó guardado en billing_events.payload"
 
 
+async def test_an_invoice_with_decimal_amounts_is_recorded(client) -> None:
+    """Spec 093: la factura con la forma que tiene en producción.
+
+    Con ``object: "invoice"`` y líneas con precio, el SDK de Stripe convierte
+    ``unit_amount_decimal`` en ``Decimal``, y el INSERT del aviso fallaba con
+    500 (2026-12-03 13:55 UTC). Stripe reintenta, pero nada se registraba ni
+    se encolaba: una recarga cobrada no llegaba al saldo.
+    """
+    event = _event(
+        obj={
+            "id": "in_3",
+            "object": "invoice",
+            "amount_paid": 4050,
+            "status": "paid",
+            "lines": {
+                "object": "list",
+                "data": [
+                    {
+                        "id": "il_1",
+                        "object": "line_item",
+                        "amount": 4050,
+                        "pricing": {"type": "price_details", "unit_amount_decimal": "4050.5"},
+                        "price": {
+                            "id": "price_1",
+                            "object": "price",
+                            "unit_amount": 4050,
+                            "unit_amount_decimal": "4050.5",
+                        },
+                    }
+                ],
+            },
+        }
+    )
+    event["object"] = "event"
+    body = json.dumps(event).encode()
+    resp = await client.post(_PATH, content=body, headers={"Stripe-Signature": _sign(body)})
+    assert resp.status_code == 200, resp.text
+
+    rows = await _events_for(event["id"])
+    assert len(rows) == 1, "la factura no quedó registrada"
+    line = rows[0]["payload"]["data"]["object"]["lines"]["data"][0]
+    assert line["pricing"]["unit_amount_decimal"] == "4050.5", (
+        "el importe decimal no se guardó como el texto que mandó Stripe"
+    )
+
+
 # ── V59 y V60 · las dos cosas de research D10 ────────────────────────────────
 
 

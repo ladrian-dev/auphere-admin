@@ -101,12 +101,17 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "clients:delete": frozenset({_O, _A}),
     "agents:read": frozenset({_O, _A, _B, _AN}),
     "agents:write": frozenset({_O, _A, _B}),
-    # Spec 082 — rutinas. Los mismos roles que escribir agentes: una rutina es
-    # una instrucción para un agente, y quien puede cambiar lo que el agente
-    # hace puede decidir que lo haga a una hora. Van aparte de ``agents:*``
-    # para poder separarlas después sin migración, que es como se hace aquí.
-    "schedules:read": frozenset({_O, _A, _B, _AN}),
-    "schedules:write": frozenset({_O, _A, _B}),
+    # Spec 082 — rutinas. **Apagadas en main** (2026-12-04): la feature llegó
+    # aquí dentro de una promoción de develop que venía a por otra cosa, y se
+    # queda guardada hasta que se decida soltarla. Sin ningún rol, las rutas
+    # responden 403 a todo el mundo y la pantalla no se puede alcanzar.
+    #
+    # El permiso se queda en la tabla a propósito: quitarlo haría que cada
+    # ``Depends(require_console_principal("schedules:read"))`` reventara al
+    # importar, que es ruido y no seguridad. Encenderlo otra vez es devolver
+    # los roles a estas dos filas, y nada más.
+    "schedules:read": frozenset(),
+    "schedules:write": frozenset(),
     "channels:read": frozenset({_O, _A, _B, _AN}),
     "channels:write": frozenset({_O, _A, _B}),
     # Metadata only — bodies never leave the backend (C8).

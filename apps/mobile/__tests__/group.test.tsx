@@ -66,3 +66,18 @@ it("with large text the label and the value stack instead of being cut (R4.7)", 
   expect(screen.getByText("1.234,56 €").props.numberOfLines).toBeUndefined();
   spy.mockRestore();
 });
+
+it("a long value wraps in its share and never squeezes the label's words (spec 094, hotfix)", async () => {
+  const RN = require("react-native");
+  const spy = jest.spyOn(RN, "useWindowDimensions").mockReturnValue({ width: 375, height: 667, scale: 2, fontScale: 1 });
+  await render(
+    <Group>
+      <Row label="Negocio" value="Demo de Mantenimiento y Reparación" />
+    </Group>,
+  );
+  const label = StyleSheet.flatten(screen.getByText("Negocio").props.style);
+  expect(label.flex).toBeUndefined();
+  expect(label.flexBasis ?? "auto").toBe("auto");
+  expect(StyleSheet.flatten(screen.getByText("Demo de Mantenimiento y Reparación").props.style)).toMatchObject({ flexShrink: 1, maxWidth: "55%", textAlign: "right" });
+  spy.mockRestore();
+});

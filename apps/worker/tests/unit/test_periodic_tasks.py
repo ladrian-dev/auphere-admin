@@ -154,7 +154,10 @@ def _close(coros: dict[str, Any]) -> None:
 
 def test_the_periodic_set_is_the_scheduler_but_two() -> None:
     assert NOT_PERIODIC <= bootstrap.SCHEDULER_TASK_NAMES
-    assert len(PERIODIC) == 44, sorted(PERIODIC)
+    # 43 desde que las rutinas se apagaron en main (d7350401): el barrido que
+    # las dispara, ``schedule-dispatch-cron``, ya no arranca.
+    assert len(PERIODIC) == 43, sorted(PERIODIC)
+    assert "schedule-dispatch-cron" not in bootstrap.SCHEDULER_TASK_NAMES
 
 
 async def test_every_periodic_task_goes_through_run_periodic(

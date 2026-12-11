@@ -57,13 +57,13 @@ export const builderKnowledgeMessages = {
   // ── Añadir una fuente solo para este agente ─────────────────────────────
   "builder.knowledge.add.file": { es: "Subir un archivo", en: "Upload a file" },
   "builder.knowledge.add.url": { es: "Añadir una web", en: "Add a website" },
-  "builder.knowledge.file.field": { es: "Archivo (PDF, TXT, MD o HTML, hasta 10 MB)", en: "File (PDF, TXT, MD or HTML, up to 10 MB)" },
+  "builder.knowledge.file.field": { es: "Archivo (PDF, TXT, MD o HTML, hasta 4 MB)", en: "File (PDF, TXT, MD or HTML, up to 4 MB)" },
   "builder.knowledge.url.field": { es: "Dirección de la web", en: "Website address" },
   "builder.knowledge.title.field": { es: "Título (opcional)", en: "Title (optional)" },
   "builder.knowledge.file.submit": { es: "Subir para este agente", en: "Upload for this agent" },
   "builder.knowledge.url.submit": { es: "Añadir para este agente", en: "Add for this agent" },
   "builder.knowledge.file.required": { es: "Elige un archivo.", en: "Choose a file." },
-  "builder.knowledge.file.tooLarge": { es: "El archivo pasa de 10 MB.", en: "The file is over 10 MB." },
+  "builder.knowledge.file.tooLarge": { es: "El archivo pasa de 4 MB. Si está publicado, añade su enlace: se lee hasta 10 MB.", en: "The file is over 4 MB. If it is online, add its link: links are read up to 10 MB." },
   "builder.knowledge.url.invalid": {
     es: "Escribe una dirección que empiece por http:// o https://.",
     en: "Type an address that starts with http:// or https://.",

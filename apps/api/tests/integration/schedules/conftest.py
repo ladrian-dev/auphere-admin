@@ -68,6 +68,11 @@ async def fund_bag(db_session: AsyncSession, tenant_id: uuid.UUID, partner_id: u
     await db_session.commit()
 
 
+@pytest.fixture(autouse=True)
+def _reachable(routines_reachable: None) -> None:
+    """Toda esta carpeta entra por rutas que en producción están cerradas."""
+
+
 @pytest.fixture
 async def world(db_session: AsyncSession, console_world: dict[str, Any]) -> dict[str, Any]:
     a = console_world["a"]

@@ -43,6 +43,7 @@ import { KNOWLEDGE_MAX_UPLOAD_BYTES, type KnowledgeDocumentOut, type KnowledgeLi
 import { settleAction } from "@/lib/settle-action";
 
 import { knowledgeErrorKey, knowledgeStatusTone, knowledgeUsageRatio } from "./lib";
+import { uploadCap } from "@/lib/upload-limits";
 
 type ActionResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string; code?: string | null };
 
@@ -286,7 +287,7 @@ function UploadForm({ refId, upload }: { refId: string; upload?: KnowledgeTableA
     const fd = new FormData(e.currentTarget);
     const file = fd.get("file");
     if (!(file instanceof File) || file.size === 0) return void setError(t("knowledge.upload.noFile"));
-    if (file.size > KNOWLEDGE_MAX_UPLOAD_BYTES) return void setError(t("knowledge.upload.tooLarge"));
+    if (file.size > uploadCap(KNOWLEDGE_MAX_UPLOAD_BYTES)) return void setError(t("knowledge.upload.tooLarge"));
     setError(null);
     fd.set("ref", refId);
     startTransition(async () => {
@@ -434,7 +435,7 @@ function PlaybookUpload({ upload }: { upload?: KnowledgeTableActions["upload"] }
 
   function send(file: File) {
     if (file.size === 0) return void setError(t("knowledge.upload.noFile"));
-    if (file.size > KNOWLEDGE_MAX_UPLOAD_BYTES) return void setError(t("knowledge.upload.tooLarge"));
+    if (file.size > uploadCap(KNOWLEDGE_MAX_UPLOAD_BYTES)) return void setError(t("knowledge.upload.tooLarge"));
     setError(null);
     const fd = new FormData();
     fd.set("file", file);
