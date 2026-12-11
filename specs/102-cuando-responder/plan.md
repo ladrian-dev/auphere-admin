@@ -124,7 +124,17 @@ Todo deja un motivo que se puede leer y un evento del catálogo de la 096.
     - La vista previa del modelo por defecto (`confirm` en falso) pide solo `read`, igual que el panel (spec 079).
     - Las tarjetas del panel no se desactivan para quien no tiene `platform`: las frenan la Server Action y la API.
   - **Una copia de historia, un compartido o un sticker no cuentan como comprobante de pago.** `_recent_receipts` se salta esos `kind`. El filtro va en Python, porque `kind` puede ser nulo.
-  - **Queda para Luis** el SSRF por redirección en las descargas de Meta: LOW, ya existía y este diff lo amplía a las historias.
+  - **El SSRF por redirección en las descargas de Meta** (LOW, ya existía; esta rama lo ampliaba a las historias) se arregla antes de `main`. Lo aprobó Luis el 2026-12-11.
+    - **Instagram y Messenger.** `MetaSocialClient.download_attachment` (adjuntos, historias y foto de perfil):
+      - ya no sigue las redirecciones por su cuenta: lo hace a mano, como mucho tres (`ATTACHMENT_MAX_REDIRECTS`);
+      - cada salto pasa `attachment_url_allowed`: `https`, un host de Meta, sin usuario y en el puerto por defecto;
+      - el cliente de descargas no lee proxies del entorno.
+    - **Por debajo**, el cliente solo se construye en `meta_social_service.new_client`, para la API y para el arranque y el cron del worker. Descarga por `PublicTransport`: solo direcciones públicas, en los puertos 80 y 443. Un barrido impide construirlo en otro sitio.
+    - **WhatsApp.** `MetaClient.download_media` ya no seguía redirecciones, pero guardaba el cuerpo de un 3xx como archivo. Ahora:
+      - un 3xx es un error;
+      - una URL que no es `https` no se pide, para que el token no viaje en claro;
+      - no se añadió una lista de hosts: la URL la da Graph tras una llamada autenticada, y restringirla podría cortar todos los medios de WhatsApp si Meta cambia de host.
+    - **TikTok.** La imagen entrante se pide a su API, sin redirecciones. `_fetch_link` es saliente y trae un enlace prefirmado propio. No cambia.
 
 ## Comprobación de la constitución
 

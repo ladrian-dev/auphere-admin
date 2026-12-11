@@ -329,11 +329,20 @@ class MetaClient:
         Returns ``(content, content_type)``. Use :meth:`get_media_url` to
         obtain the URL first.
         """
+        # Spec 102 D13 (``/cso`` of 2026-12-11): the token only travels over https,
+        # and a redirect is never followed nor its body kept as the file.
+        if httpx.URL(url).scheme != "https":
+            raise MetaAPIError("media download refused: the URL is not https", status_code=0)
         headers = {"Authorization": f"Bearer {access_token}"}
         try:
-            response = await self._client.get(url, headers=headers)
+            response = await self._client.get(url, headers=headers, follow_redirects=False)
         except (httpx.ConnectError, httpx.ReadTimeout) as exc:
             raise MetaTransientError(str(exc), status_code=0, body=None) from exc
+        if 300 <= response.status_code < 400:
+            raise MetaAPIError(
+                f"media download redirected ({response.status_code}); not followed",
+                status_code=response.status_code,
+            )
         if response.status_code >= 400:
             raise MetaAPIError(
                 f"media download failed: {response.text[:200]}",

@@ -441,6 +441,11 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
     - la historia lleva en `details.url` el enlace firmado de Meta hasta la consola y la app, como pide el contrato de la 103. Es del propio negocio;
     - `X-Operator-Id` dice quién es el operador, no lo demuestra (ADR-034). Ya era así antes;
     - un comentario de la app decía que no se escribe nada en disco. Está corregido: «Abrir» guarda el archivo, nunca el token, en la caché para la hoja de compartir.
+  - **SSRF por redirección, arreglado (2026-12-11, aprobado por Luis).**
+    - Las descargas de Instagram y Messenger comprueban el host en cada salto, como mucho tres, y descargan por `PublicTransport`.
+    - WhatsApp no sigue un 3xx ni lo guarda, y solo pide URL `https`.
+    - Pruebas en rojo primero: `apps/channels/tests/test_103_attachment_redirects.py` (18) y `apps/api/tests/unit/test_103_download_transport.py` (3, con el barrido que encontró el cron `meta_social_cron.py`).
+    - Detalle en D13 del plan.
 - [ ] **T052** Staging: los pasos 1 a 6 del quickstart, con CE-002, CE-003 y CE-004 anotados.
   - El modo `on` en producción lo decide Luis con las cifras de T045 y de la observación.
   - CE-005 y CE-006 se miden después de pasar a producción.

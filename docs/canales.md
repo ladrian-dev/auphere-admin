@@ -565,6 +565,26 @@ Cada entrante se guarda con su tipo (`messages.kind`) y sus datos
   no es ninguno). Si la descarga falla, la historia queda sin copia y la Bandeja
   lo dice («No se pudo descargar el archivo», con `stored=false`). La copia no
   va a visión ni a ningún modelo, y el turno lee la historia como antes.
+- **Las descargas de medios no salen de Meta** (spec 102 D13, `/cso` del
+  2026-12-11). Se cumplen tres reglas, que fijan
+  `apps/channels/tests/test_103_attachment_redirects.py` y
+  `apps/api/tests/unit/test_103_download_transport.py`:
+  - **Instagram y Messenger** (adjuntos, historias y la foto de perfil:
+    `MetaSocialClient.download_attachment`):
+    - las redirecciones se siguen a mano, como mucho tres;
+    - cada salto pasa la misma regla que la primera URL
+      (`graph.attachment_url_allowed`): `https`, un host de
+      `ATTACHMENT_HOST_SUFFIXES`, sin usuario y en el puerto por defecto;
+    - una redirección a la IP de metadatos, a un host interno o a otro esquema
+      se corta sin pedirla, y la descarga cuenta como fallida.
+  - **Por debajo**, el cliente se construye solo en
+    `meta_social_service.new_client`, tanto en la API como en el worker (el
+    arranque y el cron). Descarga por `PublicTransport`, que solo conecta a
+    direcciones públicas en los puertos 80 y 443, así que un nombre de Meta
+    que resuelva a una dirección privada también se rechaza.
+  - **WhatsApp** (`MetaClient.download_media`):
+    - el token solo viaja por `https`;
+    - un 3xx es un error: ni se sigue ni se guarda su cuerpo como archivo.
 - **Lo que cambió de tipo** (el texto para el modelo es el mismo):
   - WhatsApp:
     - el carrito del catálogo es `order`;
