@@ -177,10 +177,13 @@ describe("reservas actions", () => {
 
   it("each professional's calendar: connect, look again, list, choose and let go", async () => {
     h.setClient(["reservas"]);
-    await actions.connectStaffCalendarAction({ id: STAFF, share: false });
-    expect(h.backend.reservasConnectStaffCalendar).toHaveBeenCalledWith(STAFF, false);
-    await actions.connectStaffCalendarAction({ id: STAFF, share: true });
-    expect(h.backend.reservasConnectStaffCalendar).toHaveBeenCalledWith(STAFF, true);
+    await actions.connectStaffCalendarAction({ id: STAFF });
+    expect(h.backend.reservasConnectStaffCalendar).toHaveBeenCalledWith(STAFF);
+    // Spec 097 (7.5): the link to send is the 7-day one, with its own page; it can be voided.
+    await actions.staffCalendarLinkAction({ id: STAFF });
+    expect(h.backend.reservasStaffCalendarLink).toHaveBeenCalledWith(STAFF);
+    await actions.revokeStaffCalendarLinkAction({ id: STAFF });
+    expect(h.backend.reservasRevokeStaffCalendarLink).toHaveBeenCalledWith(STAFF);
     await actions.refreshStaffCalendarAction({ id: STAFF });
     expect(h.backend.reservasRefreshStaffCalendar).toHaveBeenCalledWith(STAFF);
     await actions.staffCalendarsAction({ id: STAFF });
@@ -190,13 +193,49 @@ describe("reservas actions", () => {
     await actions.staffCalendarAction({ id: STAFF, calendar_id: null });
     expect(h.backend.reservasSetStaffCalendar).toHaveBeenCalledWith(STAFF, null);
     await expect(actions.staffCalendarAction({ id: "nope", calendar_id: null })).rejects.toThrow();
-    await expect(actions.connectStaffCalendarAction({ id: "nope", share: false })).rejects.toThrow();
+    await expect(actions.connectStaffCalendarAction({ id: "nope" })).rejects.toThrow();
+    await expect(actions.staffCalendarLinkAction({ id: "nope" })).rejects.toThrow();
 
     h.setClient(["panel"]);
-    await expect(actions.connectStaffCalendarAction({ id: STAFF, share: false })).resolves.toEqual(forbidden);
+    await expect(actions.connectStaffCalendarAction({ id: STAFF })).resolves.toEqual(forbidden);
+    await expect(actions.staffCalendarLinkAction({ id: STAFF })).resolves.toEqual(forbidden);
+    await expect(actions.revokeStaffCalendarLinkAction({ id: STAFF })).resolves.toEqual(forbidden);
     await expect(actions.refreshStaffCalendarAction({ id: STAFF })).resolves.toEqual(forbidden);
     await expect(actions.staffCalendarsAction({ id: STAFF })).resolves.toEqual(forbidden);
     await expect(actions.staffCalendarAction({ id: STAFF, calendar_id: null })).resolves.toEqual(forbidden);
+  });
+
+  // Spec 100 (contract center-calendar.md): the all-bookings calendar, without an id.
+  it("the all-bookings calendar: connect, link, void, look again, list, choose and let go", async () => {
+    h.setClient(["reservas"]);
+    await actions.connectCenterCalendarAction();
+    expect(h.backend.reservasConnectCenterCalendar).toHaveBeenCalledWith();
+    await actions.centerCalendarLinkAction();
+    expect(h.backend.reservasCenterCalendarLink).toHaveBeenCalledWith();
+    await actions.revokeCenterCalendarLinkAction();
+    expect(h.backend.reservasRevokeCenterCalendarLink).toHaveBeenCalledWith();
+    await actions.refreshCenterCalendarAction();
+    expect(h.backend.reservasRefreshCenterCalendar).toHaveBeenCalledWith();
+    await actions.centerCalendarsAction();
+    expect(h.backend.reservasCenterCalendars).toHaveBeenCalledWith();
+    await actions.centerCalendarAction({ calendar_id: "reservas@group" });
+    expect(h.backend.reservasSetCenterCalendar).toHaveBeenCalledWith("reservas@group");
+    await actions.centerCalendarAction({ calendar_id: null });
+    expect(h.backend.reservasSetCenterCalendar).toHaveBeenCalledWith(null);
+    await expect(actions.centerCalendarAction({ calendar_id: "" })).rejects.toThrow();
+    await expect(actions.centerCalendarAction({})).rejects.toThrow();
+
+    h.setClient(["panel"]);
+    for (const act of [
+      () => actions.connectCenterCalendarAction(),
+      () => actions.centerCalendarLinkAction(),
+      () => actions.revokeCenterCalendarLinkAction(),
+      () => actions.refreshCenterCalendarAction(),
+      () => actions.centerCalendarsAction(),
+      () => actions.centerCalendarAction({ calendar_id: null }),
+    ]) {
+      await expect(act()).resolves.toEqual(forbidden);
+    }
   });
 
   it("team, services, blocks, walk-ins and the waitlist reach their routes", async () => {
@@ -422,5 +461,29 @@ describe("reservas actions", () => {
     await expect(
       actions.createBlockAction({ date: "2026-10-24", from: "22:00", until: "20:00", label: "x", idempotencyKey: KEY }),
     ).rejects.toThrow();
+  });
+});
+
+/** Spec 100 (contract center-calendar.md): what goes out to the API for the all-bookings calendar. */
+describe("reservasApi: the all-bookings calendar", () => {
+  it("routes under /console/lite/reservas/center-calendar, «Ir a Google» without `share`", async () => {
+    const { reservasApi } = await import("@/lib/backend/reservas");
+    const call = vi.fn(async () => null);
+    const api = reservasApi(call as never);
+    const at = "/console/lite/reservas/center-calendar";
+    await api.reservasConnectCenterCalendar();
+    expect(call).toHaveBeenLastCalledWith(`${at}/connect`, { method: "POST", body: {} });
+    await api.reservasCenterCalendarLink();
+    expect(call).toHaveBeenLastCalledWith(`${at}/link`, { method: "POST" });
+    await api.reservasRevokeCenterCalendarLink();
+    expect(call).toHaveBeenLastCalledWith(`${at}/link`, { method: "DELETE" });
+    await api.reservasRefreshCenterCalendar();
+    expect(call).toHaveBeenLastCalledWith(`${at}/refresh`, { method: "POST" });
+    await api.reservasCenterCalendars();
+    expect(call).toHaveBeenLastCalledWith(`${at}/calendars`);
+    await api.reservasSetCenterCalendar("reservas@group");
+    expect(call).toHaveBeenLastCalledWith(at, { method: "PUT", body: { calendar_id: "reservas@group" } });
+    await api.reservasSetCenterCalendar(null);
+    expect(call).toHaveBeenLastCalledWith(at, { method: "PUT", body: { calendar_id: null } });
   });
 });

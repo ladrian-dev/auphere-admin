@@ -133,7 +133,7 @@ async def enable_booking_skills(
             "connector.booking_skills_failed",
             connector=connector.slug,
             agent_id=str(target_agent),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         return []
 

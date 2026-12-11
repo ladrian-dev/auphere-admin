@@ -81,7 +81,7 @@ async def _publish_promote(redis: Redis, tenant_id: uuid.UUID) -> None:
         # Stale-cache risk only — log and move on. The promote already
         # committed; worst case the worker keeps the previous version until
         # its next miss.
-        log.warning("agent_config.promote_publish_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("agent_config.promote_publish_failed", tenant_id=str(tenant_id), error=exc)
 
 
 @router.get(
@@ -862,7 +862,7 @@ async def improve_agent_prompt(
         log.warning(
             "prompt_improver.malformed_response",
             tenant_id=str(tenant_id),
-            reason=exc.reason,
+            reason=exc.code,
             actor=actor[:8],
         )
         raise HTTPException(
@@ -1124,8 +1124,7 @@ async def test_agent_turn(
             "test_agent.unhandled_error",
             tenant_id=str(tenant_id),
             actor=actor[:8],
-            version=config.version,
-            error_type=type(exc).__name__,
+            config_version=config.version,
         )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -1138,7 +1137,7 @@ async def test_agent_turn(
         "test_agent.invoke",
         tenant_id=str(tenant_id),
         actor=actor[:8],
-        version=config.version,
+        config_version=config.version,
         version_status=config.status.value,
         planned_tool_calls=len(result.planned_tool_calls),
     )

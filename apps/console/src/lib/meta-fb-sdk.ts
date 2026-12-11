@@ -368,7 +368,9 @@ export async function loginForCode(opts: { appId: string; version: string; confi
         (response) => {
           clearTimeout(timer);
           if (response.authResponse?.code) resolve(response.authResponse.code);
-          else reject(new SignupError(response.status === "not_authorized" ? "cancelled" : "no_code"));
+          // The same rule as the WhatsApp signup: closing Meta's window is the
+          // person, not Meta (049 7.2; AU-6's screenshot, 2026-12-04).
+          else reject(new SignupError(noCodeReason(response.status)));
         },
         { config_id: opts.configId, response_type: "code", override_default_response_type: true, ...(opts.prompt ? { prompt: opts.prompt } : {}) },
       ),

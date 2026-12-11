@@ -16,15 +16,20 @@ import type { PartnerPrincipal, Principal } from "@/lib/principal";
 
 /**
  * Spec 047 (R55.2): the frame this partner sees, from `GET /console/me`. One
- * call per request (React `cache`). Anything but a clear `v2` — an older API,
- * a timeout, an error — is today's console: a partner is never moved to the
- * new one by accident.
+ * call per request (React `cache`).
+ *
+ * Since migration 0204 every partner is on the new console, and the ones born
+ * after it too (`born_on_new_console`): the old one is no longer an option. So
+ * a failed or slow `/console/me` keeps the new frame, and the page inside says
+ * its own error. It used to fall back to the old console, silently, which put
+ * a partner in screens and links of a console it had left (AU-8, 2026-12-07).
+ * Only an explicit `v1` from the API still draws it.
  */
 const consoleVersionOf = cache(async (principal: PartnerPrincipal): Promise<ConsoleVersion> => {
   try {
     return resolveConsoleVersion(await backendFor(principal).me());
   } catch {
-    return "v1";
+    return "v2";
   }
 });
 

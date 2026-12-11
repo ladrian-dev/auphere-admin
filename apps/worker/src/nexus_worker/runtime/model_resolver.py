@@ -78,7 +78,8 @@ from nexus_api.services.router_catalog import (
     model_policy_of,
     on_catalog_change,
 )
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.ext.asyncio import AsyncSession
 
 log = structlog.get_logger(__name__)
@@ -140,7 +141,7 @@ async def load_bindings(session: AsyncSession, tenant_id: uuid.UUID) -> dict[str
         # Un fallo leyendo la elección de modelo no puede tumbar el turno:
         # sin bindings el runtime usa la configuración global, que es
         # exactamente el comportamiento de antes de WP-19.
-        log.warning("model_resolver.load_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("model_resolver.load_failed", tenant_id=str(tenant_id), error=exc)
         return {}
 
     bindings: dict[str, ModelBinding] = {}
@@ -580,7 +581,7 @@ async def get_catalog_snapshot(*, force: bool = False) -> CatalogSnapshot:
             _snapshot = await _load_snapshot_from_db()
             _snapshot_at = time.monotonic()
         except Exception as exc:
-            log.error("model_resolver.catalog_load_failed", error=str(exc), stale=bool(_snapshot))
+            log.error("model_resolver.catalog_load_failed", error=exc, stale=bool(_snapshot))
             if _snapshot is None:
                 raise
         return _snapshot
@@ -835,12 +836,44 @@ class ClassifyResult(BaseModel):
     complexity: Literal["low", "medium", "high"]
     language: str = Field(min_length=2, max_length=8)
     intents: int = Field(ge=1, le=5)
+    #: Spec 102 (requisito 4, D2): el turno solo cierra y no hay nada pendiente. Fuera del
+    #: esquema de hoy (con el silencio en ``off`` la petición no cambia); lo pide
+    #: :class:`ClassifySilenceResult`. Lo que no sea exactamente ``true`` es ``False``:
+    #: un ``silent`` roto nunca le cuesta la intención al turno (4.4, 4.5).
+    silent: SkipJsonSchema[bool] = False
+
+    @field_validator("silent", mode="before")
+    @classmethod
+    def _only_true(cls, value: Any) -> bool:
+        return value is True
+
+
+def _every_property_required(schema: dict[str, Any]) -> None:
+    """La salida estricta de OpenAI rechaza una propiedad que no esté en ``required``, y
+    un campo con valor por defecto sale de ahí: aquí vuelve a entrar, sin el defecto."""
+    properties = schema.get("properties") or {}
+    for prop in properties.values():
+        prop.pop("default", None)
+    schema["required"] = list(properties)
+
+
+class ClassifySilenceResult(ClassifyResult):
+    """Spec 102 (D2): la clasificación tipada cuando el modo del silencio no es ``off``.
+    Declara ``silent`` en el esquema, obligatorio; al leer, si falta, es ``False``."""
+
+    model_config = ConfigDict(
+        extra="forbid", frozen=True, json_schema_extra=_every_property_required
+    )
+
+    silent: bool = False
 
 
 #: El esquema para la salida estructurada estricta. ``strict`` en OpenAI pide
 #: todas las propiedades requeridas y ``additionalProperties: false``: la
 #: configuración del modelo lo da.
 CLASSIFY_SCHEMA: dict[str, Any] = ClassifyResult.model_json_schema()
+#: Spec 102: el mismo, con ``silent``.
+CLASSIFY_SILENCE_SCHEMA: dict[str, Any] = ClassifySilenceResult.model_json_schema()
 
 
 def parse_classification(raw: str) -> ClassifyResult | None:
@@ -922,7 +955,7 @@ async def load_route_facts(
                 await apply_partner_to_session(session, partner_id)
                 allowed = await read_allowlist(session, partner_id) or None
     except Exception as exc:
-        log.warning("model_resolver.facts_unreadable", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("model_resolver.facts_unreadable", tenant_id=str(tenant_id), error=exc)
         return RouteFacts.unreadable()
     return RouteFacts(
         eu_only=bool(row.eu_only) if row is not None else False,
@@ -953,10 +986,12 @@ __all__ = [
     "CATALOG_TTL_S",
     "CHAIN_LENGTH",
     "CLASSIFY_SCHEMA",
+    "CLASSIFY_SILENCE_SCHEMA",
     "ESCALATION_WINDOW_S",
     "PINNED_BASE_PROFILE",
     "PIN_MIN_TTL_S",
     "ClassifyResult",
+    "ClassifySilenceResult",
     "EscalationResult",
     "EscalationVerdict",
     "ModelBinding",

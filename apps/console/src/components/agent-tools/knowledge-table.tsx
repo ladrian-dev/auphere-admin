@@ -38,7 +38,9 @@ import {
   uploadKnowledgeAction,
 } from "@/app/(console)/clients/[ref]/knowledge/actions";
 import { useLocale, useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import { KNOWLEDGE_MAX_UPLOAD_BYTES, type KnowledgeDocumentOut, type KnowledgeListOut } from "@/lib/backend/agent-tools-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { knowledgeErrorKey, knowledgeStatusTone, knowledgeUsageRatio } from "./lib";
 import { uploadCap } from "@/lib/upload-limits";
@@ -85,14 +87,17 @@ export function KnowledgeTable({ refId, data, canWrite, actions, emptyCopy, laye
   const ratio = knowledgeUsageRatio(data.indexed_chars, data.prompt_char_cap);
   const over = data.indexed_chars > data.prompt_char_cap && data.prompt_char_cap > 0;
   // Las fuentes de un cliente se recuperan durante 10 minutos; las de la Guía, no.
-  const restore = actions ? actions.restore : (b: { id: string }) => restoreKnowledgeAction({ ref: refId, id: b.id });
+  // Las de la Guía llegan por props: se asientan aquí, como las propias (AU-5).
+  const injectedRestore = actions?.restore;
+  const restore = actions
+    ? injectedRestore && ((b: { ref?: string; id: string }) => settleAction(injectedRestore(b)))
+    : (b: { id: string }) => settleAction(restoreKnowledgeAction({ ref: refId, id: b.id }));
 
   function reindex(doc: KnowledgeDocumentOut) {
     startTransition(async () => {
-      const res = await (actions?.reindex ?? ((b) => reindexKnowledgeAction({ ref: refId, id: b.id })))(
-        { ref: refId, id: doc.id },
-      );
-      if (!res.ok) return void toast.error(res.message);
+      const one = { ref: refId, id: doc.id };
+      const res = actions ? await settleAction(actions.reindex(one)) : await settleAction(reindexKnowledgeAction(one));
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(t("knowledge.reindexed", { title: doc.title }));
       router.refresh();
     });
@@ -100,10 +105,9 @@ export function KnowledgeTable({ refId, data, canWrite, actions, emptyCopy, laye
   async function confirmDelete() {
     if (!deleting) return;
     const doc = deleting;
-    const res = await (actions?.remove ?? ((b) => deleteKnowledgeAction({ ref: refId, id: b.id })))(
-      { ref: refId, id: doc.id },
-    );
-    if (!res.ok) return void toast.error(res.message);
+    const one = { ref: refId, id: doc.id };
+    const res = actions ? await settleAction(actions.remove(one)) : await settleAction(deleteKnowledgeAction(one));
+    if (!res.ok) return void toast.error(actionErrorText(res, t));
     if (restore) {
       toast.success(t("knowledge.deleted.undo", { title: doc.title }), {
         action: { label: t("knowledge.undo"), onClick: () => undo(doc) },
@@ -116,7 +120,7 @@ export function KnowledgeTable({ refId, data, canWrite, actions, emptyCopy, laye
     if (!restore) return;
     startTransition(async () => {
       const res = await restore({ ref: refId, id: doc.id });
-      if (!res.ok) return void toast.error(res.code === "undo_window_closed" ? t("knowledge.undo.closed") : res.message);
+      if (!res.ok) return void toast.error(res.code === "undo_window_closed" ? t("knowledge.undo.closed") : actionErrorText(res, t));
       toast.success(t("knowledge.restored", { title: doc.title }));
       router.refresh();
     });
@@ -287,8 +291,8 @@ function UploadForm({ refId, upload }: { refId: string; upload?: KnowledgeTableA
     setError(null);
     fd.set("ref", refId);
     startTransition(async () => {
-      const res = await (upload ?? uploadKnowledgeAction)(fd);
-      if (!res.ok) return void toast.error(res.status === 413 ? t("knowledge.upload.tooLarge") : res.message);
+      const res = await settleAction((upload ?? uploadKnowledgeAction)(fd));
+      if (!res.ok) return void toast.error(res.status === 413 ? t("knowledge.upload.tooLarge") : actionErrorText(res, t));
       toast.success(t("knowledge.upload.done", { title: res.data.title }));
       formRef.current?.reset();
       router.refresh();
@@ -339,8 +343,8 @@ function UrlForm({ refId, addUrl, variant = "default" }: { refId: string; addUrl
     if (!/^https?:\/\/\S{3,}$/.test(url.trim())) return void setError(t("knowledge.url.invalid"));
     setError(null);
     startTransition(async () => {
-      const res = await (addUrl ?? addKnowledgeUrlAction)({ ref: refId, url: url.trim(), title: title.trim() || undefined });
-      if (!res.ok) return void toast.error(res.message);
+      const res = await settleAction((addUrl ?? addKnowledgeUrlAction)({ ref: refId, url: url.trim(), title: title.trim() || undefined }));
+      if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(t("knowledge.url.done", { title: res.data.title }));
       setUrl("");
       setTitle("");
@@ -439,10 +443,10 @@ function PlaybookUpload({ upload }: { upload?: KnowledgeTableActions["upload"] }
     if (title.trim()) fd.set("title", title.trim());
     setSending(file.name);
     startTransition(async () => {
-      const res = await (upload ?? uploadKnowledgeAction)(fd);
+      const res = await settleAction((upload ?? uploadKnowledgeAction)(fd));
       setSending(null);
       if (inputRef.current) inputRef.current.value = "";
-      if (!res.ok) return void toast.error(res.status === 413 ? t("knowledge.upload.tooLarge") : res.message);
+      if (!res.ok) return void toast.error(res.status === 413 ? t("knowledge.upload.tooLarge") : actionErrorText(res, t));
       toast.success(t("knowledge.upload.done", { title: res.data.title }));
       setTitle("");
       router.refresh();

@@ -20,7 +20,7 @@ resource "aws_ecs_task_definition" "migrate" {
   # evita un quinto rol para una task efímera.
   task_role_arn = aws_iam_role.task["api"].arn
 
-  container_definitions = jsonencode([
+  container_definitions = jsonencode(concat([
     {
       name        = "migrate"
       image       = local.images.api
@@ -28,16 +28,11 @@ resource "aws_ecs_task_definition" "migrate" {
       command     = ["/app/apps/api/scripts/release.sh"]
       environment = local.common_env
       secrets     = local.secrets
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.migrate.name
-          "awslogs-region"        = var.region
-          "awslogs-stream-prefix" = "migrate"
-        }
-      }
+      # Spec 099: ``awslogs``, o el enrutador con ``log_router_enabled``. Con
+      # dos contenedores, los despliegues leen el código de salida por nombre.
+      logConfiguration = local.log_configuration["migrate"]
     }
-  ])
+  ], local.log_router_containers["migrate"]))
 
   runtime_platform {
     operating_system_family = "LINUX"

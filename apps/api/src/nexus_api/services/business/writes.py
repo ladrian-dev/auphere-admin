@@ -230,7 +230,7 @@ async def _safe(fn: Callable[[], Awaitable[None]]) -> None:
     try:
         await fn()
     except Exception as exc:  # lo escrito ya está; un aviso que falla no lo deshace
-        log.warning("business.after_commit_failed", error=type(exc).__name__)
+        log.warning("business.after_commit_failed", error_kind=type(exc).__name__)
 
 
 def after_commit(session: AsyncSession, fn: Callable[[], Awaitable[None]]) -> None:

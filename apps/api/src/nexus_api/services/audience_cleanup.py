@@ -142,7 +142,7 @@ async def run(factory: async_sessionmaker[AsyncSession], *, apply: bool = False)
             log.error(
                 "inbox.audience_cleanup.tenant_failed",
                 tenant_id=str(tenant_id),
-                error=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
             continue
         summary.add(report)

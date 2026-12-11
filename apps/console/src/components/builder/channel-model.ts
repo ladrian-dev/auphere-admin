@@ -11,6 +11,8 @@ import type {
   Recipient,
 } from "@/lib/backend/channel-config-types";
 
+import { ESCALATION_TEMPLATE } from "./escalation-template";
+
 /**
  * Spec 047 (historias 10 y 11; T111, T112, T114 y T115) — los canales de un
  * agente sin pintar nada: el texto de su estado visible (`events.md` §1.2, el
@@ -172,8 +174,11 @@ export function draftProblem(t: T, draft: ChannelConfigIn): { section: "audience
   return null;
 }
 
-export function emptyRecipient(): Recipient {
-  return { name: "", via: "whatsapp", phone_e164: "", email: null, client_user_id: null };
+/** Spec 095 (5.1): en Instagram y Messenger no hay número desde el que avisar por WhatsApp. */
+export function emptyRecipient(social = false): Recipient {
+  return social
+    ? { name: "", via: "email", phone_e164: null, email: "", client_user_id: null }
+    : { name: "", via: "whatsapp", phone_e164: "", email: null, client_user_id: null };
 }
 
 // ── los errores de la API al guardar (contracts/console-api.md §9) ──────────
@@ -233,6 +238,9 @@ export function fixLink(fix: string | null, targets: FixTargets): { href: string
       return targets.balance ? { href: targets.balance, label: "builder.channel.fix.assign_balance" } : null;
     case "add_recipient":
       return { href: targets.recipients, label: "builder.channel.fix.add_recipient" };
+    // Spec 095 (2.5): la misma acción que la alerta, que vive en la sección de escalado.
+    case "create_escalation_template":
+      return { href: targets.recipients, label: "builder.channel.fix.create_escalation_template" };
     default:
       return null;
   }
@@ -260,8 +268,9 @@ export function checkText(t: T, check: ChannelCheck): string {
     case "agent_not_published":
     case "bag_empty":
     case "audience_admin_only_template":
-    case "escalation_template_missing":
       return t(`builder.channel.check.${check.code}` as MessageKey);
+    case "escalation_template_missing":
+      return t("builder.channel.check.escalation_template_missing", { name: ESCALATION_TEMPLATE });
     default:
       return t("builder.channel.check.unknown", { code: check.code });
   }

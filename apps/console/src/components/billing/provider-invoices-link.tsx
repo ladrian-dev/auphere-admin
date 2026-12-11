@@ -24,6 +24,7 @@ import { Button } from "@nexus/ui";
 
 import { openPortalAction } from "@/app/(console)/billing/actions";
 import { useT } from "@/i18n/client";
+import { settleAction } from "@/lib/settle-action";
 
 export function ProviderInvoicesLink({ hasSubscription }: { hasSubscription: boolean }) {
   const t = useT();
@@ -34,7 +35,7 @@ export function ProviderInvoicesLink({ hasSubscription }: { hasSubscription: boo
 
   function open() {
     start(async () => {
-      const res = await openPortalAction();
+      const res = await settleAction(openPortalAction());
       if (!res.ok) {
         toast.error(t("membership.error.unavailable"));
         return;

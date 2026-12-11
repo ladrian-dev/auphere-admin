@@ -64,4 +64,33 @@ describe("SlidingLens (spec 070)", () => {
     expect(container.querySelector<HTMLElement>("[data-slot=lens]")!.style.opacity).toBe("0");
     expect(getByTestId("list")).not.toHaveAttribute("data-lens-ready");
   });
+
+  // AU-3 (2026-12-04): tras pasar por una pantalla que no está en el lateral
+  // (Soporte, Equipo…), al volver la lente se veía sin `data-lens-ready` y,
+  // sin él, se pintaba encima del activo: una pastilla blanca sin nombre ni icono.
+  it("si el activo desaparece y vuelve, la lente vuelve a quedar debajo", async () => {
+    fakeRects();
+    // Un fotograma de verdad llega después de que `requestAnimationFrame` devuelva su id.
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      queueMicrotask(() => cb(0));
+      return 1;
+    });
+    const { rerender, getByTestId, container } = render(<Tabs active={1} />);
+    const lens = container.querySelector<HTMLElement>("[data-slot=lens]")!;
+    await act(async () => {
+      rerender(<Tabs active={-1} />);
+      await Promise.resolve();
+    });
+    expect(lens.style.opacity).toBe("0");
+    expect(getByTestId("list")).not.toHaveAttribute("data-lens-ready");
+    await act(async () => {
+      rerender(<Tabs active={0} />);
+      await Promise.resolve();
+    });
+    expect(lens.style.opacity).toBe("1");
+    expect(getByTestId("list")).toHaveAttribute("data-lens-ready");
+    // Vuelve en su sitio, sin viajar desde donde se ocultó.
+    expect(lens.style.transform).toBe("translate(10px, 0px)");
+    expect(lens.style.transition).toBe("");
+  });
 });

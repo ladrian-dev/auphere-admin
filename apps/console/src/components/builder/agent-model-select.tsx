@@ -11,6 +11,7 @@ import { useLocale, useT } from "@/i18n/client";
 import type { Locale, MessageKey } from "@/i18n/messages";
 import { actionErrorText } from "@/lib/action-error";
 import type { AgentModel, AgentModelOption, ModelEstimate } from "@/lib/backend/models";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 
@@ -21,8 +22,8 @@ export type AgentModelActions = {
 };
 
 const SERVER_ACTIONS: Required<AgentModelActions> = {
-  load: (body) => agentModelAction(body),
-  save: (body) => setAgentModelAction(body),
+  load: (body) => settleAction(agentModelAction(body)),
+  save: (body) => settleAction(setAgentModelAction(body)),
 };
 const NO_ACTIONS: AgentModelActions = {};
 

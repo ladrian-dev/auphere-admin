@@ -4,6 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { LocaleProvider } from "@/i18n/client";
 
+const refresh = vi.fn();
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh }),
+}));
+
 import { RouteError, ViewerKindProvider } from "../error-boundary";
 
 /** What Next puts in `error.message` in production: its own words, in English. */
@@ -29,6 +35,15 @@ describe("RouteError", () => {
     expect(document.body.textContent).not.toContain("https://");
     await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
     expect(reset).toHaveBeenCalled();
+  });
+
+  it("Reintentar asks the server again before drawing the screen (AU-5)", async () => {
+    refresh.mockClear();
+    const reset = view("partner", new Error("x"));
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(reset.mock.invocationCallOrder[0]!);
   });
 
   it("with a digest, nobody does: it is Next's sentence, in English", () => {

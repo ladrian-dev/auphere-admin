@@ -9,6 +9,7 @@ import { Button, EmptyState, ErrorState, Input, PageHeader, SegmentedControl, Sk
 import { listTicketsAction } from "@/app/(console)/soporte/actions";
 import { useLocale, useT } from "@/i18n/client";
 import type { TicketKind, TicketList, TicketListItem } from "@/lib/backend/support";
+import { settleAction } from "@/lib/settle-action";
 
 import { useSupport } from "./support-context";
 import { kindKey, statusKey, whenText } from "./support-words";
@@ -47,7 +48,7 @@ export function SupportList({ partnerName }: { partnerName: string }) {
 
   React.useEffect(() => {
     let alive = true;
-    void listTicketsAction(debounced ? { state, q: debounced } : { state }).then((res) => {
+    void settleAction(listTicketsAction(debounced ? { state, q: debounced } : { state })).then((res) => {
       if (!alive) return;
       setLoad(res.ok ? { state: "ok", data: res.data } : { state: "error" });
     });

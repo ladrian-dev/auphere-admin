@@ -24,6 +24,7 @@ import {
 import { createTicketAction } from "@/app/(dashboard)/tickets/actions";
 import type { AdminTicketCreate, AdminTicketOperator, TicketKind } from "@/lib/backend";
 import { BODY_MAX, KIND_WORD, TICKET_KINDS, TITLE_MAX } from "@/lib/tickets";
+import { settleAction } from "@/lib/settle-action";
 
 type Props = {
   partners: { id: string; name: string }[] | null;
@@ -83,7 +84,7 @@ export function NewTicketDialog({ partners, operators }: Props) {
     setBusy(true);
     setFailure(null);
     try {
-      const result = await createTicketAction(input);
+      const result = await settleAction(createTicketAction(input));
       if (!result.ok) {
         setFailure(result.error);
         return;

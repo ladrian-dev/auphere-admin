@@ -321,7 +321,8 @@ def test_the_payload_fills_model_days_percent_date_template_and_ticket() -> None
             ["whatsapp"],
             "falta conectar su número de WhatsApp",
             "Conectar WhatsApp",
-            "/clients/acme-01/channels",
+            # AU-8: el número se conecta en el agente; la lista de canales era la de antes.
+            "/clients/acme-01/agents",
         ),
         (
             ["quota", "whatsapp"],

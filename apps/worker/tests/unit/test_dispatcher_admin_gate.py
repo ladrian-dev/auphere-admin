@@ -3,7 +3,7 @@
 ``_sender_is_admin`` is the pure matcher behind
 ``policies.admin_access`` — when an agent is admin-only (cobranza_v1
 v2), only whitelisted phones get a reply; everyone else's inbound is
-persisted but silently skipped (``pipeline.skipped.not_admin``).
+persisted but silently skipped (``inbound.outcome`` gated, reason ``not_admin``).
 """
 
 from __future__ import annotations

@@ -17,6 +17,7 @@ import {
   FormMessage,
   Input,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { linkPartnerTenantAction } from "../../actions";
 
@@ -38,11 +39,11 @@ export function LinkTenantForm({ partnerId }: { partnerId: string }) {
   async function onSubmit(values: FormValues) {
     setSubmitting(true);
     try {
-      const result = await linkPartnerTenantAction(partnerId, {
+      const result = await settleAction(linkPartnerTenantAction(partnerId, {
         external_client_ref: values.external_client_ref,
         tenant_id: values.tenant_id,
         client_name: values.client_name || null,
-      });
+      }));
       if (!result.ok) {
         toast.error("No se pudo mapear", { description: result.error });
         return;

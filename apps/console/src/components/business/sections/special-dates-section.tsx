@@ -10,6 +10,7 @@ import { archiveSpecialDateAction, createSpecialDateAction } from "@/app/(consol
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { Location, SpecialDate, SpecialDateBody, SpecialDates } from "@/lib/backend/business-sections";
+import { settleAction } from "@/lib/settle-action";
 
 import type { DraftShift } from "./hours-model";
 import { ConflictNotice, SectionFrame, problemOf, type Result } from "./section-frame";
@@ -22,8 +23,8 @@ export type SpecialDatesActions = {
 };
 
 const SERVER_ACTIONS: SpecialDatesActions = {
-  create: (b) => createSpecialDateAction(b),
-  archive: (b) => archiveSpecialDateAction(b),
+  create: (b) => settleAction(createSpecialDateAction(b)),
+  archive: (b) => settleAction(archiveSpecialDateAction(b)),
 };
 
 function formatDate(iso: string, locale: string): string {

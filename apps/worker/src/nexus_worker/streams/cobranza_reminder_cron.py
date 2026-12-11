@@ -53,7 +53,6 @@ than a guess — see :mod:`nexus_api.services.channel_routing`.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
@@ -61,6 +60,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -180,17 +180,9 @@ async def run_cobranza_reminder_cron(
     ``policies.reminders.enabled``, fires the sweep when the tenant's LOCAL
     clock is at its configured hour — at most once per local day.
     """
-    log.info("cobranza_reminder_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            await _cron_pass(redis)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("cobranza_reminder_cron.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("cobranza_reminder_cron.stopped")
+    await run_periodic(
+        "cobranza-reminder-cron", tick_seconds, stop, lambda: _cron_pass(redis, stop=stop)
+    )
 
 
 def _reminders_policies_stmt() -> sa.Select[tuple[dict[str, Any]]]:
@@ -210,7 +202,9 @@ def _reminders_policies_stmt() -> sa.Select[tuple[dict[str, Any]]]:
     )
 
 
-async def _cron_pass(redis: Any, *, now: datetime | None = None) -> None:
+async def _cron_pass(
+    redis: Any, *, now: datetime | None = None, stop: asyncio.Event | None = None
+) -> dict[str, int]:
     """One sweep pass over every active tenant.
 
     The tenant list and the per-tenant config are read in SEPARATE sessions on
@@ -232,40 +226,43 @@ async def _cron_pass(redis: Any, *, now: datetime | None = None) -> None:
         ).all()
 
     now_utc = now or datetime.now(UTC)
-    for tenant_id, tenant_name, tz_name in tenants:
+    info = {tenant_id: (tenant_name, tz_name) for tenant_id, tenant_name, tz_name in tenants}
+
+    async def one(tenant_id: uuid.UUID) -> dict[str, int]:
+        tenant_name, tz_name = info[tenant_id]
         async with sm() as session, tenant_scoped_session(session, tenant_id):
             policies = await session.scalar(_reminders_policies_stmt())
         config = ReminderConfig((policies or {}).get("reminders"))
         if not config.enabled:
-            continue
+            return {}
         local = now_utc.astimezone(_zone(tz_name))
         if local.hour != config.hour_local:
-            continue
+            return {}
         if not await _claim_local_day(redis, tenant_id, local.date()):
-            continue
-        try:
-            result = await send_due_reminders_for_tenant(
-                tenant_id,
-                tenant_name or "",
-                today=local.date(),
-                config=config,
-                source="cron",
-            )
-        except Exception as exc:
-            log.error(
-                "cobranza_reminder_cron.tenant_failed",
-                tenant_id=str(tenant_id),
-                error=f"{type(exc).__name__}: {exc}",
-            )
-            continue
+            return {}
+        result = await send_due_reminders_for_tenant(
+            tenant_id,
+            tenant_name or "",
+            today=local.date(),
+            config=config,
+            source="cron",
+        )
+        # Spec 096 (research R15, nota 8): el resultado de un negocio, no el
+        # cierre de la pasada (``cron.run_complete``).
         log.info(
-            "cobranza_reminder_cron.swept",
+            "cobranza_reminder_cron.tenant",
             tenant_id=str(tenant_id),
             local_day=local.date().isoformat(),
             status=result.get("status"),
             queued=result.get("queued"),
             deferred=result.get("deferred"),
         )
+        return {"swept": 1}
+
+    # Un negocio que falla (también al leer su política) no corta la pasada de
+    # los demás: ``cobranza_reminder_cron.tenant_failed``.
+    swept: dict[str, int] = await each_tenant("cobranza-reminder-cron", info, one, stop=stop)
+    return swept
 
 
 async def _claim_local_day(redis: Any, tenant_id: uuid.UUID, local_day: date) -> bool:
@@ -282,7 +279,7 @@ async def _claim_local_day(redis: Any, tenant_id: uuid.UUID, local_day: date) ->
         log.warning(
             "cobranza_reminder_cron.day_marker_unavailable",
             tenant_id=str(tenant_id),
-            error=str(exc),
+            error=exc,
         )
         return True
     return bool(claimed)
@@ -351,8 +348,8 @@ async def send_due_reminders_for_tenant(
             log.warning(
                 "cobranza_reminder.channel_unresolved",
                 tenant_id=str(tenant_id),
-                reason=exc.reason,
-                detail=str(exc),
+                reason=exc.code,
+                error=exc,
             )
             return {
                 "status": "no_channel" if exc.reason == "whatsapp_not_connected" else exc.reason,
@@ -430,7 +427,7 @@ async def _approved_templates(session: AsyncSession) -> set[str]:
     try:
         templates, _waba = await fetch_templates(session)
     except Exception as exc:  # connector/credentials hiccup — skip this tick
-        log.warning("cobranza_reminder_cron.templates_unavailable", error=str(exc))
+        log.warning("cobranza_reminder_cron.templates_unavailable", error=exc)
         return set()
     wanted = {TEMPLATE_PROXIMO, TEMPLATE_VENCIDO}
     return {
@@ -604,7 +601,7 @@ async def _queue_reminder(
             "cobranza_reminder.skipped_opt_out",
             tenant_id=str(tenant_id),
             channel_id=str(channel.id),
-            account=account_id,
+            external_customer_id=account_id,
             stage=stage,
         )
         return None

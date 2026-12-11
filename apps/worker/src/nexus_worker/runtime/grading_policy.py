@@ -186,7 +186,7 @@ async def load_read_only_tools(*, force: bool = False) -> frozenset[str]:
         _read_only = frozenset(str(n) for n in names)
         _read_only_at = now
     except Exception as exc:
-        log.warning("grading_policy.read_only_catalog_failed", error=str(exc))
+        log.warning("grading_policy.read_only_catalog_failed", error=exc)
         return _read_only if _read_only is not None else frozenset()
     return _read_only
 

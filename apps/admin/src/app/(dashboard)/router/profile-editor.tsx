@@ -20,6 +20,7 @@ import {
   cn,
 } from "@nexus/ui";
 import type { RouterProfile } from "@/lib/backend-models";
+import { settleAction } from "@/lib/settle-action";
 
 import { saveProfileAction } from "./actions";
 import {
@@ -105,7 +106,7 @@ function ProfileForm({ profile, ceilings, deployments }: { profile: RouterProfil
     if (!checked.ok || next.reason) return;
     setPending(true);
     try {
-      const result = await saveProfileAction(profile.profile, { policy: checked.policy, reason: reason.trim() });
+      const result = await settleAction(saveProfileAction(profile.profile, { policy: checked.policy, reason: reason.trim() }));
       if (!result.ok) {
         setFailure(result.error);
         return;

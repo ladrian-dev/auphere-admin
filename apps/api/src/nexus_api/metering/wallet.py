@@ -501,7 +501,7 @@ async def read_wallet(partner_id: uuid.UUID) -> WalletSnapshot | None:
                 return None
             return _snapshot(row)
     except Exception as exc:
-        log.warning("wallet.unreadable", partner_id=str(partner_id), error=str(exc))
+        log.warning("wallet.unreadable", partner_id=str(partner_id), error=exc)
         return None
 
 
@@ -537,7 +537,7 @@ async def companion_allocation_remaining(partner_id: uuid.UUID, tenant_id: uuid.
             "wallet.allocation_unreadable",
             partner_id=str(partner_id),
             tenant_id=str(tenant_id),
-            error=str(exc),
+            error=exc,
         )
         return 0
 
@@ -592,7 +592,7 @@ async def allow_channel_turn(tenant_id: uuid.UUID) -> bool:
         async with sm() as session, session.begin():
             return await _turn_opens(session, tenant_id, honor_unlimited=True)
     except Exception as exc:
-        log.warning("wallet.channel_unreadable", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("wallet.channel_unreadable", tenant_id=str(tenant_id), error=exc)
         return False
 
 
@@ -680,7 +680,7 @@ async def quota_state(partner_id: uuid.UUID, tenant_ids: list[uuid.UUID]) -> dic
             for tid in tenant_ids
         }
     except Exception as exc:
-        log.warning("wallet.quota_state_unreadable", partner_id=str(partner_id), error=str(exc))
+        log.warning("wallet.quota_state_unreadable", partner_id=str(partner_id), error=exc)
         return dict.fromkeys(tenant_ids, True)
 
 
@@ -707,7 +707,7 @@ async def allocations_for(
             )
             return {tid: (_as_int(cap), _as_int(rem)) for tid, cap, rem in rows.all()}
     except Exception as exc:
-        log.warning("wallet.allocations_unreadable", partner_id=str(partner_id), error=str(exc))
+        log.warning("wallet.allocations_unreadable", partner_id=str(partner_id), error=exc)
         return {}
 
 
@@ -773,7 +773,7 @@ async def credit_burn(
             )
             return {tid: _as_int(total) for tid, total in rows.all()}
     except Exception as exc:
-        log.warning("wallet.burn_unreadable", partner_id=str(partner_id), error=str(exc))
+        log.warning("wallet.burn_unreadable", partner_id=str(partner_id), error=exc)
         return {}
 
 
@@ -1387,7 +1387,7 @@ async def debit_wallet(
             "wallet.debit_failed",
             partner_id=str(partner_id),
             key=idempotency_key,
-            error=str(exc),
+            error=exc,
         )
         raise
 

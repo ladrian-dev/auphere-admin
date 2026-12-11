@@ -82,8 +82,11 @@ function fold(s: string): string {
   }
 }
 
-function blank(): Pick<S["ThreadItemOut"], "comment" | "unsent" | "opted_out" | "delivery" | "failure_reason" | "kind" | "detail" | "media" | "text" | "direction"> {
-  return { comment: false, unsent: false, opted_out: false, delivery: null, failure_reason: null, kind: null, detail: null, media: null, text: null, direction: null };
+function blank(): Pick<
+  S["ThreadItemOut"],
+  "comment" | "unsent" | "opted_out" | "delivery" | "failure_reason" | "kind" | "detail" | "media" | "text" | "direction" | "deleted" | "edited" | "reactions"
+> {
+  return { comment: false, unsent: false, opted_out: false, delivery: null, failure_reason: null, kind: null, detail: null, media: null, text: null, direction: null, deleted: false, edited: false, reactions: [] };
 }
 
 export class Inbox {
@@ -134,7 +137,10 @@ export class Inbox {
         direction: out ? "outbound" : "inbound",
         author: this.author(line.from, seed.name),
         text: line.text ?? null,
-        media: line.media ? { kind: line.media.kind, filename: line.media.filename, transcript: line.media.transcript } : null,
+        format: line.media ? line.media.kind : "text",
+        media: line.media
+          ? { kind: line.media.kind, filename: line.media.filename, transcript: line.media.transcript, mime: line.media.mime ?? null, size_bytes: line.media.size_bytes ?? null, stored: true }
+          : null,
         delivery: out ? (line.delivery ?? "read") : null,
         failure_reason: line.failure ?? null,
         comment: line.comment ?? false,
@@ -248,7 +254,7 @@ export class Inbox {
       state,
       assignee: c.mine ? ME : null,
       last_message: last
-        ? { at: last.at, author: last.author ?? SYSTEM, has_media: last.media != null, preview: last.text ?? "" }
+        ? { at: last.at, author: last.author ?? SYSTEM, has_media: last.media != null, preview: last.text ?? "", format: last.format ?? null }
         : null,
       unread: c.unread,
       tags: [...c.tags],
@@ -450,7 +456,7 @@ export class Inbox {
     if (!this.window(c, now).open) throw refuse(409, "window_closed");
   }
 
-  private push(c: Conv, now: number, fields: Partial<S["ThreadItemOut"]>, key: string | null): { sent: S["SentOut"]; replay: boolean } {
+  private push(c: Conv, now: number, fields: Pick<Partial<S["ThreadItemOut"]>, "text" | "media" | "format">, key: string | null): { sent: S["SentOut"]; replay: boolean } {
     const seen = key ? c.sent.get(key) : undefined;
     if (seen) return { sent: seen, replay: true };
     this.canSend(c, now);
@@ -477,7 +483,7 @@ export class Inbox {
     const c = this.find(id);
     const kind = file.type === "application/pdf" ? "document" : "image";
     const filename = file.name ?? (kind === "image" ? "foto.jpg" : "documento.pdf");
-    return this.push(c, now, { media: { kind, filename, transcript: null } }, key);
+    return this.push(c, now, { format: kind, media: { kind, filename, transcript: null, mime: file.type, size_bytes: null, stored: true } }, key);
   }
 
   setTags(id: string, tags: readonly string[]): S["TagsOut"] {

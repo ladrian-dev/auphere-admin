@@ -10,6 +10,7 @@ import { historyAction, restoreVersionAction } from "@/app/(console)/clients/[re
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { HistoryEntry, RestoreResult } from "@/lib/backend/agent-quality-types";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { cleanActor, partKey } from "./quality-model";
@@ -21,8 +22,8 @@ export type HistoryActions = {
 };
 
 const SERVER_ACTIONS: HistoryActions = {
-  load: (body) => historyAction(body),
-  restore: (body) => restoreVersionAction(body),
+  load: (body) => settleAction(historyAction(body)),
+  restore: (body) => settleAction(restoreVersionAction(body)),
 };
 
 const STATUS_TONE: Record<string, "positive" | "info" | "muted"> = { active: "positive", staged: "info", archived: "muted" };

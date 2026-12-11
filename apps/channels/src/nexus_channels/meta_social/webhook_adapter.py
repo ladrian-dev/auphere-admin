@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from nexus_channels.base import (
     InboundMessage,
@@ -32,6 +33,8 @@ from nexus_channels.base import (
     MediaReference,
     ReactionPayload,
 )
+from nexus_channels.message_kinds import safe_url, unsupported_details
+from nexus_channels.meta_social.graph import ATTACHMENT_HOST_SUFFIXES
 
 PROVIDER_INSTAGRAM = "meta_instagram"
 PROVIDER_MESSENGER = "meta_messenger"
@@ -54,8 +57,13 @@ _ATTACHMENT_KINDS: dict[str, InboundMessageKind] = {
     "sticker": InboundMessageKind.STICKER,
     "animated_image": InboundMessageKind.IMAGE,
 }
+#: Spec 102 (1.1): adjuntos que son algo compartido (una publicación, un reel,
+#: un enlace). Se guarda la URL y no se abre.
+_SHARED_TYPES: frozenset[str] = frozenset({"share", "ig_reel", "reel", "ig_post", "fallback"})
+#: Spec 102: una mención en una historia del cliente.
+_STORY_MENTION = "story_mention"
 
-EventKind = Literal["message", "comment", "echo", "read", "deleted", "other"]
+EventKind = Literal["message", "comment", "echo", "read", "deleted", "edit", "other"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,12 +130,60 @@ def _messaging_event(item: dict[str, Any], *, provider: str, account_id: str) ->
     sender = str((item.get("sender") or {}).get("id") or "")
     received = _ts(item.get("timestamp"))
 
+    edit = item.get("message_edit")
+    if isinstance(edit, dict) and sender and sender != account_id and edit.get("mid"):
+        # Spec 102 (2.1): Instagram ``message_edit`` y Messenger ``message_edits``
+        # traen el mensaje editado y su texto nuevo. Se aplica sin turno.
+        target = str(edit["mid"])
+        num_edit = edit.get("num_edit")
+        return SocialEvent(
+            "edit",
+            provider,
+            account_id,
+            inbound=InboundMessage(
+                kind=InboundMessageKind.EDIT,
+                provider=provider,
+                provider_message_id=f"edit:{target}:{num_edit}"[:255],
+                provider_identifier=account_id,
+                sender_identifier=sender,
+                text=edit.get("text") if isinstance(edit.get("text"), str) else None,
+                raw_event_type="message_edit",
+                details={
+                    "target_provider_id": target,
+                    "num_edit": num_edit if isinstance(num_edit, int) else None,
+                },
+                received_at=received,
+            ),
+            detail=target,
+        )
+
     message = item.get("message")
     if isinstance(message, dict):
         if message.get("is_echo"):
             return SocialEvent("echo", provider, account_id, detail=message.get("mid"))
         if message.get("is_deleted"):
-            return SocialEvent("deleted", provider, account_id, detail=message.get("mid"))
+            # Spec 102 (2.5, 2.8): el borrado viaja a la cola con quien lo manda,
+            # y el worker lo aplica solo en la conversación de esa persona.
+            target = str(message.get("mid") or "")
+            if not sender or sender == account_id or not target:
+                return SocialEvent("other", provider, account_id, detail="deleted_without_sender")
+            return SocialEvent(
+                "deleted",
+                provider,
+                account_id,
+                inbound=InboundMessage(
+                    kind=InboundMessageKind.DELETE,
+                    provider=provider,
+                    provider_message_id=f"delete:{target}"[:255],
+                    provider_identifier=account_id,
+                    sender_identifier=sender,
+                    text=None,
+                    raw_event_type="is_deleted",
+                    details={"target_provider_id": target},
+                    received_at=received,
+                ),
+                detail=target,
+            )
         if not sender or sender == account_id or not message.get("mid"):
             return SocialEvent("other", provider, account_id, detail="message_without_sender")
         return SocialEvent(
@@ -157,6 +213,7 @@ def _messaging_event(item: dict[str, Any], *, provider: str, account_id: str) ->
                     kind="button", payload_id=payload_id[:255], title=postback.get("title")
                 ),
                 raw_event_type="postback",
+                details=_reply(payload_id[:255], postback.get("title"), "postback"),
                 received_at=received,
             ),
         )
@@ -177,6 +234,7 @@ def _messaging_event(item: dict[str, Any], *, provider: str, account_id: str) ->
                 sender_identifier=sender,
                 reaction=ReactionPayload(target_message_id=target, emoji=emoji),
                 raw_event_type="reaction",
+                details={"opens_turn": False},
                 received_at=received,
             ),
         )
@@ -186,6 +244,23 @@ def _messaging_event(item: dict[str, Any], *, provider: str, account_id: str) ->
     if isinstance(item.get("referral"), dict):
         return SocialEvent("other", provider, account_id, detail="referral")
     return SocialEvent("other", provider, account_id, detail=_first_key(item))
+
+
+def _story_media(url: str | None, text: str | None) -> MediaReference | None:
+    """Spec 103 (D8): el archivo de una historia, para la descarga de siempre
+    (``url:…``, como un adjunto). La URL del CDN caduca, así que la copia es lo
+    que queda. Solo ``https`` y solo hosts de Meta: otra URL se queda en los
+    datos y nunca se descarga."""
+    if not url:
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or parts.username or not host.endswith(ATTACHMENT_HOST_SUFFIXES):
+        return None
+    return MediaReference(provider_media_id=f"{URL_MEDIA_PREFIX}{url}"[:2000], caption=text)
 
 
 def _inbound_from_message(
@@ -215,6 +290,7 @@ def _inbound_from_message(
             ),
             context_message_id=context,
             raw_event_type="quick_reply",
+            details=_reply(str(quick["payload"])[:255], text, "quick_reply"),
             received_at=received,
         )
 
@@ -240,32 +316,73 @@ def _inbound_from_message(
                 received_at=received,
             )
 
-    if text:
+    def _message(
+        kind: InboundMessageKind,
+        raw_type: str,
+        details: Any,
+        media: MediaReference | None = None,
+    ) -> InboundMessage:
         return InboundMessage(
-            kind=InboundMessageKind.TEXT,
+            kind=kind,
             provider=provider,
             provider_message_id=mid,
             provider_identifier=account_id,
             sender_identifier=sender,
             text=text,
+            media=media,
             context_message_id=context,
-            raw_event_type="text",
+            raw_event_type=raw_type,
+            details=details,
             received_at=received,
         )
 
-    # Shares, reels, story mentions, templates: no text and nothing the
-    # pipeline can read. The agent sees ``[unsupported:<type>]`` and can say so.
+    # Spec 102 (1.1): la respuesta a una historia del negocio.
+    story = _dict(reply_to.get("story"))
+    if story:
+        url = safe_url(story.get("url"))
+        return _message(
+            InboundMessageKind.STORY,
+            "story_reply",
+            {"url": url, "relation": "reply"},
+            _story_media(url, text),
+        )
+
+    # Spec 102 (1.1): lo compartido y las menciones en historias, con su texto
+    # si lo trae. El modelo sigue leyendo el texto, o ``[unsupported:<tipo>]``.
+    for att in attachments:
+        att_type = str(att.get("type"))
+        url = safe_url(_dict(att.get("payload")).get("url"))
+        if att_type in _SHARED_TYPES:
+            return _message(
+                InboundMessageKind.SHARED, att_type, {"url": url, "platform_type": att_type}
+            )
+        if att_type == _STORY_MENTION:
+            return _message(
+                InboundMessageKind.STORY,
+                att_type,
+                {"url": url, "relation": "mention"},
+                _story_media(url, text),
+            )
+
+    if text and not attachments:
+        return _message(InboundMessageKind.TEXT, "text", None)
+
+    # Templates and anything else: nothing the pipeline can read. The agent sees
+    # its text, or ``[unsupported:<type>]``, and can say so. Spec 102 (1.4): a
+    # text that came with an unknown attachment no longer loses the attachment.
     att_type = str(attachments[0].get("type")) if attachments else "unknown"
-    return InboundMessage(
-        kind=InboundMessageKind.UNSUPPORTED,
-        provider=provider,
-        provider_message_id=mid,
-        provider_identifier=account_id,
-        sender_identifier=sender,
-        context_message_id=context,
-        raw_event_type=att_type,
-        received_at=received,
+    return _message(
+        InboundMessageKind.UNSUPPORTED, att_type, unsupported_details(att_type, None, message)
     )
+
+
+def _reply(reply_id: str, title: Any, source: str) -> dict[str, Any]:
+    """Spec 102: la opción que eligió el cliente (``interactive_reply``)."""
+    return {
+        "reply_id": reply_id,
+        "title": title if isinstance(title, str) else None,
+        "source": source,
+    }
 
 
 # ── changes[] ───────────────────────────────────────────────────────────────

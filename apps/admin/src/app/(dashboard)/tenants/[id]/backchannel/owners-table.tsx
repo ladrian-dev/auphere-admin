@@ -28,6 +28,7 @@ import type {
   deregisterOwnerAction,
   updateOwnerAction,
 } from "./actions";
+import { settleAction } from "@/lib/settle-action";
 
 type UpdateAction = typeof updateOwnerAction;
 type DeregisterAction = typeof deregisterOwnerAction;
@@ -105,12 +106,15 @@ function OwnerRow({
   function onChangeChannel(value: string) {
     const isDefault = !value || value === _SENTINEL_DEFAULT;
     startTransition(async () => {
-      const result = await updateAction(
-        tenantId,
-        owner.phone_e164,
-        isDefault
-          ? { clear_channel_id: true }
-          : { auphere_channel_id: value },
+      // Actions handed over as props: the lint rule cannot see them.
+      const result = await settleAction(
+        updateAction(
+          tenantId,
+          owner.phone_e164,
+          isDefault
+            ? { clear_channel_id: true }
+            : { auphere_channel_id: value },
+        ),
       );
       if (!result.ok) {
         toast.error("No se pudo actualizar el canal", {
@@ -124,9 +128,11 @@ function OwnerRow({
 
   function onToggleActive() {
     startTransition(async () => {
-      const result = await updateAction(tenantId, owner.phone_e164, {
-        active: !owner.active,
-      });
+      const result = await settleAction(
+        updateAction(tenantId, owner.phone_e164, {
+          active: !owner.active,
+        }),
+      );
       if (!result.ok) {
         toast.error(
           owner.active ? "No se pudo desactivar" : "No se pudo reactivar",
@@ -143,7 +149,7 @@ function OwnerRow({
       return;
     }
     startTransition(async () => {
-      const result = await deregisterAction(tenantId, owner.phone_e164);
+      const result = await settleAction(deregisterAction(tenantId, owner.phone_e164));
       if (!result.ok) {
         toast.error("No se pudo desregistrar", {
           description: result.error,

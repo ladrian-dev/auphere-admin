@@ -181,7 +181,6 @@ async def test_a_cached_turn_lands_on_otel_and_the_run_row(client, console_world
     Quitar ``record_llm_call`` del doble (o las columnas) pone este test
     en rojo. C3 no se toca: ``input_tokens`` de la fila sigue siendo cuota.
     """
-    from nexus_worker.runtime.companion.graph import COMPANION_ROLE
     from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
     from nexus_api.core import otel_metrics
@@ -222,7 +221,7 @@ async def test_a_cached_turn_lands_on_otel_and_the_run_row(client, console_world
     data = reader.get_metrics_data()
     assert data is not None
     token_points = []
-    roles: set[str] = set()
+    call_labels: list[dict[str, object]] = []
     for rm in data.resource_metrics:
         for sm in rm.scope_metrics:
             for metric in sm.metrics:
@@ -230,11 +229,12 @@ async def test_a_cached_turn_lands_on_otel_and_the_run_row(client, console_world
                     token_points.extend(metric.data.data_points)
                 if metric.name == "llm_call_ms":
                     for pt in metric.data.data_points:
-                        roles.add(str(pt.attributes.get("role")))
+                        call_labels.append(dict(pt.attributes or {}))
     by_type = {pt.attributes["type"]: pt.value for pt in token_points}
     assert by_type.get("cache_read") == 8_000
     assert by_type.get("cache_write") == 500
-    assert COMPANION_ROLE in roles
+    # Spec 099: la latencia va por proveedor, sin el papel del modelo.
+    assert call_labels and all("role" not in c and "provider" in c for c in call_labels)
     for pt in token_points:
         assert "partner" not in (pt.attributes or {})
 

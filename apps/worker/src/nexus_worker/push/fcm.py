@@ -94,7 +94,7 @@ class FcmClient:
                     url, json=message, headers={"Authorization": f"Bearer {token}"}
                 )
             except httpx.HTTPError as exc:
-                log.warning("push.fcm.network", error=str(exc))
+                log.warning("push.fcm.network", error=exc)
                 return SendResult(outcome="retry", error_code="network")
             if resp.status_code == 200:
                 return SendResult(outcome="sent", provider_message_id=resp.json().get("name"))

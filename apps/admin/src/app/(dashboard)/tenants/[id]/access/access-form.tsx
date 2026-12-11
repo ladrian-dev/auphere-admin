@@ -14,6 +14,7 @@ import type {
   ClientReservasOut,
   ReservasMode,
 } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { setAccessAction } from "./actions";
 import {
@@ -108,7 +109,7 @@ export function AccessForm({ tenantId, access }: { tenantId: string; access: Cli
   }
 
   async function send(onLive?: "cancel_and_notify") {
-    const res = await setAccessAction(tenantId, body(onLive));
+    const res = await settleAction(setAccessAction(tenantId, body(onLive)));
     if (!res.ok) {
       // Someone booked since the page loaded: the same choice, with the API's count.
       if (res.code === "live_reservations") {

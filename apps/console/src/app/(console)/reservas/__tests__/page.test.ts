@@ -78,6 +78,16 @@ describe("Reservas · what the page reads", () => {
     expect(init.data?.bookings).not.toBeNull();
   });
 
+  it("Aforo's Ajustes read the blocks the API serves at once: 62 days, both ends included", async () => {
+    // The lite's `GET /blocks` refuses `(to − from) ≥ 62` with a 422: with 90 days, every
+    // client in Aforo saw Ajustes as «Parte de la información no se pudo cargar».
+    api.reservasSettings.mockResolvedValue(capacitySettings());
+    const init = await initial({ tab: "settings" });
+    const [from, to] = api.reservasBlocks.mock.calls[0] ?? [];
+    expect((Date.parse(to) - Date.parse(from)) / 86_400_000).toBe(61);
+    expect(init.errors).toEqual([]);
+  });
+
   it("the waitlist tab still reads the running and the recent ones", async () => {
     await initial({ tab: "waitlist" });
     expect(api.reservasOffers.mock.calls.map((c) => c[0])).toEqual(["running", "recent"]);

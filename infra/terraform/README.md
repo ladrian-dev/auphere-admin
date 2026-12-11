@@ -10,7 +10,13 @@ bootstrap/          Estado remoto (S3 + DynamoDB) y ECR compartido. Estado LOCAL
 10-data/            Aurora PG Serverless v2 (pgvector), ElastiCache Valkey, S3+CloudFront, Secrets Manager.
 20-services/        ECS Fargate: cluster, ALB, task definitions, servicios, autoescalado, task de migración.
 30-observability/   SNS + alarmas CloudWatch (ALB, colas, Aurora, Valkey).
+50-datadog/         Datadog (spec 099): índices, pipeline, escáner, métricas desde logs, archivo, integración con AWS y Firehose de Aurora.
 ```
+
+`50-datadog` es la excepción a los workspaces: tiene **uno solo**, `shared`,
+porque la org de Datadog es una para los dos entornos. Lo que va por entorno
+sale de `var.sending_environments` (`["staging"]` hasta el paso a `main`).
+Cómo se aplica y qué comprobar: [`docs/datadog.md`](../../docs/datadog.md).
 
 ## Orden de aplicación
 
@@ -120,12 +126,15 @@ en un commit aparte: hasta ese momento, prod sigue pidiendo la variable.
 - **La migración corre como task ECS previa al rollout** (`nexus-migrate`,
   definida en `20-services/migrate.tf`, ejecutada por CI). Exit != 0 aborta
   el deploy — mismo contrato que el `preDeployCommand` de Railway.
-- **Métricas custom para autoescalado** llegan a CloudWatch (namespace
-  `Nexus`) vía sidecar ADOT en cada task (OTLP → EMF). El runner escala por
-  `queue_oldest_pending_seconds`; egress por `outbound_pending_messages`,
-  que publica el sweep del dispatcher cada 30 s **sin dimensiones** (el
-  collector va con `NoDimensionRollup`, así que una etiqueta rompería la
-  política) apoyado en el índice parcial de la migración 0067.
+- **Métricas custom para autoescalado**: la app las publica en CloudWatch
+  (namespace `Nexus/Scaling`) con `PutMetricData` (spec 099, T024; ya no hay
+  sidecar ADOT), **siempre con la dimensión `environment`**: staging y prod
+  comparten cuenta y región, y sin ella cada autoescalado leería la cola del
+  otro. El runner escala por `queue_oldest_pending_seconds` (`environment` y
+  `stream`); egress por `outbound_pending_messages` (solo `environment`; otra
+  etiqueta rompería la política), apoyado en el índice parcial de la
+  migración 0067. El resto de métricas de la app va a Datadog por OTLP
+  directo (`docs/datadog.md`).
 - **El cert del ALB se pide aquí pero se valida a mano** (`20-services/acm.tf`):
   el DNS de auphere.com no vive en esta cuenta. Primer apply → cert
   `PENDING_VALIDATION` + los CNAME en el output
@@ -177,7 +186,7 @@ ALTER ROLE nexus_reporting PASSWORD '<la del secreto>';
 
 Hasta ese momento la fuente de datos de Postgres da
 `password authentication failed` y los paneles de coste salen vacíos; los
-de CloudWatch y X-Ray funcionan igual, porque van por el rol IAM de la task.
+de CloudWatch funcionan igual, porque van por el rol IAM de la task.
 
 El DNS es manual (auphere.com no vive en esta cuenta): `CNAME`
 `grafana.<ws>.auphere.com` → el `alb_dns_name` de `20-services`. El cert

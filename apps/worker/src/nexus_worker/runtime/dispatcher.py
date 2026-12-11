@@ -65,6 +65,7 @@ from typing import Any
 import sqlalchemy as sa
 import structlog
 from nexus_api.core.admin_gate import admin_only_suppresses, audience_suppresses, sender_is_admin
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -73,16 +74,25 @@ from nexus_api.db.models import (
     Channel,
     ChannelStatus,
     Conversation,
+    ConversationStatus,
     Customer,
     Message,
+    MessageDirection,
     Tenant,
     TenantStatus,
 )
 from nexus_api.db.models.agent import AgentConfig, AgentConfigStatus
-from nexus_api.services import conversation_control, inbox_lifecycle, push_events, reception
+from nexus_api.services import (
+    agent_silence,
+    conversation_control,
+    inbox_lifecycle,
+    push_events,
+    reception,
+)
 from nexus_api.services.channel_config import gate_audience
-from nexus_api.services.channel_routing import config_agent_enabled, config_role
+from nexus_api.services.channel_routing import config_agent_enabled
 from nexus_api.services.inbox_stream import publish_inbox_event
+from nexus_channels.message_kinds import stored_kind
 from sqlalchemy.dialects.postgresql import JSONB
 
 from nexus_worker.metering.budget import evaluate as evaluate_budget
@@ -96,7 +106,7 @@ from nexus_worker.persistence.messages import (
     upsert_conversation_for_customer,
 )
 from nexus_worker.persistence.messages import upsert_customer as _upsert_customer
-from nexus_worker.runtime import turns
+from nexus_worker.runtime import message_changes, turns
 from nexus_worker.runtime.budget_gate import apply_hard_cutoff
 from nexus_worker.runtime.read_receipts import send_read_receipt
 from nexus_worker.runtime.state import new_state
@@ -255,6 +265,9 @@ class InboundEvent:
     # Spec 076 (requisito 1.1): the ad or post this person came from, already
     # filtered to the whitelist (``nexus_api.services.ad_referrals``).
     referral: dict[str, str] | None = None
+    # Spec 102 (1.1): the structured data of the message's kind
+    # (``data-model.md``). The customer's own data: never logged.
+    details: dict[str, Any] | None = None
 
 
 # ── 1. Guardar ────────────────────────────────────────────────────────────────
@@ -280,18 +293,109 @@ class AcceptedInbound:
 def _no_turn_reason(event: InboundEvent) -> str | None:
     if event.opted_out:
         return "opted_out"
+    if event.kind in message_changes.CHANGE_KINDS:
+        # Spec 102 (3.1): una edición o un borrado nunca abren turno.
+        return event.kind
     return "reaction" if event.reaction_target_wamid else None
 
 
+def _id(value: Any) -> str | None:
+    return str(value) if value is not None else None
+
+
+def _write_inbound_outcome(
+    *,
+    tenant_id: uuid.UUID,
+    message_id: Any,
+    outcome: str,
+    channel_id: uuid.UUID | None = None,
+    conversation_id: uuid.UUID | None = None,
+    turn_id: uuid.UUID | None = None,
+    agent_id: uuid.UUID | None = None,
+    provider: str | None = None,
+    reason: str | None = None,
+    waiting_reason: str | None = None,
+    has_target: bool | None = None,
+) -> None:
+    """Spec 096 (requisito 7.1): ``inbound.outcome``, el destino de un entrante
+    (contrato ``events.md`` §1). Uno por mensaje cada vez que se decide: un
+    turno que se reintenta lo vuelve a escribir con el mismo ``turn_id``.
+    Spec 102: ``has_target`` dice si una edición o un borrado encontraron su
+    original en la conversación."""
+    write = log.warning if outcome == "tenant_unknown" else log.info
+    write(
+        "inbound.outcome",
+        tenant_id=str(tenant_id),
+        message_id=_id(message_id),
+        channel_id=_id(channel_id),
+        conversation_id=_id(conversation_id),
+        turn_id=_id(turn_id),
+        agent_id=_id(agent_id),
+        provider=provider,
+        outcome=outcome,
+        reason=reason,
+        waiting_reason=waiting_reason,
+        has_target=has_target,
+    )
+
+
 _PRIOR_INBOUND_SQL = sa.text(
-    "SELECT id, conversation_id FROM messages "
+    "SELECT id, conversation_id, "
+    "COALESCE((details->>'opens_turn') = 'true', false) AS opens_turn FROM messages "
     "WHERE provider_message_id = :wamid AND direction = 'inbound' LIMIT 1"
 )
+
+
+async def _reaction_opens_turn(
+    session: Any, event: InboundEvent, conversation_id: uuid.UUID
+) -> bool:
+    """Spec 102 (3.2, D12): con el silencio en ``on``, una reacción al último mensaje
+    del agente abre turno, y el turno decide si responde. El último mensaje es la
+    última respuesta entera: el texto y su componente comparten ``turn_id``.
+    Retirar una reacción nunca abre turno."""
+    target = event.reaction_target_wamid
+    if not target or not (event.reaction_emoji or "").strip():
+        return False
+    if await agent_silence.current_mode() != "on":
+        return False
+    agent_rows = (
+        sa.select(Message.provider_message_id, Message.turn_id)
+        .where(Message.conversation_id == conversation_id)
+        .where(Message.direction == MessageDirection.OUTBOUND)
+        .where(Message.actor_kind == "agent")
+    )
+    latest = (
+        await session.execute(
+            agent_rows.order_by(Message.created_at.desc(), Message.id.desc()).limit(1)
+        )
+    ).first()
+    if latest is None:
+        return False
+    if latest.provider_message_id == target:
+        return True
+    if latest.turn_id is None:
+        return False
+    same_reply = agent_rows.where(Message.turn_id == latest.turn_id).where(
+        Message.provider_message_id == target
+    )
+    return bool(await session.scalar(sa.select(same_reply.exists())))
+
+
+def _story_media_kind(mime: str | None) -> str:
+    """Spec 103 (D8): una historia es una foto o un vídeo, y solo el mime de la
+    descarga dice cuál. Otro mime no se pinta como ninguno de los dos: queda como
+    archivo, que la Bandeja ofrece descargar."""
+    family = (mime or "").split("/", 1)[0].strip().lower()
+    return family if family in ("image", "video") else "document"
 
 
 async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
     """Guarda el entrante, sea cual sea el estado del cliente, del agente, del
     canal o de la bolsa (requisito 2.1). No decide nada más."""
+    if event.kind in message_changes.CHANGE_KINDS:
+        # Spec 102 (requisito 2): una edición o un borrado no son un mensaje
+        # nuevo. Ni acuse de lectura, ni descarga, ni conversación nueva.
+        return await _accept_change(event)
     # Lo primero: el acuse de lectura es cortesía y cuanto antes llegue,
     # mejor. Best-effort por contrato — no lanza, y un acuse perdido nunca
     # cuesta un turno.
@@ -309,10 +413,13 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
     # does not answer. Failure degrades to a text-only row (the agent asks
     # the customer to resend). Transcribing it — which costs — waits for the
     # turn, behind the gates.
+    media_kind = event.media_kind
     media_s3_key = event.media_s3_key
     media_mime = event.media_mime
     media_size_bytes = event.media_size_bytes
-    if event.media_provider_id and not media_s3_key and event.media_kind:
+    # Spec 103 (D8): la copia de una historia llega sin tipo de archivo.
+    story_copy = event.kind == "story" and not event.media_kind
+    if event.media_provider_id and not media_s3_key and (media_kind or story_copy):
         fetched = await fetch_inbound_media(
             tenant_id=event.tenant_id,
             channel_id=event.channel_id,
@@ -325,6 +432,8 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
             media_s3_key = fetched.s3_key
             media_mime = fetched.mime
             media_size_bytes = fetched.size_bytes
+            if story_copy:
+                media_kind = _story_media_kind(fetched.mime)
 
     sm = get_sessionmaker()
     async with sm() as session, tenant_scoped_session(session, event.tenant_id):
@@ -332,7 +441,14 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
         # ``tenants`` is global and reading it here keeps one transaction.
         known = await session.scalar(sa.select(Tenant.id).where(Tenant.id == event.tenant_id))
         if known is None:
-            log.warning("pipeline.skipped.tenant_unknown", tenant_id=str(event.tenant_id))
+            # Nada guardado: no hay ``message_id``.
+            _write_inbound_outcome(
+                tenant_id=event.tenant_id,
+                message_id=None,
+                outcome="tenant_unknown",
+                channel_id=event.channel_id,
+                provider=event.provider,
+            )
             return AcceptedInbound(event.tenant_id, event.channel_id, skipped="tenant_unknown")
 
         # The unique index on ``provider_message_id`` carries ``created_at``
@@ -343,13 +459,28 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
                 await session.execute(_PRIOR_INBOUND_SQL, {"wamid": event.provider_message_id})
             ).first()
             if prior is not None:
+                # Antes que «sin turno»: una baja o una reacción repetida es,
+                # ante todo, una entrega repetida.
+                _write_inbound_outcome(
+                    tenant_id=event.tenant_id,
+                    message_id=prior[0],
+                    outcome="duplicate",
+                    channel_id=event.channel_id,
+                    conversation_id=prior[1],
+                    provider=event.provider,
+                )
+                # Spec 102 (D12): una reacción que abrió turno lo vuelve a pedir. Lo dice
+                # la fila guardada, no el modo de ahora.
+                prior_no_turn = _no_turn_reason(event)
+                if prior_no_turn == "reaction" and prior[2]:
+                    prior_no_turn = None
                 return AcceptedInbound(
                     event.tenant_id,
                     event.channel_id,
                     conversation_id=prior[1],
                     message_id=prior[0],
                     duplicate=True,
-                    no_turn=_no_turn_reason(event),
+                    no_turn=prior_no_turn,
                 )
 
         customer = await _upsert_customer(
@@ -374,7 +505,7 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
             conversation_id=conversation.id,
             content=event.content,
             provider_message_id=event.provider_message_id,
-            media_kind=event.media_kind,
+            media_kind=media_kind,
             media_s3_key=media_s3_key,
             media_mime=media_mime,
             media_size_bytes=media_size_bytes,
@@ -384,6 +515,22 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
             context_message_id=event.context_message_id,
         )
         inbound_msg.origin = "customer"
+        # Spec 102 (1.1): the stored kind (``interactive`` → ``interactive_reply``;
+        # an unknown one leaves the column empty and never fails the save) and
+        # its data.
+        inbound_msg.kind = stored_kind(event.kind)
+        inbound_msg.details = event.details
+        no_turn = _no_turn_reason(event)
+        if no_turn == "reaction":
+            # Spec 102 (3.2, D12): la marca va en la fila, para la entrega repetida y
+            # para la toma del turno (``turns._UNTAKEN_SQL``).
+            opens = await _reaction_opens_turn(session, event, conversation.id)
+            inbound_msg.details = {**(event.details or {}), "opens_turn": opens}
+            if opens:
+                no_turn = None
+            else:
+                # Requisito 9.1: un mensaje sin respuesta dice por qué.
+                inbound_msg.no_reply_reason = "reaction"
         if event.referral and event.provider_message_id:
             # Spec 076 (requisito 1.1): the click, with the contact the server
             # resolved for this message (garantía 8) and the message's time.
@@ -424,7 +571,7 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
             event.channel_id,
             conversation_id=conversation.id,
             message_id=inbound_msg.id,
-            no_turn=_no_turn_reason(event),
+            no_turn=no_turn,
         )
         # Spec 049: Instagram / Messenger events carry no name; it is read
         # once per person, after this transaction (a Graph call). The picture
@@ -436,8 +583,152 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
         )
         customer_id = customer.id
 
+    if accepted.no_turn:
+        # Tras el commit: el mensaje ya está guardado.
+        _write_inbound_outcome(
+            tenant_id=event.tenant_id,
+            message_id=accepted.message_id,
+            outcome="no_turn",
+            channel_id=event.channel_id,
+            conversation_id=accepted.conversation_id,
+            provider=event.provider,
+            reason=accepted.no_turn,
+        )
+    if accepted.no_turn == "reaction":
+        # Spec 103 (1.5): la Bandeja abierta pinta la reacción sobre su mensaje, o
+        # la quita, sin recargar. Tras el commit y sin cuerpo, como una edición; la
+        # entrega repetida sale antes y no vuelve a avisar. La que abre turno avisa
+        # cuando su turno la toma (``message.new``).
+        assert accepted.conversation_id is not None
+        await publish_inbox_event(
+            None,
+            tenant_id=event.tenant_id,
+            event="conversation.updated",
+            conversation_id=accepted.conversation_id,
+        )
     if needs_profile and event.provider in _profile_fetchers:
         await fill_profile(event, customer_id=customer_id)
+    return accepted
+
+
+async def _accept_change(event: InboundEvent) -> AcceptedInbound:
+    """Spec 102 (requisito 2): aplica una edición o un borrado en la conversación
+    de quien lo manda (``message_changes``) y guarda su fila, sin turno."""
+    kind = event.kind
+    target_id = (event.details or {}).get("target_provider_id")
+    target_id = str(target_id) if target_id else None
+    has_target = False
+    stored_key: str | None = None
+    sm = get_sessionmaker()
+    async with sm() as session, tenant_scoped_session(session, event.tenant_id):
+        known = await session.scalar(sa.select(Tenant.id).where(Tenant.id == event.tenant_id))
+        if known is None:
+            _write_inbound_outcome(
+                tenant_id=event.tenant_id,
+                message_id=None,
+                outcome="tenant_unknown",
+                channel_id=event.channel_id,
+                provider=event.provider,
+            )
+            return AcceptedInbound(event.tenant_id, event.channel_id, skipped="tenant_unknown")
+        if event.provider_message_id:
+            prior = (
+                await session.execute(_PRIOR_INBOUND_SQL, {"wamid": event.provider_message_id})
+            ).first()
+            if prior is not None:
+                _write_inbound_outcome(
+                    tenant_id=event.tenant_id,
+                    message_id=prior[0],
+                    outcome="duplicate",
+                    channel_id=event.channel_id,
+                    conversation_id=prior[1],
+                    provider=event.provider,
+                )
+                return AcceptedInbound(
+                    event.tenant_id,
+                    event.channel_id,
+                    conversation_id=prior[1],
+                    message_id=prior[0],
+                    duplicate=True,
+                    no_turn=kind,
+                )
+        conversation = await message_changes.conversation_of(
+            session,
+            channel_id=event.channel_id,
+            user_id=event.user_id,
+            bsuid=event.customer_bsuid,
+            phone=event.customer_phone,
+        )
+        if conversation is None:
+            # Nadie con quien hablar todavía: no hay mensaje que cambiar ni
+            # conversación a la que colgar la fila. No se crea nada.
+            _write_inbound_outcome(
+                tenant_id=event.tenant_id,
+                message_id=None,
+                outcome="no_turn",
+                channel_id=event.channel_id,
+                provider=event.provider,
+                reason=kind,
+                has_target=False,
+            )
+            return AcceptedInbound(event.tenant_id, event.channel_id, no_turn=kind)
+        at = message_changes.now()
+        if target_id:
+            original = await message_changes.find_target(
+                session, conversation_id=conversation.id, target_provider_id=target_id
+            )
+            if original is not None:
+                has_target = True
+                if kind == "edit":
+                    message_changes.apply_edit(original, event.content, at=at)
+                else:
+                    stored_key = await message_changes.apply_delete(session, original, at=at)
+        row = message_changes.change_row(
+            tenant_id=event.tenant_id,
+            conversation_id=conversation.id,
+            kind=kind,
+            provider_message_id=event.provider_message_id,
+            target_provider_id=target_id,
+            has_target=has_target,
+        )
+        session.add(row)
+        await session.flush()
+        accepted = AcceptedInbound(
+            event.tenant_id,
+            event.channel_id,
+            conversation_id=conversation.id,
+            message_id=row.id,
+            no_turn=kind,
+        )
+    _write_inbound_outcome(
+        tenant_id=event.tenant_id,
+        message_id=accepted.message_id,
+        outcome="no_turn",
+        channel_id=event.channel_id,
+        conversation_id=accepted.conversation_id,
+        provider=event.provider,
+        reason=kind,
+        has_target=has_target,
+    )
+    if stored_key:
+        # El archivo del mensaje borrado (2.5): tras el commit, sin bloquear.
+        try:
+            from nexus_api.services.media_storage import get_media_storage
+
+            await get_media_storage().delete_object(stored_key)
+        except Exception as exc:
+            log.warning(
+                "inbound.deleted_media_not_removed",
+                tenant_id=str(event.tenant_id),
+                error_kind=type(exc).__name__,
+            )
+    assert accepted.conversation_id is not None
+    await publish_inbox_event(
+        None,
+        tenant_id=event.tenant_id,
+        event="conversation.updated",
+        conversation_id=accepted.conversation_id,
+    )
     return accepted
 
 
@@ -464,7 +755,9 @@ async def fill_profile(event: InboundEvent, *, customer_id: uuid.UUID) -> None:
             recipient=event.user_id, tenant_id=event.tenant_id, channel_id=event.channel_id
         )
     except Exception as exc:
-        log.info("pipeline.profile_unavailable", provider=event.provider, error=type(exc).__name__)
+        log.info(
+            "pipeline.profile_unavailable", provider=event.provider, error_kind=type(exc).__name__
+        )
         return
     if profile is None:
         return
@@ -606,7 +899,6 @@ async def money_and_model_gate(tenant_id: uuid.UUID) -> tuple[Gate | None, uuid.
     from nexus_api.metering.wallet import allow_channel_turn
 
     if not await allow_channel_turn(tenant_id):
-        log.info("pipeline.skipped.wallet_empty", tenant_id=str(tenant_id))
         return Gate("wallet_empty", "no_balance"), None
 
     from nexus_api.core.llm_proxy import (
@@ -625,10 +917,12 @@ async def money_and_model_gate(tenant_id: uuid.UUID) -> tuple[Gate | None, uuid.
             # configuración del despliegue. Tiene que verse en el log y en las
             # alarmas, y la conversación espera a una persona («Sin modelo
             # disponible») en vez de perderse.
+            # Spec 096: el destino del mensaje va en ``inbound.outcome``; esta
+            # línea es el detalle del error, y sigue en error.
             log.error(
-                "pipeline.skipped.llm_proxy_unavailable",
+                "llm_proxy.unavailable",
                 tenant_id=str(tenant_id),
-                reason=exc.reason,
+                error=exc,
             )
             return Gate(LLM_PROXY_UNAVAILABLE, "no_model"), partner_id
     return None, partner_id
@@ -747,6 +1041,11 @@ async def _load_turn(ref: turns.TurnRef) -> _Turn | None:
                 "media_filename": m.media_filename,
                 "media_transcript": m.media_transcript,
                 "provider_message_id": m.provider_message_id,
+                # Spec 102: el tipo y los datos, para los vetos del silencio y
+                # lo ilegible.
+                "kind": m.kind,
+                "details": m.details,
+                "reaction_emoji": m.reaction_emoji,
             }
             for m in rows
         ]
@@ -832,24 +1131,27 @@ _WAIT_SENT_SQL = sa.text(
 
 async def _apply_gate(
     turn: _Turn, gate: Gate, *, mark_waiting: bool = True, fresh: bool = True
-) -> None:
+) -> str | None:
     """Una puerta no deja contestar: el motivo, la Bandeja y los avisos.
 
     Todo lo de la base en una transacción; los avisos, después del commit
     (requisitos 2.3 a 2.5, ``contracts/events.md`` §3). ``fresh=False`` es un
     turno que ya se abrió (el modelo falló a mitad): sus mensajes ya están
     atendidos y publicados, y el contacto ya recibió la respuesta neutra.
+
+    Devuelve por qué espera la conversación al acabar, o ``None`` si no espera
+    a nadie (spec 096: el ``waiting_reason`` de ``inbound.outcome``). Lo dice la
+    conversación, no la marca: la marca solo sale cuando una espera empieza.
     """
     ref = turn.ref
     attended = fresh and gate.reason is not None and gate.reason != "out_of_audience"
     mark: inbox_lifecycle.WaitingMark | None = None
-    wait_sent = False
     left_wait = False
     sm = get_sessionmaker()
     async with sm() as session, tenant_scoped_session(session, ref.tenant_id):
         conversation = await session.get(Conversation, ref.conversation_id)
         if conversation is None:  # pragma: no cover - borrada a mitad de turno
-            return
+            return None
         rows = list(
             (
                 await session.execute(
@@ -914,30 +1216,13 @@ async def _apply_gate(
                 tool_calls=[],
                 actor_kind="system",
             )
-            wait_sent = True
+        waiting = (
+            conversation.waiting_reason
+            if conversation.status == ConversationStatus.ESCALATED
+            else None
+        )
         await session.flush()
 
-    for msg_row in turn.messages if fresh else []:
-        log.info(
-            "inbound.persisted",
-            tenant_id=str(ref.tenant_id),
-            agent_id=str(turn.agent_id) if turn.agent_id else None,
-            conversation_id=str(ref.conversation_id),
-            channel_id=str(turn.channel_id),
-            message_id=str(msg_row["id"]),
-            gate=gate.reason or gate.skipped,
-        )
-    log.info(
-        f"pipeline.skipped.{gate.skipped}",
-        tenant_id=str(ref.tenant_id),
-        conversation_id=str(ref.conversation_id),
-        turn_id=str(ref.turn_id),
-        reason=gate.reason,
-        channel_role=config_role(turn.channel_config)
-        if gate.skipped == "send_only_channel"
-        else None,
-        wait_message=wait_sent,
-    )
     if mark is not None:
         await inbox_lifecycle.announce_waiting(mark)
     if left_wait:
@@ -973,8 +1258,9 @@ async def _apply_gate(
             log.warning(
                 "pipeline.out_of_quota_notice_failed",
                 tenant_id=str(ref.tenant_id),
-                error=str(exc),
+                error=exc,
             )
+    return waiting
 
 
 async def _open_turn(turn: _Turn) -> None:
@@ -1004,15 +1290,6 @@ async def _open_turn(turn: _Turn) -> None:
         # Spec 056 (8.1): ya no espera; su aviso pasa a atendido, tras el commit.
         await inbox_lifecycle.mark_waiting_handled(ref.tenant_id, [ref.conversation_id])
     for msg_row in turn.messages:
-        log.info(
-            "inbound.persisted",
-            tenant_id=str(ref.tenant_id),
-            agent_id=str(turn.agent_id) if turn.agent_id else None,
-            conversation_id=str(ref.conversation_id),
-            channel_id=str(turn.channel_id),
-            message_id=str(msg_row["id"]),
-            gate="open",
-        )
         await publish_inbox_event(
             None,
             tenant_id=ref.tenant_id,
@@ -1039,6 +1316,14 @@ async def _process_media(turn: _Turn) -> dict[uuid.UUID, str]:
     for row in turn.messages:
         if not (row["media_kind"] and row["media_s3_key"]):
             continue
+        if row["media_kind"] == "sticker":
+            # Spec 102 (3.3): un sticker vale lo que un 👍. Describirlo no aporta
+            # y cuesta una llamada de visión: el modelo lo lee como ``[sticker]``.
+            continue
+        if row.get("kind") == "story":
+            # Spec 103 (D8): la copia de una historia es para la Bandeja. Ni visión
+            # ni transcripción ni ``media.<tipo>``: la 103 no añade modelo.
+            continue
         if row["media_transcript"]:
             # A retried turn: what the first attempt read, without paying again.
             header = _MEDIA_HEADERS.get(row["media_kind"], "[texto del documento]: ")
@@ -1062,7 +1347,7 @@ async def _process_media(turn: _Turn) -> dict[uuid.UUID, str]:
                 "pipeline.media_processor.failed",
                 tenant_id=str(turn.ref.tenant_id),
                 media_kind=row["media_kind"],
-                error=str(exc),
+                error=exc,
             )
         # One inbound attachment = one ``media.<kind>`` unit (+ seconds for
         # audio when the provider reported them), processed or not.
@@ -1093,12 +1378,138 @@ async def _process_media(turn: _Turn) -> dict[uuid.UUID, str]:
     return notes
 
 
+#: Spec 102 (D11): los adjuntos que se descargan y se leen (los stickers no se leen).
+_FILE_KINDS = frozenset({"audio", "image", "video", "document"})
+_PROCESSING_ERROR = "[media-processing-error]"
+
+
+def _asks(text: str) -> bool:
+    return "?" in text or "¿" in text
+
+
+def _caption(content: str) -> str:
+    """El texto que acompaña a un archivo: lo que va detrás de ``[media:<tipo>]``."""
+    if content.startswith("[media:"):
+        return content.split("]", 1)[1].strip() if "]" in content else ""
+    return content.strip()
+
+
+def content_facts(rows: list[dict[str, Any]], notes: dict[uuid.UUID, str]) -> dict[str, Any]:
+    """Spec 102 (4.5a y 8, D11): lo que el turno trae, leído de sus filas, sin modelo.
+
+    - ``media``: un archivo leído u otro dato nuevo que no es texto (ubicación,
+      contacto, respuesta a un botón, pedido, publicación o historia). Veta el
+      silencio. Un sticker o una reacción no lo son: valen lo que un 👍.
+    - ``question``: un texto con «?» o «¿». Veta el silencio.
+    - ``unreadable``: ``only`` si nada se pudo leer (lo no soportado, «ver una vez»,
+      un archivo sin descargar o que no se pudo leer), ``mixed`` si una parte sí, o
+      ``None``. El pie de un archivo se lee aunque el archivo no.
+    """
+    media = question = False
+    readable = unreadable = 0
+    for row in rows:
+        content = str(row.get("content") or "")
+        kind = row.get("kind")
+        media_kind = row.get("media_kind")
+        if kind == "reaction" or row.get("reaction_emoji") or content.startswith("[reaction:"):
+            readable += 1
+            continue
+        if kind == "sticker" or media_kind == "sticker":
+            readable += 1
+            continue
+        if kind == "unsupported" or content.startswith("[unsupported:"):
+            unreadable += 1
+            continue
+        # Spec 103 (D8): la copia de una historia no es un archivo que el turno lea;
+        # la historia se lee como en la 102, con copia o sin ella.
+        file_kind = media_kind if media_kind in _FILE_KINDS and kind != "story" else None
+        if file_kind is None and kind in _FILE_KINDS:
+            file_kind = kind
+        if file_kind is not None:
+            note = notes.get(row["id"]) or ""
+            if row.get("media_s3_key") and note and not note.startswith(_PROCESSING_ERROR):
+                readable += 1
+                media = True
+            else:
+                unreadable += 1
+            caption = _caption(content)
+            if caption:
+                readable += 1
+                question = question or _asks(caption)
+            continue
+        if kind not in (None, "text") or content.startswith(("[location:", "[contacts]")):
+            media = True
+        if content.strip():
+            readable += 1
+            question = question or _asks(content)
+    state: str | None = None
+    if unreadable:
+        state = "mixed" if readable else "only"
+    return {"media": media, "question": question, "unreadable": state}
+
+
+async def _unreadable_noticed(ref: turns.TurnRef) -> bool:
+    """Spec 102 (8.2): la última respuesta del agente ya fue el aviso de lo ilegible
+    y desde entonces el cliente no mandó nada legible (fuera de este turno)."""
+    sm = get_sessionmaker()
+    async with sm() as session, tenant_scoped_session(session, ref.tenant_id):
+        last = (
+            await session.execute(
+                sa.select(Message.created_at, Message.details)
+                .where(Message.conversation_id == ref.conversation_id)
+                .where(Message.direction == MessageDirection.OUTBOUND)
+                .where(Message.actor_kind == "agent")
+                .order_by(Message.created_at.desc(), Message.id.desc())
+                .limit(1)
+            )
+        ).first()
+        if last is None or (last.details or {}).get("notice") != "unreadable":
+            return False
+        readable_since = (
+            sa.select(Message.id)
+            .where(Message.conversation_id == ref.conversation_id)
+            .where(Message.direction == MessageDirection.INBOUND)
+            .where(Message.created_at > last.created_at)
+            .where(Message.id.not_in(ref.message_ids))
+            .where(Message.deleted_at.is_(None))
+            .where(Message.reaction_target_wamid.is_(None))
+            .where(
+                sa.func.coalesce(Message.kind, "").not_in(
+                    ("reaction", "edit", "delete", "unsupported")
+                )
+            )
+            .where(Message.content.not_like("[unsupported:%"))
+            .where(
+                ~sa.and_(
+                    sa.func.coalesce(Message.media_kind, "").in_(tuple(_FILE_KINDS)),
+                    Message.media_transcript.is_(None),
+                    Message.content.like("[media:%]"),
+                )
+            )
+        )
+        return not bool(await session.scalar(sa.select(readable_since.exists())))
+
+
+async def _turn_content(turn: _Turn, notes: dict[uuid.UUID, str]) -> dict[str, Any]:
+    """Spec 102: los hechos del turno y el modo del silencio, una vez por turno."""
+    facts = content_facts(turn.messages, notes)
+    if facts["unreadable"] == "only" and await _unreadable_noticed(turn.ref):
+        facts["unreadable"] = "repeat"
+    return {"mode": await agent_silence.current_mode(), **facts}
+
+
 def _user_message(turn: _Turn, notes: dict[uuid.UUID, str]) -> str:
     """Los mensajes de la ráfaga, en orden, cada uno con lo que se leyó de su
     adjunto. Es lo que el agente contesta, de una vez."""
     parts: list[str] = []
     for row in turn.messages:
         text = row["content"]
+        if row.get("media_kind") == "sticker":
+            # Spec 102 (3.3): sin descripción, lo que es.
+            text = text.replace("[media:sticker]", "[sticker]", 1) or "[sticker]"
+        elif text.startswith("[reaction:"):
+            # Spec 102 (3.2): la reacción que abrió turno, sin el id del mensaje.
+            text = f"[reaction:{row.get('reaction_emoji') or ''}]"
         note = notes.get(row["id"])
         parts.append(f"{text}\n{note}" if note else text)
     return "\n".join(p for p in parts if p)
@@ -1153,12 +1564,12 @@ async def run_turn(
                 conversation_id=str(conversation_id),
                 turn_id=str(ref.turn_id),
                 attempt=ref.attempt,
-                error=str(exc),
+                error=exc,
             )
             await turns.finish_turn(ref, state="failed", reason="provider_failure")
             loaded = await _load_turn(ref)
             if loaded is not None:
-                with turns.turn_scope(ref):
+                with turns.turn_scope(ref), tenant_log_scope(ref.tenant_id, loaded.channel_id):
                     await _apply_gate(loaded, Gate("turn_failed", "provider_failure"))
             return {
                 "failed": True,
@@ -1189,11 +1600,45 @@ def _skipped_payload(turn: _Turn, gate: Gate, **extra: Any) -> dict[str, Any]:
     return payload
 
 
+def _write_turn_outcomes(
+    turn: _Turn, outcome: str, *, reason: str | None = None, waiting_reason: str | None = None
+) -> None:
+    """``inbound.outcome`` de cada mensaje del turno (spec 096, requisito 7.1)."""
+    ref = turn.ref
+    for msg_row in turn.messages:
+        _write_inbound_outcome(
+            tenant_id=ref.tenant_id,
+            message_id=msg_row["id"],
+            outcome=outcome,
+            channel_id=turn.channel_id,
+            conversation_id=ref.conversation_id,
+            turn_id=ref.turn_id,
+            agent_id=turn.agent_id,
+            provider=turn.channel_provider,
+            reason=reason,
+            waiting_reason=waiting_reason,
+        )
+
+
 async def _run_claimed(ref: turns.TurnRef, *, pipeline: Any, provider: str) -> _Outcome:
     turn = await _load_turn(ref)
     if turn is None:
-        log.warning("pipeline.skipped.tenant_unknown", tenant_id=str(ref.tenant_id))
+        # El negocio o la conversación ya no están: sin canal ni turno que contar.
+        for message_id in ref.message_ids:
+            _write_inbound_outcome(
+                tenant_id=ref.tenant_id,
+                message_id=message_id,
+                outcome="tenant_unknown",
+                conversation_id=ref.conversation_id,
+            )
         return _Outcome({"skipped": "tenant_unknown"}, "gated", None)
+    # Spec 096 (2.1): desde aquí se sabe el canal, y va en toda línea del turno.
+    # El latido (``keep_alive``) se creó antes: lleva el negocio, no el canal.
+    with tenant_log_scope(ref.tenant_id, turn.channel_id):
+        return await _run_loaded(ref, turn, pipeline=pipeline, provider=provider)
+
+
+async def _run_loaded(ref: turns.TurnRef, turn: _Turn, *, pipeline: Any, provider: str) -> _Outcome:
     ref.agent_id = turn.agent_id
     if len(turn.messages) > 1:
         log.info(
@@ -1211,7 +1656,8 @@ async def _run_claimed(ref: turns.TurnRef, *, pipeline: Any, provider: str) -> _
     if gate is None:
         gate, partner_id = await money_and_model_gate(ref.tenant_id)
     if gate is not None:
-        await _apply_gate(turn, gate)
+        waiting = await _apply_gate(turn, gate)
+        _write_turn_outcomes(turn, "gated", reason=gate.skipped, waiting_reason=waiting)
         return _Outcome(_skipped_payload(turn, gate), "gated", gate.reason)
 
     # WP-20 — presupuesto, ANTES de abrir el turno: es el único punto en el
@@ -1230,9 +1676,13 @@ async def _run_claimed(ref: turns.TurnRef, *, pipeline: Any, provider: str) -> _
         warned = await apply_hard_cutoff(
             tenant_id=ref.tenant_id, conversation_id=ref.conversation_id, verdict=budget
         )
+        # La conversación espera por el propio corte (``turn_limit``), no por
+        # ``_apply_gate``.
+        _write_turn_outcomes(turn, "gated", reason=gate.skipped, waiting_reason=gate.reason)
         return _Outcome(_skipped_payload(turn, gate, handoff_sent=warned), "gated", gate.reason)
 
     await _open_turn(turn)
+    _write_turn_outcomes(turn, "turn")
     if partner_id is not None:
         from nexus_api.core.llm_proxy import llm_proxy_partner_scope
 
@@ -1278,7 +1728,9 @@ async def _handed_over(turn: _Turn) -> _Handover | None:
 
 async def _invoke(turn: _Turn, *, pipeline: Any, provider: str, budget: Any) -> _Outcome:
     ref = turn.ref
-    user_message = _user_message(turn, await _process_media(turn))
+    notes = await _process_media(turn)
+    user_message = _user_message(turn, notes)
+    turn_content = await _turn_content(turn, notes)
     # Bloque C — prepend the operator briefing (if any) so the LLM sees the
     # "what the human did while you were paused" context before the
     # customer's message. Delimited so the model never echoes it back.
@@ -1292,6 +1744,7 @@ async def _invoke(turn: _Turn, *, pipeline: Any, provider: str, budget: Any) -> 
         budget=budget,
         user_message=user_message,
         usage_key=str(ref.turn_id),
+        turn_content=turn_content,
     )
     # Spec 047 (requisito 53.2): si Recepción derivó, en este mismo turno
     # contesta el destino —mismo número, mismo hilo, mismo mensaje—, con su
@@ -1300,6 +1753,9 @@ async def _invoke(turn: _Turn, *, pipeline: Any, provider: str, budget: Any) -> 
     # ``MAX_HOPS`` pasadas más: la siguiente derivación ya la corta la
     # herramienta y pasa la conversación a una persona.
     for hop in range(1, reception.MAX_HOPS + 1):
+        if final.get("turn_hold"):
+            # Spec 102: el turno no guardó nada; no hay a quién derivar.
+            break
         handover = await _handed_over(turn)
         if handover is None:
             break
@@ -1313,6 +1769,8 @@ async def _invoke(turn: _Turn, *, pipeline: Any, provider: str, budget: Any) -> 
             user_message=user_message,
             usage_key=f"{ref.turn_id}:handoff:{hop}",
             addendum=handover.brief,
+            # Spec 102: una derivación siempre responde; lo ilegible, igual.
+            turn_content={**turn_content, "mode": "off"},
         )
     return await _close_turn(turn, final)
 
@@ -1326,10 +1784,12 @@ async def _run_graph(
     user_message: str,
     usage_key: str,
     addendum: str | None = None,
+    turn_content: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Una pasada del grafo con el agente de ``turn``. ``usage_key`` ancla la
     medición de la pasada; ``addendum``, lo que el agente lee antes del mensaje
-    (el resumen de Recepción en una derivación)."""
+    (el resumen de Recepción en una derivación); ``turn_content``, los hechos del
+    turno para el silencio y lo ilegible (spec 102)."""
     ref = turn.ref
     state = new_state(
         tenant_id=ref.tenant_id,
@@ -1337,12 +1797,14 @@ async def _run_graph(
         user_id=turn.user_id,
         conversation_id=ref.conversation_id,
         customer_id=turn.customer_id,
-        # The turn's id is its first message: what the history loader leaves
-        # out, and what anchors usage idempotency (``{turn}:{seq}:{meter}``)
-        # and the channel debit (``channel:{turn}``) across retries.
-        inbound_message_id=ref.turn_id,
+        # Spec 102 (D6): the turn's first message. On the normal path it is
+        # also the turn's id; a turn retaken after a discard carries a new id
+        # (usage idempotency and the ``channel:{turn}`` debit go by
+        # ``usage_key``), but its first message is the same.
+        inbound_message_id=ref.first_message_id,
         user_message=user_message,
         system_addendum=addendum,
+        turn_content=turn_content,
     )
     if turn.agent_id is not None:
         # Spec 030: the pipeline loads THIS agent's prompt, tools and version.
@@ -1401,15 +1863,50 @@ async def _run_graph(
                 ],
             }
         )
+    outcome, reason = _run_outcome(final)
+    hold = final.get("turn_hold") or {}
     log.info(
         "pipeline.run.done",
         tenant_id=str(ref.tenant_id),
         turn_id=str(ref.turn_id),
         intent=final.get("intent"),
         response_present=bool(final.get("response")),
+        outcome=outcome,
+        reason=reason,
+        # Spec 102: el contador de descartes seguidos, con ``discarded``.
+        **({"streak": hold["streak"]} if "streak" in hold else {}),
     )
     out: dict[str, Any] = final
     return out
+
+
+#: Spec 102: los finales en que ``checkpoint`` no guardó la respuesta. Ninguno
+#: pasa la conversación a una persona: no hay puerta que aplicar. ``silent``
+#: (fases 6 y 7): el turno no tenía que responder.
+_HELD_OUTCOMES = frozenset({"discarded", "gated_mid_turn", "silent"})
+#: El estado del registro del turno para cada final retenido.
+_HELD_STATES = {"discarded": "discarded", "gated_mid_turn": "gated", "silent": "done"}
+
+
+def _run_outcome(final: dict[str, Any]) -> tuple[str, str | None]:
+    """Cómo acabó una pasada del grafo: ``replied``, ``llm_failed`` o
+    ``handoff``, y el motivo con que la conversación pasa a una persona.
+
+    Requisito 1.5: el modelo (o su proveedor) falló sin recuperación. Spec 047
+    (T140): un turno enrutado también puede acabar en ``handoff`` con su motivo
+    (sin modelo, tope del turno, escalado). Solo se toman los motivos del
+    router; cualquier otro es un fallo del proveedor. Spec 096: lo mismo va en
+    ``pipeline.run.done``."""
+    # Spec 102: el turno no guardó su respuesta (``checkpoint``): se descartó el
+    # borrador o una persona o una pausa llegaron durante el turno.
+    hold = final.get("turn_hold")
+    if isinstance(hold, dict) and hold.get("outcome") in _HELD_OUTCOMES:
+        return str(hold["outcome"]), str(hold.get("reason") or "") or None
+    failure = final.get("turn_failure")
+    if isinstance(failure, dict) and failure.get("kind") in ("llm_failed", "handoff"):
+        given = failure.get("reason")
+        return str(failure["kind"]), given if given in _ROUTER_REASONS else "provider_failure"
+    return "replied", None
 
 
 async def _close_turn(turn: _Turn, final: dict[str, Any]) -> _Outcome:
@@ -1424,17 +1921,16 @@ async def _close_turn(turn: _Turn, final: dict[str, Any]) -> _Outcome:
     # ``handoff`` with its own reason (no model, turn limit, escalated). Only
     # the reasons the router gives are taken; anything else is a provider
     # failure, as before. Today's agents never carry a reason.
-    failure = final.get("turn_failure")
-    reason: str | None = None
-    if isinstance(failure, dict) and failure.get("kind") in ("llm_failed", "handoff"):
-        given = failure.get("reason")
-        reason = given if given in _ROUTER_REASONS else "provider_failure"
-        await _apply_gate(turn, Gate(str(failure["kind"]), reason), fresh=False)
+    outcome, reason = _run_outcome(final)
+    held = outcome in _HELD_OUTCOMES
+    if outcome != "replied" and not held:
+        await _apply_gate(turn, Gate(outcome, reason), fresh=False)
 
     # Bloque C — the briefing was delivered: clear ``takeover_context`` so the
     # next turn doesn't replay it. Outside the pipeline on purpose: a failure
-    # leaves it set so the retry still receives the briefing.
-    if turn.operator_briefing is not None:
+    # leaves it set so the retry still receives the briefing. Spec 102: a held
+    # turn delivered nothing, so the turn that retakes it still gets it.
+    if turn.operator_briefing is not None and not held:
         sm = get_sessionmaker()
         async with sm() as cleanup_session, tenant_scoped_session(cleanup_session, ref.tenant_id):
             await cleanup_session.execute(
@@ -1445,6 +1941,13 @@ async def _close_turn(turn: _Turn, final: dict[str, Any]) -> _Outcome:
 
     payload = dict(final)
     payload.setdefault("turn_id", str(ref.turn_id))
+    if held:
+        # Spec 102 (D7): con ``discarded`` el consumidor programa el turno
+        # siguiente; ``gated_mid_turn`` cierra el registro como una puerta y
+        # ``silent`` como un turno hecho, con su motivo.
+        payload["turn"] = outcome
+        payload["reason"] = reason
+        return _Outcome(payload, _HELD_STATES[outcome], reason)
     return _Outcome(payload, "done", reason)
 
 

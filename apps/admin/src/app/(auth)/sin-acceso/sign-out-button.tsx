@@ -2,8 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { logoutAction } from "../login/actions";
 
@@ -18,7 +20,12 @@ export function SignOutButton() {
       disabled={pending}
       onClick={() =>
         startTransition(async () => {
-          await logoutAction();
+          // Without an answer the cookie is still there: the session is not over.
+          const res = await settleAction(logoutAction());
+          if (!res.ok) {
+            toast.error(res.error);
+            return;
+          }
           router.replace("/login");
           router.refresh();
         })

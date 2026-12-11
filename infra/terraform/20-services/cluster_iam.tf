@@ -55,8 +55,18 @@ data "aws_iam_policy_document" "execution_secrets" {
       local.data.app_secret_arn,
       # PgBouncer lee la password cruda del secreto gestionado por RDS.
       local.data.aurora_master_secret_arn,
+      # Spec 096: la clave del seudónimo de los logs.
+      data.aws_secretsmanager_secret.log_pseudonym.arn,
+      # Spec 099: la clave de Datadog, para el enrutador de logs.
+      data.aws_secretsmanager_secret.datadog.arn,
     ]
   }
+}
+
+# Spec 096. Lo crea Luis a mano, con un valor generado en su máquina
+# (`openssl rand -hex 32`): Terraform solo lo referencia, nunca lo lee.
+data "aws_secretsmanager_secret" "log_pseudonym" {
+  name = "nexus/${terraform.workspace}/log-pseudonym"
 }
 
 resource "aws_iam_role_policy" "execution_secrets" {
@@ -81,31 +91,6 @@ resource "aws_iam_role" "task" {
 
   name               = "${local.name}-${each.key}-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
-}
-
-# El sidecar ADOT escribe métricas EMF vía CloudWatch Logs y traces a X-Ray.
-data "aws_iam_policy_document" "adot" {
-  statement {
-    sid = "EmfAndTraces"
-    actions = [
-      "logs:CreateLogGroup",
-      "logs:CreateLogStream",
-      "logs:PutLogEvents",
-      "logs:DescribeLogGroups",
-      "logs:DescribeLogStreams",
-      "xray:PutTraceSegments",
-      "xray:PutTelemetryRecords",
-    ]
-    resources = ["*"]
-  }
-}
-
-resource "aws_iam_role_policy" "task_adot" {
-  for_each = toset(local.services)
-
-  name   = "adot-emf"
-  role   = aws_iam_role.task[each.key].id
-  policy = data.aws_iam_policy_document.adot.json
 }
 
 # ── ECS Exec en staging ────────────────────────────────────────────────

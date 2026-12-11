@@ -18,6 +18,7 @@ import {
 
 import type { OptOut } from "@/lib/backend";
 import { fullDateTime, type BusinessZone } from "@/lib/format";
+import { settleAction } from "@/lib/settle-action";
 
 import { liftOptOutAction } from "./actions";
 
@@ -103,7 +104,7 @@ export function OptOuts({ tenantId, rows, zone }: { tenantId: string; rows: OptO
               onClick={() =>
                 start(async () => {
                   if (!lifting) return;
-                  const res = await liftOptOutAction(tenantId, lifting.id, reason.trim());
+                  const res = await settleAction(liftOptOutAction(tenantId, lifting.id, reason.trim()));
                   if (!res.ok) return void toast.error(LIFT_ERROR[res.error] ?? `No se pudo levantar: ${res.error}`);
                   toast.success("Baja levantada.");
                   setLifting(null);

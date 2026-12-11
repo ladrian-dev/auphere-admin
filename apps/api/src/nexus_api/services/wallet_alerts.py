@@ -435,7 +435,7 @@ async def evaluate_partner_wallet_alerts(
     try:
         spent = await purchased_spent_since(partner.id, since)
     except Exception as exc:
-        log.warning("wallet_alerts.spend_unreadable", partner_id=str(partner.id), error=str(exc))
+        log.warning("wallet_alerts.spend_unreadable", partner_id=str(partner.id), error=exc)
         return WalletAlertEvaluation(available=available, cap=None, percent_used=None)
 
     result = WalletAlertEvaluation(

@@ -594,7 +594,7 @@ async def test_a_failing_client_is_rolled_back_alone_and_logged(
 
     failed = [e for e in logs if e["event"] == "reservations.auto_pass_failed"]
     assert [e["tenant_id"] for e in failed] == [str(b["tenant_id"])]
-    assert "RuntimeError" in failed[0]["error"]
+    assert isinstance(failed[0]["error"], RuntimeError)
     (done,) = [e for e in logs if e["event"] == "reservations.auto_pass_done"]
     assert (done["passed"], done["failed"]) == (1, 1)
     assert done["failed_tenants"] == [str(b["tenant_id"])]

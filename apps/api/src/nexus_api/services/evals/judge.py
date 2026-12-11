@@ -40,12 +40,14 @@ from typing import Any, Protocol
 
 import structlog
 
+from nexus_api.core.llm_call import llm_call
 from nexus_api.core.llm_proxy import (
     LLMProxyUnavailable,
     apply_litellm_proxy_kwargs,
     raise_mapped_proxy_failure,
     require_current_llm_proxy_partner,
 )
+from nexus_api.core.tenant_context import get_current_tenant
 
 log = structlog.get_logger(__name__)
 
@@ -149,35 +151,39 @@ class LiteLLMJudgeProvider:
             f"{json.dumps(tool_calls, ensure_ascii=False, default=str)}\n"
             f"</tool_calls>"
         )
-        try:
-            kwargs = apply_litellm_proxy_kwargs(
-                {
-                    "model": self._model,
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": [
-                                {
-                                    "type": "text",
-                                    "text": _SYSTEM_PROMPT,
-                                    "cache_control": {"type": "ephemeral"},
-                                }
-                            ],
-                        },
-                        {"role": "user", "content": user_block},
-                    ],
-                    "max_tokens": 400,
-                    "timeout": timeout_s,
-                    "metadata": {"role": "eval_judge"},
-                },
-                partner_id=require_current_llm_proxy_partner(),
-            )
-            response = await litellm.acompletion(**kwargs)
-        except LLMProxyUnavailable:
-            raise
-        except Exception as exc:  # network / quota / etc.
-            raise_mapped_proxy_failure(exc)
-            raise JudgeError(f"judge call failed: {exc}") from exc
+        # Spec 096: zona sin texto (4.4) y medida de la llamada.
+        with llm_call(tenant_id=get_current_tenant(), role="eval_judge", model=self._model) as call:
+            try:
+                kwargs = apply_litellm_proxy_kwargs(
+                    {
+                        "model": self._model,
+                        "messages": [
+                            {
+                                "role": "system",
+                                "content": [
+                                    {
+                                        "type": "text",
+                                        "text": _SYSTEM_PROMPT,
+                                        "cache_control": {"type": "ephemeral"},
+                                    }
+                                ],
+                            },
+                            {"role": "user", "content": user_block},
+                        ],
+                        "max_tokens": 400,
+                        "timeout": timeout_s,
+                        "metadata": {"role": "eval_judge"},
+                    },
+                    partner_id=require_current_llm_proxy_partner(),
+                )
+                call.attempt(self._model)
+                response = await litellm.acompletion(**kwargs)
+                call.answered(model=self._model)
+            except LLMProxyUnavailable:
+                raise
+            except Exception as exc:  # network / quota / etc.
+                raise_mapped_proxy_failure(exc)
+                raise JudgeError(f"judge call failed: {exc}") from exc
 
         choice = response.choices[0]
         raw = (getattr(choice.message, "content", None) or "").strip()

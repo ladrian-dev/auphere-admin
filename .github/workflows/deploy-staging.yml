@@ -147,7 +147,7 @@ jobs:
           # en el deploy #3 con la migración realmente en verde.)
           EXIT_CODE=$(aws ecs describe-tasks \
             --cluster "${{ steps.params.outputs.cluster }}" --tasks "$TASK_ARN" \
-            --query 'tasks[0].containers[0].exitCode' --output text)
+            --query "tasks[0].containers[?name=='migrate'] | [0].exitCode" --output text)
           STOP_REASON=$(aws ecs describe-tasks \
             --cluster "${{ steps.params.outputs.cluster }}" --tasks "$TASK_ARN" \
             --query 'tasks[0].stoppedReason' --output text)

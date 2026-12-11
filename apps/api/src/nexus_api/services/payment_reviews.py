@@ -57,6 +57,9 @@ REJECT = "no"
 PAID_ORDER_STATUSES = frozenset({"processing", "completed"})
 #: How far back the receipt is looked for in the customer's conversation.
 RECEIPT_LOOKBACK = 5
+#: Files that are never a receipt (spec 103): the saved copy of an Instagram
+#: story is an ``image`` too, and so may be a shared post or a sticker.
+NOT_RECEIPT_KINDS = frozenset({"story", "shared", "sticker"})
 
 SUMMARY_FIELDS = ("product", "modality", "place", "date", "slot", "total", "customer_name")
 
@@ -201,7 +204,8 @@ def _outbound(
 
 async def _recent_receipts(session: AsyncSession, conversation_id: uuid.UUID) -> list[Message]:
     """The files the customer sent since the agent last spoke: that is the
-    receipt. A product photo from earlier in the chat is not forwarded."""
+    receipt. A product photo from earlier in the chat is not forwarded, nor a
+    story, a shared post or a sticker (``NOT_RECEIPT_KINDS``)."""
     rows = (
         (
             await session.execute(
@@ -218,6 +222,8 @@ async def _recent_receipts(session: AsyncSession, conversation_id: uuid.UUID) ->
     for m in rows:
         if m.direction == MessageDirection.OUTBOUND:
             break
+        if m.kind in NOT_RECEIPT_KINDS:
+            continue
         if m.media_s3_key and m.media_kind in ("image", "document"):
             out.append(m)
     return list(reversed(out))

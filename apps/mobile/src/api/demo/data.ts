@@ -144,7 +144,8 @@ const KEYS: readonly DemoKey[] = ["lucia", "sofia", "diego", "valentina", "marta
 /** Every example conversation's id, by name: for deep links (`auphere-customers://inbox/<id>`) and screenshots. */
 export const CONVERSATION_IDS = Object.fromEntries(KEYS.map((k, i) => [k, uuid("c", i + 1)])) as Record<DemoKey, string>;
 
-export type Media = { kind: "image" | "document" | "audio"; filename: string | null; transcript: string | null };
+/** Spec 103: a file of the example, with its type and size when the API would send them (`mime`, `size_bytes`). */
+export type Media = { kind: "image" | "document" | "audio" | "video"; filename: string | null; transcript: string | null; mime?: string; size_bytes?: number };
 export type EventKind = "escalated" | "takeover" | "released" | "resolved" | "reopened";
 export type Who = "contact" | "agent" | "me" | "system";
 
@@ -267,7 +268,7 @@ export function seeds(now: number): Seed[] {
         {
           at: day(1, 18, 2),
           from: "contact",
-          media: { kind: "audio", filename: null, transcript: "Hola, quería saber cuánto cuesta una endodoncia, que me han dicho que necesito una." },
+          media: { kind: "audio", filename: null, transcript: "Hola, quería saber cuánto cuesta una endodoncia, que me han dicho que necesito una.", mime: "audio/mp4" },
         },
         { at: day(1, 18, 3), from: "agent", text: "Hola, Valentina. La endodoncia cuesta entre 180 y 250 dólares según la pieza. Si quieres, te doy cita para valorarla.", delivery: "read" },
         { at: day(1, 18, 9), from: "contact", text: "Lo pienso y te digo." },
@@ -383,7 +384,14 @@ export function seeds(now: number): Seed[] {
       state: "agent",
       history: { conversations: 3, firstDaysAgo: 150 },
       lines: [
-        { at: day(10, 13, 10), from: "contact", text: "Os mando el informe que me pidió el doctor.", media: { kind: "document", filename: "informe-radiografia.pdf", transcript: null } },
+        {
+          at: day(10, 13, 10),
+          from: "contact",
+          text: "Os mando el informe que me pidió el doctor.",
+          media: { kind: "document", filename: "informe-radiografia.pdf", transcript: null, mime: "application/pdf", size_bytes: 248_000 },
+        },
+        // Spec 103: a video plays inside the conversation (1.4.0).
+        { at: day(10, 13, 10), from: "contact", text: "Y así me molesta al morder.", media: { kind: "video", filename: "al-morder.mp4", transcript: null, mime: "video/mp4", size_bytes: 1_900_000 } },
         { at: day(10, 13, 11), from: "agent", text: "Recibido, Pablo. El doctor lo verá antes de tu cita.", delivery: "read" },
       ],
     },

@@ -74,6 +74,8 @@ class Accounts:
         self.state_error: Exception | None = None
         #: Se crea de verdad y la respuesta no llega, una vez.
         self.time_out_after_creating = False
+        #: Spec 097: sin la configuración de Google en el proveedor.
+        self.not_configured = False
         self._next = 0
 
     def account(self, connection_id: str, *calendars: str, primary: str | None = None) -> None:
@@ -81,6 +83,9 @@ class Accounts:
         self.calendars[connection_id] = [
             {"id": c, "name": c, "primary": c == main} for c in calendars
         ]
+
+    async def configured(self) -> bool:
+        return not self.not_configured
 
     async def link(self, user_id: str, callback_url: str) -> tuple[str, str]:
         if self.link_error is not None:
@@ -245,9 +250,12 @@ async def test_the_way_back_goes_to_the_panel_or_to_a_page_anyone_can_land_on(
     w = console_world["a"]
     shop = await _shop(db_session, w)
     await _connect(client, shop, "lucia")
-    await _connect(client, shop, "marcos", share=True)
     assert f"/reservas?tab=settings&calendar_return={shop['lucia']}" in google.links[0]["callback"]
-    assert google.links[1]["callback"].endswith("/connectors/oauth-callback")
+    # Spec 097 (7.5): the link to send is ``calendar/link``, with its own page.
+    shared = await _connect(client, shop, "marcos", share=True)
+    assert shared.status_code == 422
+    assert shared.json()["detail"]["code"] == "use_calendar_link"
+    assert len(google.links) == 1
 
 
 # ── 12.1 y 12.3 Cada estado, y cómo se llega a él ───────────────────────────
@@ -2013,8 +2021,12 @@ async def test_touching_someones_calendar_leaves_a_trail(
     assert {t.target for t in trail} == {f"reservation_staff:{shop['lucia']}"}
     for t in trail:
         assert t.actor
-        assert "@" not in str(t.after_json), "no account of anyone in the trail"
         assert t.after_json["staff"] == "Lucía"
+    # Spec 097, 10.2: disconnecting says which account left; nothing else carries one.
+    *before, disconnected = trail
+    for t in before:
+        assert "@" not in str(t.after_json), "no account of anyone in the trail"
+    assert disconnected.after_json == {"staff": "Lucía", "account": "lucia@agenda"}
 
 
 # ── Lo que quedó a medias ───────────────────────────────────────────────────

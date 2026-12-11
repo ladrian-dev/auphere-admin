@@ -17,7 +17,8 @@ from nexus_channels.meta_social.connect import ConnectableAccount, MetaSocialCon
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nexus_api.config import get_settings
+from nexus_api.config import Settings, get_settings
+from nexus_api.core.public_http import PublicTransport
 from nexus_api.db.models import Partner
 from nexus_api.repositories.audit import AuditRepository
 
@@ -68,15 +69,24 @@ def offer(partner: Partner | None) -> dict[str, Any]:
     }
 
 
+def new_client(settings: Settings) -> MetaSocialClient:
+    """The only place the API and the worker build the Instagram and Messenger
+    client. Its downloads (attachments, stories, profile pictures) go through
+    ``PublicTransport``, which only connects to public addresses on 80/443, while
+    ``download_attachment`` checks the host of every redirect (spec 102 D13,
+    ``/cso`` of 2026-12-11). ``test_103_download_transport.py`` pins both."""
+    return MetaSocialClient(
+        settings.meta_app_secret,
+        version=settings.meta_social_graph_api_version,
+        require_appsecret_proof=settings.meta_require_appsecret_proof,
+        download_transport=PublicTransport(),
+    )
+
+
 def client() -> MetaSocialClient:
     global _client
     if _client is None:
-        settings = get_settings()
-        _client = MetaSocialClient(
-            settings.meta_app_secret,
-            version=settings.meta_social_graph_api_version,
-            require_appsecret_proof=settings.meta_require_appsecret_proof,
-        )
+        _client = new_client(get_settings())
     return _client
 
 

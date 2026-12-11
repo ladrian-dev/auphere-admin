@@ -42,6 +42,11 @@ export function SlidingLens({ selector, variant }: { selector: string; variant: 
       if (!active) {
         box!.removeAttribute("data-lens-ready");
         lens!.style.opacity = "0";
+        // Sin activo, la próxima colocación es otra primera: aparece en su
+        // sitio (sin viajar desde donde se ocultó) y vuelve a marcar el
+        // contenedor. Sin `data-lens-ready` la lente se pinta encima de los
+        // enlaces y tapa al activo (AU-3, 2026-12-04).
+        placed = false;
         return;
       }
       const b = box!.getBoundingClientRect();

@@ -334,7 +334,8 @@ entra en el turno.
 
 **Tiempo real** (`services/inbox_stream.py`): un canal Redis
 `inbox:{tenant_id}`; publican el worker (entrante, respuesta del agente,
-estado de envío), el escalado del agente (`announce_waiting`), el webhook de
+estado de envío y, desde las specs 102 y 103, la edición, el borrado y la
+reacción que no abre turno, incluida la que se quita), el escalado del agente (`announce_waiting`), el webhook de
 estados de Meta (entregado/leído/fallido) y la API en cada acción de la Bandeja
 que cambia lo que se pinta (tomar, devolver, contestar, adjuntar, resolver,
 reabrir, etiquetar) — siempre **después** del commit y **sin cuerpo**
@@ -726,6 +727,39 @@ requisitos 1 y 2.
   por `turn_effects`: no se repiten (`runtime/turn_effects.py`). El abono global
   de Amigable Cobro toma además una clave por contenido (`claim_key`, spec 089):
   el mismo abono pedido dos veces en un turno llega a Amigable una sola vez.
+- **Lo que se mira al guardar la respuesta (spec 102, Fase 5).** El nodo
+  `checkpoint`, en su misma transacción y con el candado `turn:{conv}`, decide
+  antes de escribir nada (`turns.hold_at_checkpoint`):
+  - **Una persona o una pausa llegó durante el turno**: la respuesta no se
+    guarda, los entrantes del turno quedan con `no_reply_reason`
+    (`human_takeover` o `paused`) y `pipeline.run.done` dice `gated_mid_turn`.
+    La toma del **propio agente** al escalar (`takeover_context.operator_id =
+    'agent'`) no cuenta: su aviso al cliente sale. Una toma vencida tampoco.
+  - **El cliente siguió escribiendo, editó o borró** un mensaje del turno y el
+    turno no hizo nada que no se pueda deshacer: el borrador se **descarta**.
+    Los mensajes se sueltan (`turn_id` vacío), `conversations.discard_streak`
+    sube, `{turn}:turn` queda `discarded` con su motivo (`new_message`, `edit`,
+    `delete`) y el consumidor programa el turno siguiente, que los toma todos
+    con otro `turn_id` (el primer mensaje del turno sigue siendo el mismo). El
+    descarte se cobra: cada turno lleva su propia clave de uso y de
+    `channel:{turn}`. Hay efecto, y no se descarta, si hubo una escritura que
+    salió bien (una herramienta desconocida cuenta como escritura), un paso a
+    otro agente o a una persona, o un fallo del proveedor que ya la pasa a una
+    persona; el componente interactivo del propio turno es borrador y no
+    cuenta. **Como mucho dos descartes seguidos**: el tercer borrador sale, y el
+    contador vuelve a 0 cada vez que una respuesta se guarda.
+- **Al enviar, la última comprobación (spec 102, 6.2).** `_send_one` lee en el
+  mismo select quién lleva la conversación y las pausas; una fila del agente
+  (`actor_kind='agent'`) que ya no debe salir queda `failed` con
+  `failure_code` `human_takeover` o `paused`, y `outbound.outcome` en `info`.
+  Lo que escribe una persona, el sistema o una plantilla sale igual. La regla
+  es una sola para el guardado y el envío: `turns.hold_reason`.
+- **Callar y lo ilegible (spec 102, Fases 6 y 7).** Un turno que calla ante un
+  cierre o ante lo ilegible repetido deja sus mensajes con `no_reply_reason`
+  (`closing`, `unreadable_repeat`); una reacción que no abre turno, con
+  `reaction`, y la que lo abre, con `details.opens_turn`. La respuesta que avisa
+  de algo ilegible lleva `details.notice='unreadable'`. Ninguno publica nada en
+  la Bandeja. Qué decide cada cosa: `docs/agentes.md` §13.
 
 ## Lo que la spec 058 cambió aquí (la pausa respeta la audiencia)
 
@@ -872,6 +906,96 @@ La app (`apps/mobile`) usa las mismas rutas y se describe en [app-movil.md](app-
   `lite`): axe, 390 px, 200 %, teclado, «Reducir transparencia y movimiento»,
   los estados de cada pantalla, «Reconectando…» en la Bandeja y textos largos en
   alemán.
+
+## Lo que la spec 103 cambió aquí (cada mensaje, como lo que es)
+
+La API de la Bandeja dice de cada mensaje qué es y lo da legible
+(`services/message_view.py`, `services/inbox_view.py`, `api/console/lite/inbox.py`).
+**Solo se añaden campos**: la app ya instalada sigue leyendo `text`, que ahora
+nunca lleva marcas.
+
+- **Una vista por mensaje** (`message_view.view`, D2): `format`, `readable`,
+  `details`, `preview` y `notice`, en una función pura, sin base ni red. Las
+  marcas de antes (`[media:image]`, `[location:…]`, `[contacts]`,
+  `[unsupported:…]`, `[PEDIDO_WHATSAPP]`, `[reaction:…]`, `[template:…]`,
+  `[comprobante]`, `[borrado]`) se traducen al leer, sin migrar datos. En
+  español o en inglés, según el idioma de quien lee (`me._locale`: el del
+  teléfono o `Accept-Language`).
+- **`ThreadItemOut`** gana:
+  - `format`, el tipo de mensaje. `kind` sigue siendo el tipo de **evento** (D1).
+  - `details`, una lista blanca por formato:
+    - ubicación: `{name, address, map_url}`, con el enlace
+      `https://www.google.com/maps/search/?api=1&query=<lat>,<lon>` hecho de
+      coordenadas validadas (D6);
+    - contactos: `{contacts: [{name, phones}]}`;
+    - pedido: `{items, total: {amount, currency}, note}`, con `note` solo si el
+      cliente la escribió;
+    - compartido e historia: `{url, relation, caption}`;
+    - plantilla: `{name, values}`, sin valores si es un código (OTP, spec 077);
+    - mensaje con opciones: `{body, header, footer, options, cta}`;
+    - lo no compatible: `{what}`, en palabras.
+
+    Nunca el JSON original ni ids de la plataforma.
+  - `quote` (D4): el mensaje citado.
+    - Se busca por `context_message_id` **solo en la misma conversación**, desde
+      `attended_at` y sin lo silenciado.
+    - `missing` si no está, también si es de otra conversación o de otro cliente
+      (`tests/isolation/test_103_quote_scope.py`).
+    - `deleted`, sin su texto, si se borró.
+  - `reactions` (D3): la última reacción de cada autor sobre su mensaje.
+    - Se buscan en toda la conversación, porque la reacción puede caer en otra
+      página que su mensaje.
+    - Las quitadas no salen.
+    - La fila de la reacción sigue en el hilo, con `format = "reaction"` y texto
+      legible, para la app ya instalada.
+  - `no_reply_reason`: los siete de `NO_REPLY_REASONS`, `paused` incluido. Uno
+    desconocido sale `null`, y una prueba compara las dos listas.
+  - `edited` y `deleted`.
+  - `media` pasa a objeto, con `mime`, `size_bytes` y `stored`, y sigue sin clave
+    de almacenamiento.
+- **`text`** es siempre legible. Es `null` cuando el archivo se enseña solo, y
+  en un mensaje borrado: cada cliente pone su frase con `deleted` o `unsent`, y
+  la app ya instalada la pondría dos veces.
+- **`LastMessageOut`** gana `format`, y `preview` es el resumen de la vista: el
+  nombre del formato y un dato breve («Documento · menu.pdf», «Ubicación: Casa»).
+  Las filas de una edición o de un borrado (spec 102, D9) no cuentan como último
+  mensaje.
+- **La búsqueda** (`q`) sigue buscando en `content` en crudo.
+- **Archivos con rango** (D5). `GET …/messages/{id}/media` acepta
+  `Range: bytes=a-b`, `a-` y `-n`:
+  - responde `206` con `Content-Range`, `Accept-Ranges: bytes` y `Content-Length`,
+    y S3 pide solo ese trozo (`storage.get_object_range`);
+  - un rango que no cabe, mal escrito o con más de un trozo da `416` con
+    `Content-Range: bytes */<tamaño>`;
+  - sin `Range`, `200` como antes, ahora con `Accept-Ranges`;
+  - `nosniff` y `CSP: sandbox` van en las tres respuestas.
+- **Avisos al teléfono** (3.2, D7):
+  - `push_texts.message` pasa por la vista (`notice`): sin marcas, ids,
+    coordenadas ni las instrucciones del pedido. Un archivo se nombra por su
+    tipo, nunca por su nombre.
+  - Una reacción, una edición o un borrado no avisan: `push_fanout.compose` lee
+    el mensaje de la clave `inbox.message:<id>`, no compone, y la entrega queda
+    `no_longer_true`.
+- **El panel** (`schemas/conversation.MessageOut`) gana `format` y `readable`.
+  `content` sigue en crudo.
+- **Historias** (D8): el adaptador de Instagram y Messenger entrega la URL de una
+  historia como archivo (`url:…`) solo si es `https` y de un host de Meta
+  (`graph.ATTACHMENT_HOST_SUFFIXES`). El worker guarda la copia por la descarga
+  de siempre y fija `media_kind` por el mime (spec 103, T015; `docs/canales.md`).
+  Si la descarga falló, el hilo manda igual un `media` con `kind="document"` y
+  `stored=false` (la marca es `details.url` de un host de Meta sin copia,
+  `inbox_view._lost_story`): la consola y la 1.4.0 dicen «Archivo» con «No se
+  pudo descargar el archivo», sin reproductor; la 1.3.1 lo trata como un
+  documento que no se puede abrir. Las historias guardadas antes de T015 salen
+  igual.
+- **Pruebas**:
+  - `tests/unit/test_103_message_view.py`, `test_lite_inbox_thread.py`,
+    `test_lite_inbox_clear_archive.py`, `test_lite_inbox_media_and_stream.py`,
+    `test_push_texts.py` y `test_103_admin_message_out.py`;
+  - `tests/isolation/test_103_quote_scope.py` y el barrido de
+    `test_console_scope.py`, que deja estos campos solo bajo
+    `/console/lite/inbox/`;
+  - `apps/channels/tests/test_103_story_media.py`.
 
 ## Reservas (spec 043)
 

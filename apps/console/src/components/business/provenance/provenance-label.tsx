@@ -9,6 +9,7 @@ import { Button, formatRelative, StatusBadge } from "@nexus/ui";
 import { confirmSectionAction } from "@/app/(console)/clients/[ref]/client-v2-actions";
 import { useLocale, useT } from "@/i18n/client";
 import type { Provenance, Section } from "@/lib/backend/client-records";
+import { settleAction } from "@/lib/settle-action";
 
 import { needsReview, provenanceText } from "./provenance-model";
 
@@ -47,7 +48,7 @@ export function ProvenanceLabel({
     when: formatRelative(provenance.at, locale),
   });
   const review = needsReview(provenance);
-  const act = confirm ?? ((b: { ref: string; section: Section }) => confirmSectionAction(b));
+  const act = confirm ?? ((b: { ref: string; section: Section }) => settleAction(confirmSectionAction(b)));
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-2" data-slot="provenance">
       <StatusBadge tone={review ? "warn" : "muted"} className="max-w-full min-w-0">

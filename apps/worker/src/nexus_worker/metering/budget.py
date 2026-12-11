@@ -119,7 +119,7 @@ async def add_spend(
             await redis.incrbyfloat(key, float(amount))
             await redis.expire(key, _TTL_S[period])
     except Exception as exc:
-        log.warning("budget.increment_failed", scope=scope, scope_id=str(scope_id), error=str(exc))
+        log.warning("budget.increment_failed", scope=scope, scope_id=str(scope_id), error=exc)
 
 
 async def _spent(redis: Redis, key: str) -> Decimal:
@@ -162,7 +162,7 @@ async def load_policies(scope: str, scope_id: uuid.UUID) -> list[BudgetPolicy]:
         # Sin política legible NO se corta. Un fallo de lectura que dejara
         # mudo a un agente convertiría un problema de base de datos en una
         # caída de servicio de cara al cliente final.
-        log.warning("budget.policy_load_failed", scope=scope, error=str(exc))
+        log.warning("budget.policy_load_failed", scope=scope, error=exc)
         return cached[1] if cached else []
 
     policies = [
@@ -215,7 +215,7 @@ async def evaluate(
                 spent = await _spent(redis, key)
             except Exception as exc:
                 # Mismo criterio que arriba: sin contador no se corta.
-                log.warning("budget.counter_read_failed", scope=scope, error=str(exc))
+                log.warning("budget.counter_read_failed", scope=scope, error=exc)
                 continue
 
             if spent >= policy.hard_limit:

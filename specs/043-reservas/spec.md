@@ -687,6 +687,14 @@ cliente en un modo, para que su consola y su agente trabajen de esa forma.
 2. La consola de partners DEBE nombrar las herramientas nuevas en Capacidades
    (grupo Citas). Nada más.
 
+> **Enmienda del 2026-12-08 ([spec 097](../097-reservas-del-partner/spec.md), requisito 14.1).**
+> R9.2 cambia: la consola de partners también **configura** las Reservas del cliente, en
+> Negocio › Equipo y Negocio › Reservas: el equipo, quién hace cada servicio, los ajustes, los
+> bloqueos del modo mesas, el estado de las plantillas y el calendario de cada profesional
+> (mandar el enlace, anularlo y desconectar; nunca elegirlo). Escribe quien tiene
+> `clients:write`; el analista solo lee. **La agenda sigue fuera**: las reservas, la lista de
+> espera y las ofertas solo las ven las personas del cliente.
+
 ### Requisito 10 — Google Calendar (P3, independiente)
 
 #### Criterios de aceptación
@@ -703,6 +711,12 @@ cliente en un modo, para que su consola y su agente trabajen de esa forma.
 > **Enmienda del 2026-11-04.** R10.1 cambia: ya no hay una cuenta por negocio, cada
 > profesional conecta la suya (requisito 12). R10.5 pasa de ser el modo con el que
 > nace la herramienta a una garantía en cada capa (requisito 11).
+
+> **Enmienda del 2026-12-09 ([spec 100](../100-calendario-del-centro/spec.md), requisito 2).**
+> R10.3 sigue igual para el calendario de cada profesional: «Ocupado», sin cliente ni servicio. El
+> **calendario del centro**, uno por negocio, lleva en cambio el servicio, el nombre del cliente y
+> el profesional («Corte · Ana (con Marta)»; en aforo, «4 personas · Ana»), nunca el teléfono ni
+> las notas. Lo pidió Luis el 2026-12-09.
 
 ### Requisito 11 — Reservas es la única agenda (enmienda del 2026-11-04)
 
@@ -798,6 +812,22 @@ ocupadas cuenten, sin que se mezclen.
     DEBE responder 409 `calendar_unavailable` y la pantalla DEBE decirlo.
 11. Un profesional de otro cliente DEBE dar el mismo 404 que uno inventado en toda ruta
     de calendario, y la identidad del proveedor NO DEBE salir por la API.
+
+> **Enmienda del 2026-12-08 ([spec 097](../097-reservas-del-partner/spec.md), requisito 14.1).**
+> - **12.2:** el enlace para mandárselo al profesional es el de la 097: dura 7 días, sirve una
+>   vez, se puede anular y lo piden el cliente o el partner (`POST …/staff/{id}/calendar/link`).
+>   La autorización del proveedor, con la identidad propia del profesional, se crea cuando él
+>   pulsa «Conectar con Google» en su página (`/connect/calendar`). «Ir a Google» desde la
+>   consola del cliente sigue igual; `connect` con `share: true` responde 422
+>   `use_calendar_link`.
+> - **12.8:** también desconecta el partner (`DELETE …/staff/{id}/calendar`), con el mismo
+>   efecto. La auditoría de la desconexión dice qué cuenta se fue, y la del enlace usado, qué
+>   cuenta entró: son del equipo del cliente, no de un cliente final.
+> - **12.9:** la hora es la de la autorización del proveedor, que se crea al pulsar en la
+>   página del enlace. Si no se completa, la fila vuelve a como estaba y el enlace sigue
+>   valiendo mientras no caduque.
+> - La fila de cada profesional dice además el enlace vivo, si lo hay: cuándo caduca y quién
+>   lo pidió.
 12. Las llamadas al SDK del proveedor NO DEBEN correr en el bucle de eventos, ni reintentarse
     solas: tras un timeout, repetir una escritura la hace dos veces.
 13. WHERE el cliente está en Servicios y su conexión de Google del negocio (spec 023) sigue en pie,
@@ -825,6 +855,18 @@ ocupadas cuenten, sin que se mezclen.
     de su evento DEBE soltarse para escribir el nuevo: lo de uno NO DEBE tocar a los demás. IF el
     fallo al borrar es otro THEN DEBE esperarse, para no duplicar, y no más de una hora en una reserva
     viva. Lo que quede atrás DEBE reconocerse por su marca y quitarse (13.6).
+
+> **Enmienda del 2026-12-09 ([spec 100](../100-calendario-del-centro/spec.md), requisitos 4, 7 y 8).**
+> El calendario del centro convive con los de los profesionales:
+> - **12.4:** un calendario no puede ser a la vez el del centro y el de un profesional, en ninguno
+>   de los dos sentidos. Lo impide la base (un disparador con candado por cliente) y la respuesta
+>   es 409 `calendar_in_use`, con `used_by: "center"` cuando es del centro.
+> - **12.8:** al borrar el cliente se revocan también la conexión del centro y la anterior.
+> - **12.13:** la lectura del Google del negocio antiguo ignora los eventos con la marca del centro
+>   (`auphere:centro:<id>`), igual que los suyos; y `_settle_marked` de los profesionales no los
+>   toca.
+> - **12.15:** dejar Servicios desconecta a los profesionales, no al centro: el centro sigue en
+>   aforo, con el título del modo nuevo. Con el módulo apagado también sigue escribiendo.
 
 ### Requisito 13 — Lo que cambia en Google vuelve bien (enmienda del 2026-11-04)
 

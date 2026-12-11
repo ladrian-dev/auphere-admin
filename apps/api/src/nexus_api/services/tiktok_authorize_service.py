@@ -161,7 +161,7 @@ async def complete_tiktok_authorization(
     try:
         result = await orchestrator.complete(auth_code=auth_code)
     except TikTokTokenExchangeError as exc:
-        log.warning("tiktok.authorize.code_exchange_failed", reason=str(exc))
+        log.warning("tiktok.authorize.code_exchange_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -170,7 +170,7 @@ async def complete_tiktok_authorization(
             ),
         ) from exc
     except TikTokNoBusinessAccountError as exc:
-        log.warning("tiktok.authorize.no_business_account", reason=str(exc))
+        log.warning("tiktok.authorize.no_business_account", error=exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
@@ -181,7 +181,7 @@ async def complete_tiktok_authorization(
             ),
         ) from exc
     except TikTokRegionNotSupportedError as exc:
-        log.warning("tiktok.authorize.region_unsupported", reason=str(exc))
+        log.warning("tiktok.authorize.region_unsupported", error=exc)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
@@ -191,7 +191,7 @@ async def complete_tiktok_authorization(
             ),
         ) from exc
     except TikTokWebhookSetupError as exc:
-        log.warning("tiktok.authorize.webhook_setup_failed", reason=str(exc))
+        log.warning("tiktok.authorize.webhook_setup_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=(
@@ -204,9 +204,9 @@ async def complete_tiktok_authorization(
         log.warning(
             "tiktok.authorize.api_error",
             status=exc.status_code,
-            code=exc.code,
+            error_code=exc.code,
             request_id=exc.request_id,
-            reason=exc.message,
+            error=exc,
         )
         http_status = (
             status.HTTP_502_BAD_GATEWAY

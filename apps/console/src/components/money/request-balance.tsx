@@ -7,12 +7,13 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 
 import { requestBalanceAction } from "@/app/(console)/usage/money-actions";
 import { useT } from "@/i18n/client";
+import { settleAction } from "@/lib/settle-action";
 
 import { REQUEST_NOTE_MAX, moneyErrorText, noteProblem, requestedText, type Failed } from "./money-model";
 
 type Result<T> = { ok: true; data: T } | Failed;
 export type RequestActions = { request: (body: { ref: string; note: string | null }) => Promise<Result<{ status: string }>> };
-const SERVER: RequestActions = { request: (b) => requestBalanceAction(b) };
+const SERVER: RequestActions = { request: (b) => settleAction(requestBalanceAction(b)) };
 
 // ── quién ya pidió hoy ─────────────────────────────────────────────────────
 //

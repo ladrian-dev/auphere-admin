@@ -24,6 +24,7 @@ import {
 } from "@nexus/ui";
 
 import type { OwnerInvitationResult, PartnerOwnerState } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   inviteOwnerAction,
@@ -254,7 +255,7 @@ function LiveInvitations({
   function resend(row: AuphereInvitationRow) {
     setResending(row.id);
     start(async () => {
-      const r = await resendOwnerInvitationAction(partnerId, row.id);
+      const r = await settleAction(resendOwnerInvitationAction(partnerId, row.id));
       setResending(null);
       if (r.ok) {
         onResent(r.data);
@@ -268,7 +269,7 @@ function LiveInvitations({
     if (!revoking) return;
     const row = revoking;
     setRevokeError(null);
-    const r = await revokeOwnerInvitationAction(partnerId, row.id);
+    const r = await settleAction(revokeOwnerInvitationAction(partnerId, row.id));
     if (!r.ok) {
       if (r.code && DEAD_INVITATION_CODES.has(r.code)) {
         setRevoking(null);
@@ -381,7 +382,7 @@ function InviteForm({
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { email: suggested ?? "" } });
 
   async function onSubmit(values: Values) {
-    const r = await inviteOwnerAction(partnerId, values.email);
+    const r = await settleAction(inviteOwnerAction(partnerId, values.email));
     if (r.ok) {
       onResult(r.data);
       return;

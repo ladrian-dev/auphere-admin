@@ -36,6 +36,7 @@ import {
   META_CONFIG_ID_COEXISTENCE,
   loginWithMeta,
 } from "@/lib/meta-fb-sdk";
+import { settleAction } from "@/lib/settle-action";
 
 import { connectMetaWhatsAppSetupAction } from "./setup-actions";
 
@@ -108,13 +109,13 @@ export function MetaWhatsAppSetupDialog({ tenantId, alreadyConnected, onConnecte
       // A cancelled attempt never reaches the backend, even if Meta answers.
       if (attempt.current !== mine || controller.signal.aborted) return;
       setBusy({ mode, phase: "saving" });
-      const result = await connectMetaWhatsAppSetupAction(tenantId, {
+      const result = await settleAction(connectMetaWhatsAppSetupAction(tenantId, {
         code: envelope.code,
         waba_id: envelope.waba_id,
         phone_number_id: envelope.phone_number_id,
         business_id: envelope.business_id,
         mode,
-      });
+      }));
       if (!result.ok) {
         toast.error("El backend rechazó el signup", {
           description: result.error,

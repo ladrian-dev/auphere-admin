@@ -430,6 +430,11 @@ async def hard_delete_tenant(session: AsyncSession, tenant: Tenant, *, actor: st
                     "SELECT connection_id FROM reservation_staff_calendars "
                     "WHERE tenant_id = :t AND connection_id IS NOT NULL "
                     "UNION ALL SELECT previous_connection_id FROM reservation_staff_calendars "
+                    "WHERE tenant_id = :t AND previous_connection_id IS NOT NULL "
+                    # Spec 100 (7.5): la del calendario del centro y la que guardaba.
+                    "UNION ALL SELECT connection_id FROM reservation_center_calendar "
+                    "WHERE tenant_id = :t AND connection_id IS NOT NULL "
+                    "UNION ALL SELECT previous_connection_id FROM reservation_center_calendar "
                     "WHERE tenant_id = :t AND previous_connection_id IS NOT NULL"
                 ),
                 {"t": str(tenant_id)},
@@ -503,9 +508,7 @@ async def hard_delete_tenant(session: AsyncSession, tenant: Tenant, *, actor: st
         await session.delete(tenant)
         await session.flush()
     except SQLAlchemyError as exc:
-        log.exception(
-            "tenant.delete.failed", tenant_id=str(tenant_id), error_type=type(exc).__name__
-        )
+        log.exception("tenant.delete.failed", tenant_id=str(tenant_id))
         raise TenantDeleteBlocked(
             502, f"no se pudo eliminar el tenant: {type(exc).__name__} — {exc}"
         ) from exc

@@ -45,11 +45,12 @@ async def run_reservation_offers_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     await run_for_reservation_tenants(
-        name="reservation_offers_cron",
+        name="reservation-offers-cron",
         stop=stop,
         tick_seconds=tick_seconds,
         process=process_tenant,
         roster=Roster(),
+        key="noreply",
     )
 
 

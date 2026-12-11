@@ -83,7 +83,8 @@ describe("Thread", () => {
   it("a message the contact deleted says so, with nothing left to read", () => {
     view([message({ id: "stop", text: "BAJA", opted_out: true }), message({ text: null, unsent: true })]);
     expect(screen.getByText(/Se dio de baja de la publicidad/)).toBeInTheDocument();
-    expect(screen.getByText("El contacto eliminó este mensaje")).toBeInTheDocument();
+    // Spec 103 (decisión 8): «El cliente…», como en la app y en la API.
+    expect(screen.getByText("El cliente eliminó este mensaje")).toBeInTheDocument();
   });
 
   it("what happened to the conversation sits in its place", () => {

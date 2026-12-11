@@ -21,6 +21,7 @@ import pytest_asyncio
 import sqlalchemy as sa
 import structlog
 
+from nexus_api.core.log_pipeline import capture_rendered
 from nexus_api.core.partner_keys import generate_api_key
 from nexus_api.db.models import (
     ApiKeyScope,
@@ -178,6 +179,22 @@ async def test_campaign_run_is_readable_from_the_log_alone(client, world, db_ses
     assert collided["log_level"] == "warning"
     assert collided["variables_differ"] is True
 
-    # No log line carries a phone number in the clear.
-    for entry in [*logs, *retry_logs]:
-        assert "56912345678" not in str(entry), entry
+    # The recipient goes in raw as ``recipient`` (spec 096): the log
+    # pipeline, not the call site, turns it into a keyed pseudonym.
+    received = next(e for e in logs if e["event"] == "direct_message.received")
+    assert received["recipient"] == "+56912345678"
+    assert not any("to_masked" in e or "normalised" in e for e in [*logs, *retry_logs])
+
+    # What reaches the sink carries no phone number in the clear, not even
+    # the rejected one.
+    with capture_rendered() as rendered:
+        await client.post("/v1/messages/template", json=_send("row-3"), headers=headers)
+        rejected = await client.post(
+            "/v1/messages/template", json=_send("row-4", to="+56912345678901234"), headers=headers
+        )
+    assert rejected.status_code == 422
+    lines = {line["event"]: line for line in rendered.lines}
+    assert lines["direct_message.received"]["recipient"].startswith("p_")
+    assert lines["direct_message.rejected"]["recipient"].startswith("p_")
+    assert "56912345678" not in rendered.text
+    assert "12345678" not in rendered.text

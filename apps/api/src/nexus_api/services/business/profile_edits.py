@@ -353,7 +353,9 @@ async def _announce(tenant_id: uuid.UUID) -> None:
         await redis_client.get_redis().publish(compilation.INVALIDATE_CHANNEL, str(tenant_id))
     except Exception as exc:  # riesgo de caché vieja, nunca de lo escrito
         log.warning(
-            "business.clock.announce_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+            "business.clock.announce_failed",
+            tenant_id=str(tenant_id),
+            error_kind=type(exc).__name__,
         )
 
 

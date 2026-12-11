@@ -152,7 +152,7 @@ class SearchProducts(_CatalogTool):
                 catalog_id=catalog_id, access_token=token, query=payload.query, limit=payload.limit
             )
         except MetaAPIError as exc:
-            log.warning("catalog.search_failed", code=getattr(exc, "code", None), error=str(exc))
+            log.warning("catalog.search_failed", code=getattr(exc, "code", None), error=exc)
             raise _refusal(exc, "buscar en el catálogo") from exc
         finally:
             await client.close()
@@ -204,7 +204,7 @@ class GetProduct(_CatalogTool):
                 catalog_id=catalog_id, retailer_id=payload.retailer_id, access_token=token
             )
         except MetaAPIError as exc:
-            log.warning("catalog.get_failed", code=getattr(exc, "code", None), error=str(exc))
+            log.warning("catalog.get_failed", code=getattr(exc, "code", None), error=exc)
             raise _refusal(exc, "leer el catálogo") from exc
         finally:
             await client.close()

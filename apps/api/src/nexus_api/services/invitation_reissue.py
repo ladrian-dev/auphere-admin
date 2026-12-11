@@ -251,7 +251,7 @@ async def resend_for_forgot(email: str) -> None:
         # El partner apagado, la invitación que se aceptó a la vez, un fallo de
         # base de datos: nadie espera esto, y la respuesta ya salió. Solo el tipo,
         # porque el texto de una excepción puede llevar un enlace.
-        log.warning("invitation_reissue.not_resent", error_type=type(exc).__name__)
+        log.warning("invitation_reissue.not_resent", error_kind=type(exc).__name__)
         return
     if not sent:
         log.error("invitation_reissue.mail_not_sent")

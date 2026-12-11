@@ -33,6 +33,7 @@ from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from nexus_channels.message_kinds import DETAILS_STREAM_FIELD, details_to_stream
 from nexus_channels.tiktok_bm import (
     TikTokAPIError,
     TikTokChannelAdapter,
@@ -52,6 +53,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexus_api.api.deps import get_db_session, get_redis
 from nexus_api.config import get_settings
 from nexus_api.core.errors import TenantNotFound
+from nexus_api.core.log_pipeline import redact_url
 from nexus_api.core.logging_context import bind_tenant
 from nexus_api.core.metrics import CHANNEL_UNRESOLVED_EVENT, counters
 from nexus_api.core.otel import inject_trace_fields
@@ -88,7 +90,7 @@ async def tiktok_webhook(
         # Deliberately no body echo: a signature failure is either a rotated
         # secret or an attacker, and neither should get their payload back in
         # our logs.
-        log.warning("webhook.tiktok.signature_failed", reason=str(exc))
+        log.warning("webhook.tiktok.signature_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid signature"
         ) from exc
@@ -130,7 +132,7 @@ async def _handle_non_message_event(payload: dict[str, Any]) -> dict[str, Any]:
             "webhook.tiktok.conversation_event",
             event_name=event.event,
             business_id=event.business_id,
-            conversation_id=event.conversation_id,
+            provider_conversation_id=event.conversation_id,
         )
     return {"status": "ignored"}
 
@@ -174,7 +176,7 @@ async def _handle_inbound(
         log.info(
             "webhook.tiktok.dedupe_redis_hit",
             tenant_id=str(tenant_id),
-            message_id=message_id,
+            provider_message_id=message_id,
         )
         return {"status": "deduped"}
 
@@ -187,7 +189,7 @@ async def _handle_inbound(
             log.info(
                 "webhook.tiktok.dedupe_db_hit",
                 tenant_id=str(tenant_id),
-                message_id=message_id,
+                provider_message_id=message_id,
             )
             return {"status": "deduped"}
 
@@ -209,7 +211,7 @@ async def _handle_inbound(
         log.warning(
             "webhook.tiktok.missing_conversation_id",
             tenant_id=str(tenant_id),
-            message_id=message_id,
+            provider_message_id=message_id,
         )
         return {"status": "ignored"}
 
@@ -233,9 +235,10 @@ async def _handle_inbound(
             log.warning(
                 "webhook.tiktok.media_download_failed",
                 tenant_id=str(tenant_id),
-                message_id=message_id,
-                media_id=inbound.media.provider_media_id,
-                error=str(exc),
+                provider_message_id=message_id,
+                # Spec 099 (2.2): sin la consulta firmada de la URL del medio.
+                media_id=redact_url(inbound.media.provider_media_id),
+                error=exc,
             )
 
     fields: dict[str, str] = {
@@ -262,6 +265,10 @@ async def _handle_inbound(
 
     # WP-01: carry the webhook's trace context across the queue so the
     # worker's turn span joins this trace instead of starting a new one.
+    # Spec 102 (1.1): los datos del tipo, en un único campo JSON.
+    details_json = details_to_stream(inbound.details)
+    if details_json is not None:
+        fields[DETAILS_STREAM_FIELD] = details_json
     inject_trace_fields(fields)
     # WP-10: route by tenant tier (dedicated stream + runner pool for
     # priority tenants).
@@ -272,7 +279,7 @@ async def _handle_inbound(
         "webhook.tiktok.enqueued",
         tenant_id=str(tenant_id),
         channel_id=str(channel.id),
-        message_id=message_id,
+        provider_message_id=message_id,
         kind=inbound.kind.value,
     )
     return {"status": "ok"}

@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "@nexus/ui";
 import type { ClientInvitationOut, ClientMemberOut } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { resendAction, revokeAction } from "./actions";
 import { PhonesDialog } from "./phones-list";
@@ -63,7 +64,7 @@ export function MembersList({
 
   function resend(m: ClientMemberOut) {
     startTransition(async () => {
-      const res = await resendAction(tenantId, m.id);
+      const res = await settleAction(resendAction(tenantId, m.id));
       if (!res.ok) {
         toast.error("No se pudo reenviar", { description: res.error });
         return;
@@ -78,7 +79,7 @@ export function MembersList({
     const m = revoking;
     if (!m) return;
     startTransition(async () => {
-      const res = await revokeAction(tenantId, m.id);
+      const res = await settleAction(revokeAction(tenantId, m.id));
       setRevoking(null);
       if (!res.ok) {
         toast.error("No se pudo revocar", { description: res.error });

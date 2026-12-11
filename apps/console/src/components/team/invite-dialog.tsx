@@ -30,7 +30,9 @@ import { inviteAction } from "@/app/(console)/team/actions";
 import { inviteConflictMessage } from "@/components/team/invite-conflict";
 import { useT } from "@/i18n/client";
 import { roleKey } from "@/i18n/messages";
+import { actionErrorText } from "@/lib/action-error";
 import type { InvitationCreated } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 const ROLES = ["owner", "admin", "builder", "analyst", "billing"] as const;
 type Values = { email: string; role: (typeof ROLES)[number] };
@@ -46,9 +48,9 @@ export function InviteButton({ origin }: { origin: string }) {
 
   function submit(values: Values) {
     startTransition(async () => {
-      const res = await inviteAction(values);
+      const res = await settleAction(inviteAction(values));
       if (!res.ok) {
-        const message = inviteConflictMessage(res.status, res.message, t("team.invite.alreadyMember"));
+        const message = inviteConflictMessage(res.status, actionErrorText(res, t), t("team.invite.alreadyMember"));
         form.setError("email", { message });
         toast.error(message);
         return;

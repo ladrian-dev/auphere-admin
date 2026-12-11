@@ -24,6 +24,7 @@ import { RowActions } from "@/components/row-actions";
 import { useLocale, useT } from "@/i18n/client";
 import { actionErrorText } from "@/lib/action-error";
 import { formatMoney, moneyInputValue, parseMoney } from "@/lib/money";
+import { settleAction } from "@/lib/settle-action";
 
 import { moveAllocationAction, saveAllocationAction } from "./actions";
 
@@ -167,7 +168,7 @@ function CapDialog({ row, onClose }: { row: BalanceRow; onClose: () => void }) {
     const parsed = parseMoney(value);
     if (parsed.kind !== "money") return void setError(t("hu.usage.allocations.invalidCap"));
     start(async () => {
-      const res = await saveAllocationAction({ client_ref: row.ref, cap_cents: parsed.cents });
+      const res = await settleAction(saveAllocationAction({ client_ref: row.ref, cap_cents: parsed.cents }));
       if (!res.ok) return void setError(res.status === 409 ? t("hu.usage.allocations.over") : actionErrorText(res, t));
       toast.success(t("hu.usage.allocations.saved"));
       onClose();
@@ -215,7 +216,7 @@ function MoveDialog({ row, destinations, onClose }: { row: BalanceRow; destinati
     if (parsed.cents > row.capCents) return void setError(t("hu.usage.allocations.move.insufficient_cap", { from: row.name, cap: money(row.capCents) }));
     const target = destinations.find((d) => d.ref === to);
     start(async () => {
-      const res = await moveAllocationAction({ from_ref: row.ref, to_ref: to, amount_cents: parsed.cents });
+      const res = await settleAction(moveAllocationAction({ from_ref: row.ref, to_ref: to, amount_cents: parsed.cents }));
       if (!res.ok) {
         if (res.code === "insufficient_cap") return void setError(t("hu.usage.allocations.move.insufficient_cap", { from: row.name, cap: money(typeof res.info?.cap_cents === "number" ? res.info.cap_cents : row.capCents) }));
         if (res.code === "same_client") return void setError(t("hu.usage.allocations.move.same_client"));
@@ -273,7 +274,7 @@ function AssignDialog({ clients, onClose }: { clients: Client[]; onClose: () => 
     if (!ref) return void setError(t("hu.usage.allocations.assign.pick"));
     if (parsed.kind !== "money") return void setError(t("hu.usage.allocations.invalidCap"));
     start(async () => {
-      const res = await saveAllocationAction({ client_ref: ref, cap_cents: parsed.cents });
+      const res = await settleAction(saveAllocationAction({ client_ref: ref, cap_cents: parsed.cents }));
       if (!res.ok) return void setError(res.status === 409 ? t("hu.usage.allocations.over") : actionErrorText(res, t));
       toast.success(t("hu.usage.allocations.saved"));
       onClose();

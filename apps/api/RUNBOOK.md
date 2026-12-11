@@ -426,13 +426,17 @@ Antes de tocar el panel, asegurate de tener:
    sola: se corrige desde **Plantillas**. El estado lo ve el negocio en
    Reservas → Ajustes; el log es `reservation_templates.*`.
 
-   Un aviso `alert_*` sale del número del tenant solo si su WABA tiene esa
-   plantilla aprobada, y en el idioma aprobado; si no, del número de avisos
-   predeterminado de Auphere (panel → **Números de Auphere**,
-   `/auphere/channels`) en `NEXUS_AUPHERE_ALERT_TEMPLATE_LANGUAGE` (`es_CL`
-   por defecto). Sin ese número registrado, los tenants sin la plantilla no
-   reciben avisos por WhatsApp (`operator_alerter.whatsapp_unavailable` en
-   el log del scheduler). Ver `docs/canales.md` §2.
+   El aviso de escalado (`alert_escalation_v1`) sale **solo** del número del
+   tenant, con la plantilla aprobada en su WABA (spec 095): si no la tiene,
+   no sale por WhatsApp. El partner la crea desde la página del canal
+   (sección de escalado, «Crear la plantilla de aviso»); el nombre es fijo y
+   las variables, `{{1}}` el cliente y `{{2}}` el motivo. Los demás avisos
+   `alert_*` salen del número del tenant con su plantilla aprobada y, si no,
+   del número de avisos predeterminado de Auphere (panel → **Números de
+   Auphere**, `/auphere/channels`) en `NEXUS_AUPHERE_ALERT_TEMPLATE_LANGUAGE`
+   (`es_CL` por defecto). Lo que no puede salir deja
+   `operator_alerter.whatsapp_unavailable` en el log del scheduler. Ver
+   `docs/canales.md` §2.
 3. **WABA del cliente**: el owner necesita acceso a su Facebook Business
    y un número (nuevo o existente) para el Embedded Signup. El flujo
    registra el número bajo la App de Auphere (Tech Provider).
@@ -505,7 +509,7 @@ Un cliente que falla se deshace solo y los demás siguen; el guion sale con 0.
 `/nexus/<entorno>/migrate`, en JSON; con Logs Insights se filtra por `event`):
 
 ```
-fields @timestamp, event, tenant_id, error, passed, failed, failed_tenants,
+fields @timestamp, event, tenant_id, error.kind, error.message, passed, failed, failed_tenants,
        activated, published, drafts, imported, not_imported
 | filter event like /reservations.auto_pass/
 | sort @timestamp desc
@@ -516,7 +520,8 @@ fields @timestamp, event, tenant_id, error, passed, failed, failed_tenants,
   espera el borrado final (T030 de la spec 048).
 - `reservations.auto_passed` — una por cliente pasado, con su `tenant_id`.
 - `reservations.auto_pass_failed` — una por cliente fallido, con `tenant_id` y
-  el tipo de error (sin datos de nadie). `no_partner`: el cliente no cuelga de
+  el error en `error.kind` y `error.message` (spec 096: el cliente final sale
+  con seudónimo). `no_partner`: el cliente no cuelga de
   ningún partner y no se le puede encender el módulo; asígnale uno y repite.
 - `reservations.auto_pass_crashed` — el guion no llegó a recorrer los clientes
   (base inalcanzable, por ejemplo).
@@ -578,7 +583,7 @@ En local: `uv run --directory apps/api python scripts/release_out_of_audience_wa
 **Qué mirar** en `/nexus/<entorno>/migrate`:
 
 ```
-fields @timestamp, event, tenant_id, apply, released, would_release, skipped_not_strict, failed, error
+fields @timestamp, event, tenant_id, apply, released, would_release, skipped_not_strict, failed, error.kind
 | filter event like /inbox.audience_cleanup/
 | sort @timestamp desc
 ```
@@ -587,7 +592,7 @@ fields @timestamp, event, tenant_id, apply, released, would_release, skipped_not
   (`would_release` en seco, `released` de verdad).
 - `inbox.audience_cleanup.tenant`: una por cliente con algo que contar.
 - `inbox.audience_cleanup.tenant_failed`: el cliente se deshizo solo, con el tipo
-  de error y sin datos de nadie. Repetir.
+  de error en `error.kind` y sin datos de nadie. Repetir.
 - `inbox.audience_cleanup.crashed`: no llegó a recorrer los clientes.
 
 ### Paso 4 — Agent config v1 desde el seed

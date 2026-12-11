@@ -37,9 +37,16 @@
 
 set -euo pipefail
 
+# Spec 099 (2.1): cada paso, una línea JSON con los campos de la cadena de logs
+# (``event``, ``level``, ``timestamp``, ``version``), y no un ``echo`` suelto.
+log_event() {
+  printf '{"event":"%s","level":"info","timestamp":"%s","version":"%s"}\n' \
+    "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${NEXUS_GIT_SHA:-unknown}"
+}
+
 cd /app/apps/api
 
-echo "release: alembic upgrade head"
+log_event release.alembic_upgrade_started
 alembic upgrade head
 
 # ADR-034: aquí iba la etapa de Drizzle (aplicar ``apps/admin/drizzle/*.sql``
@@ -49,7 +56,7 @@ alembic upgrade head
 # de marcas se quedan donde están —no estorban y son el registro de qué
 # hubo— pero ya no los toca nadie.
 
-echo "release: seeding connectors catalog"
+log_event release.seed_connectors_started
 # Block L — apply Connector seed YAMLs. Idempotente. Va a la base DIRECTA,
 # igual que Alembic: aquí el nombre del pooler no resuelve.
 python /app/apps/api/scripts/seed_connectors.py
@@ -61,4 +68,4 @@ python /app/apps/api/scripts/seed_connectors.py
 # by hand, client by client (Acceso, or «Gestiona citas» on an agent); the
 # script stays as an operator tool that is only run on purpose.
 
-echo "release: done"
+log_event release.done

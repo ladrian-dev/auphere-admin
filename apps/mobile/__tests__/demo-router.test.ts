@@ -468,7 +468,8 @@ describe("the example remembers what was done", () => {
     const form = new FormData();
     form.append("file", new Blob(["x"], { type: "application/pdf" }), "presupuesto.pdf");
     expect((await call("POST", `${C(demoIds.sofia)}/attachments`, { form })).status).toBe(201);
-    expect((await thread(demoIds.sofia)).at(-1)?.media).toEqual({ kind: "document", filename: "presupuesto.pdf", transcript: null });
+    // Spec 103: the file says its type and that a copy was kept, as the API does.
+    expect((await thread(demoIds.sofia)).at(-1)?.media).toEqual({ kind: "document", filename: "presupuesto.pdf", transcript: null, mime: "application/pdf", size_bytes: null, stored: true });
   });
 
   it("resolves, reopens, reads, clears and archives", async () => {

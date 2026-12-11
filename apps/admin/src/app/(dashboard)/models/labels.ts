@@ -7,6 +7,7 @@
 import type { StatusBadgeTone } from "@nexus/ui";
 
 import type {
+  AgentSilenceMode,
   DeploymentIn,
   DeploymentRow,
   DeploymentStatus,
@@ -99,6 +100,33 @@ export const POLICY_ERRORS: Record<string, string> = {
   ...ERRORS,
   below_floor: "El multiplicador objetivo no puede ser menor que 1,5, el suelo.",
 };
+
+/**
+ * Spec 102 (4.6, D4): the three modes of the decision to stay silent before a
+ * closing, from today's behaviour to silence, in an operator's words.
+ */
+export const SILENCE_MODES: readonly { mode: AgentSilenceMode; label: string; help: string }[] = [
+  { mode: "off", label: "Apagado", help: "El agente responde como hoy." },
+  {
+    mode: "shadow",
+    label: "Observación",
+    help: "Decide y lo registra, pero responde. Sirve para medir la decisión con conversaciones reales.",
+  },
+  {
+    mode: "on",
+    label: "Encendido",
+    help: "Calla ante un cierre: un «gracias», un «ok», un 👍 o un sticker, si su último mensaje no preguntó, no propuso nada ni dejó un paso pendiente.",
+  },
+];
+
+export const SILENCE_LABEL: Record<AgentSilenceMode, string> = {
+  off: "Apagado",
+  shadow: "Observación",
+  on: "Encendido",
+};
+
+/** The switch's `422`: the API's validation detail, which carries no code. */
+export const SILENCE_UNKNOWN_MODE = "La API no reconoce ese modo. Recarga la página y vuelve a elegir.";
 
 /** The lanes of a model priced by tokens, in the order the partner reads a price. */
 export const LANES: readonly SaleLaneKey[] = ["input", "cache_read", "output", "cache_write"];

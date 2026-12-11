@@ -22,6 +22,7 @@ import {
 import type { TenantApiKeyCreatedOut, TenantApiKeyOut } from "@/lib/backend";
 import { longDate, relativeTime } from "@/lib/format";
 import { KEY_STATE, keyState } from "@/lib/send-only";
+import { settleAction } from "@/lib/settle-action";
 
 import { createTenantKeyAction, revokeTenantKeyAction, rotateTenantKeyAction } from "./actions";
 
@@ -48,7 +49,7 @@ export function ApiKeysPanel({
 
   async function create() {
     setCreating(true);
-    const res = await createTenantKeyAction(tenantId);
+    const res = await settleAction(createTenantKeyAction(tenantId));
     setCreating(false);
     if (!res.ok) {
       toast.error("No se pudo crear la clave", { description: res.error });
@@ -226,7 +227,7 @@ function KeyRow({
 
   async function rotate() {
     setError(null);
-    const res = await rotateTenantKeyAction(tenantId, apiKey.id, graceHours);
+    const res = await settleAction(rotateTenantKeyAction(tenantId, apiKey.id, graceHours));
     if (!res.ok) return void setError(res.error);
     done.current = "rotated";
     setDialog(null);
@@ -239,7 +240,7 @@ function KeyRow({
 
   async function revoke() {
     setError(null);
-    const res = await revokeTenantKeyAction(tenantId, apiKey.id);
+    const res = await settleAction(revokeTenantKeyAction(tenantId, apiKey.id));
     if (!res.ok) return void setError(res.error);
     done.current = "revoked";
     setDialog(null);

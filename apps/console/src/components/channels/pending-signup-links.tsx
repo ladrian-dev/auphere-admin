@@ -21,6 +21,7 @@ import { revokeWhatsappSignupLinkAction } from "@/app/(console)/clients/[ref]/ch
 import { useLocale, useT } from "@/i18n/client";
 import { actionErrorText } from "@/lib/action-error";
 import type { SignupLinkRow } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 /** Brand names: the same in every language. */
 const CHANNEL_NAME = { whatsapp: "WhatsApp", instagram: "Instagram", messenger: "Messenger" } as const;
@@ -45,7 +46,7 @@ export function PendingSignupLinks({
 
   function revoke(id: string) {
     start(async () => {
-      const res = await revokeWhatsappSignupLinkAction({ ref: refId, id });
+      const res = await settleAction(revokeWhatsappSignupLinkAction({ ref: refId, id }));
       setConfirm(null);
       if (!res.ok) return void toast.error(actionErrorText(res, t));
       toast.success(t("ch.link.revoked"));

@@ -76,7 +76,7 @@ async def _sum_caps(partner_id: uuid.UUID) -> int:
             mine = await owned_today(session, partner_id, [tenant_id for tenant_id, _cap in caps])
         return sum(int(cap or 0) for tenant_id, cap in caps if tenant_id in mine)
     except Exception as exc:
-        log.warning("wallet.caps_unreadable", partner_id=str(partner_id), error=str(exc))
+        log.warning("wallet.caps_unreadable", partner_id=str(partner_id), error=exc)
         return 0
 
 
@@ -175,7 +175,7 @@ async def list_wallet_allocations(
         log.warning(
             "wallet.allocations_unreadable",
             partner_id=str(principal.partner.id),
-            error=str(exc),
+            error=exc,
         )
         return []
 

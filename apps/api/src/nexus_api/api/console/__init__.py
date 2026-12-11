@@ -71,6 +71,7 @@ from nexus_api.api.console import (
     password_reset,
     playbook,
     playground,
+    reservas,
     schedules,
     search,
     sectors,
@@ -179,6 +180,9 @@ router.include_router(agent_knowledge.router)
 router.include_router(agent_integrations.router)
 # Spec 057 (T028): «Agenda (Reservas)» de un agente: encenderla, su estado y su propuesta.
 router.include_router(agenda.router)
+# Spec 097: el equipo, los ajustes de Reservas y el calendario de cada profesional del
+# cliente, desde la consola del partner.
+router.include_router(reservas.router)
 # Spec 047 (T147): la pantalla Calidad (perfiles, modelo fijado y su comprobación).
 router.include_router(agent_quality.router)
 # Spec 047 (T174): rendimiento, conversaciones solo con metadatos y las sugerencias.

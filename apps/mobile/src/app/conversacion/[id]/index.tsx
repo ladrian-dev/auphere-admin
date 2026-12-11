@@ -15,6 +15,7 @@ import { invalidateInbox } from "@/api/query";
 import { useAvatarSource } from "@/api/v13-bandeja-hooks";
 import { attachChoices, channelOf, checkAttachment, composerMode, dayLabel, initialsOf, modeLine, withDaySeparators, type AttachSource, type ThreadRow } from "@/features/inbox/model";
 import { DayLine, EventLine, MessageBubble, PendingBubble, type Pending } from "@/features/inbox/thread/bubble";
+import { visibleItems } from "@/features/inbox/thread/formats";
 import { useChatActions } from "@/features/inbox/thread/chat-actions";
 import { CommentPost } from "@/features/inbox/thread/comment-post";
 import { ThreadFoot } from "@/features/inbox/thread/foot";
@@ -142,7 +143,9 @@ export default function ConversationScreen() {
   }, [focused, thread.data, lastInbound, id, qc]);
 
   const rows: Row[] = useMemo(() => {
-    const asc: Row[] = [...withDaySeparators(items, biz.timeZone), ...act.pending.map((p) => ({ kind: "pending" as const, key: p.key, p }))];
+    // Spec 103 (D3): a reaction row is not a bubble — its emoji sits on its message — unless it carries why the
+    // agent did not answer. What is read («leído hasta») still counts every row (`lastInbound`, above).
+    const asc: Row[] = [...withDaySeparators(visibleItems(items), biz.timeZone), ...act.pending.map((p) => ({ kind: "pending" as const, key: p.key, p }))];
     return asc.reverse();
   }, [items, act.pending, biz.timeZone]);
 

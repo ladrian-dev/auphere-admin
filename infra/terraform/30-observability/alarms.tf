@@ -6,6 +6,10 @@ locals {
   # fallo: sus alarmas se ven en la consola, sin correo y sin suscriptor. Lo
   # comprueba apps/worker/tests/unit/test_platform_alarms_contract.py.
   alert_actions_enabled = terraform.workspace == "prod"
+
+  # El valor de ``NEXUS_ENVIRONMENT``, que la app pone en la dimensión
+  # ``environment`` de ``Nexus/Scaling`` (20-services/taskdefs.tf).
+  nexus_environment = terraform.workspace == "prod" ? "production" : "staging"
 }
 
 # ── ALB / API ──────────────────────────────────────────────────────────
@@ -74,13 +78,14 @@ resource "aws_cloudwatch_metric_alarm" "runner_queue_stalled" {
     id = "m0"
 
     metric {
-      namespace   = "Nexus"
+      namespace   = "Nexus/Scaling"
       metric_name = "queue_oldest_pending_seconds"
       stat        = "Maximum"
       period      = 300
 
       dimensions = {
-        stream = "nexus:inbound:standard"
+        environment = local.nexus_environment
+        stream      = "nexus:inbound:standard"
       }
     }
   }
@@ -89,13 +94,14 @@ resource "aws_cloudwatch_metric_alarm" "runner_queue_stalled" {
     id = "m1"
 
     metric {
-      namespace   = "Nexus"
+      namespace   = "Nexus/Scaling"
       metric_name = "queue_oldest_pending_seconds"
       stat        = "Maximum"
       period      = 300
 
       dimensions = {
-        stream = "nexus:inbound:priority"
+        environment = local.nexus_environment
+        stream      = "nexus:inbound:priority"
       }
     }
   }

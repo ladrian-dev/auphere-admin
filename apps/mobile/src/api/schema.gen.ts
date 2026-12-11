@@ -1458,6 +1458,104 @@ export interface paths {
         patch: operations["patch_business_hours_console_lite_reservas_business_hours_patch"];
         trace?: never;
     };
+    "/console/lite/reservas/center-calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Center Calendar
+         * @description Choose the calendar, or ``null`` to disconnect it (6.5, 7.1).
+         */
+        put: operations["put_center_calendar_console_lite_reservas_center_calendar_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/lite/reservas/center-calendar/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Center Calendars
+         * @description The account's calendars that can be written, each with who uses it (6.1).
+         */
+        get: operations["list_center_calendars_console_lite_reservas_center_calendar_calendars_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/lite/reservas/center-calendar/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Center Calendar
+         * @description «Ir a Google» for the all-bookings calendar, here and now (4.5).
+         */
+        post: operations["connect_center_calendar_console_lite_reservas_center_calendar_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/lite/reservas/center-calendar/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Center Calendar
+         * @description «Copiar enlace»: 7 days, one use; the earlier one stops working (4.1, 4.2).
+         */
+        post: operations["link_center_calendar_console_lite_reservas_center_calendar_link_post"];
+        /** Revoke Center Calendar Link */
+        delete: operations["revoke_center_calendar_link_console_lite_reservas_center_calendar_link_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/lite/reservas/center-calendar/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Center Calendar */
+        post: operations["refresh_center_calendar_console_lite_reservas_center_calendar_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/console/lite/reservas/occupancy": {
         parameters: {
             query?: never;
@@ -1682,11 +1780,39 @@ export interface paths {
         put?: never;
         /**
          * Connect Staff Calendar
-         * @description El enlace para que ese profesional autorice **su** cuenta. Se devuelve una vez, a
-         *     quien lo pidió.
+         * @description «Ir a Google» desde la consola: el enlace para que ese profesional autorice **su**
+         *     cuenta, ahora y aquí. Se devuelve una vez, a quien lo pidió.
+         *
+         *     Spec 097 (7.5): el enlace para mandárselo a otro ya no es este, que dura una hora y
+         *     cae en una página sin dueño, sino ``calendar/link``, de 7 días y con su página.
          */
         post: operations["connect_staff_calendar_console_lite_reservas_staff__staff_id__calendar_connect_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/console/lite/reservas/staff/{staff_id}/calendar/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Staff Calendar
+         * @description Spec 097 (7.1, 7.5): «Copiar enlace». El enlace de 7 días y un uso para mandárselo
+         *     al profesional; el anterior deja de servir. Se enseña una sola vez.
+         */
+        post: operations["link_staff_calendar_console_lite_reservas_staff__staff_id__calendar_link_post"];
+        /**
+         * Revoke Staff Calendar Link
+         * @description Spec 097 (7.3): «Anular». Sin enlace vivo, también 204.
+         */
+        delete: operations["revoke_staff_calendar_link_console_lite_reservas_staff__staff_id__calendar_link_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2322,10 +2448,34 @@ export interface components {
             /** Used By */
             used_by?: string | null;
         };
+        /** CalendarLinkInfo */
+        CalendarLinkInfo: {
+            /** Created By */
+            created_by: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
         /** CalendarLinkOut */
         CalendarLinkOut: {
             /** Redirect Url */
             redirect_url: string;
+        };
+        /**
+         * CalendarShareOut
+         * @description Spec 097 (7.1): el enlace para mandar al profesional. Se enseña una vez, a
+         *     quien lo pidió: solo se guarda su huella.
+         */
+        CalendarShareOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Url */
+            url: string;
         };
         /**
          * CalendarStatus
@@ -2349,6 +2499,7 @@ export interface components {
             last_error?: string | null;
             /** Last Sync At */
             last_sync_at?: string | null;
+            link?: components["schemas"]["CalendarLinkInfo"] | null;
             /**
              * Status
              * @enum {string}
@@ -2491,6 +2642,23 @@ export interface components {
             stay_minutes: number;
             /** Walkin Hold */
             walkin_hold: number;
+        };
+        /**
+         * CenterCalendarIn
+         * @description ``null`` desconecta el calendario del centro.
+         */
+        CenterCalendarIn: {
+            /** Calendar Id */
+            calendar_id?: string | null;
+        };
+        /**
+         * CenterCalendarsOut
+         * @description Spec 100 (5.3, 6.1): los calendarios de la cuenta del centro en los que se puede
+         *     escribir; ``used_by``, el profesional que ya lo usa.
+         */
+        CenterCalendarsOut: {
+            /** Items */
+            items: components["schemas"]["CalendarItemOut"][];
         };
         /**
          * ChannelType
@@ -2925,6 +3093,8 @@ export interface components {
              */
             at: string;
             author: components["schemas"]["AuthorOut"];
+            /** Format */
+            format?: ("text" | "image" | "sticker" | "audio" | "video" | "document" | "location" | "contacts" | "interactive_reply" | "order" | "shared" | "story" | "edit" | "delete" | "unsupported" | "template" | "interactive" | "reaction") | null;
             /** Has Media */
             has_media: boolean;
             /** Preview */
@@ -3674,6 +3844,11 @@ export interface components {
             staff: "all" | string[];
             /** Used By */
             used_by: components["schemas"]["AgentRef"][];
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: ("no_staff" | "does_not_fit")[];
         };
         /** NoteIn */
         NoteIn: {
@@ -3998,6 +4173,35 @@ export interface components {
             /** Until Min */
             until_min: number;
         };
+        /**
+         * QuoteOut
+         * @description Spec 103 (D4): el mensaje citado, solo de la misma conversación.
+         *     ``missing``: no está guardado. ``deleted``: se borró, y no se da su texto.
+         */
+        QuoteOut: {
+            author?: components["schemas"]["AuthorOut"] | null;
+            /**
+             * Deleted
+             * @default false
+             */
+            deleted: boolean;
+            /**
+             * Missing
+             * @default false
+             */
+            missing: boolean;
+            /** Text */
+            text?: string | null;
+        };
+        /**
+         * ReactionOut
+         * @description Spec 103 (D3): la última reacción de un autor a este mensaje.
+         */
+        ReactionOut: {
+            author: components["schemas"]["AuthorOut"];
+            /** Emoji */
+            emoji: string;
+        };
         /** ReadAllOut */
         ReadAllOut: {
             /** Marked */
@@ -4139,6 +4343,7 @@ export interface components {
             capacity: components["schemas"]["CapacitySettings"] | null;
             /** Capacity Kind */
             capacity_kind: string | null;
+            center_calendar?: components["schemas"]["CalendarStatus"];
             /**
              * Clock
              * @enum {string}
@@ -4490,14 +4695,30 @@ export interface components {
              * @default false
              */
             comment: boolean;
+            /**
+             * Deleted
+             * @default false
+             */
+            deleted: boolean;
             /** Delivery */
             delivery?: string | null;
             /** Detail */
             detail?: string | null;
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
             /** Direction */
             direction?: string | null;
+            /**
+             * Edited
+             * @default false
+             */
+            edited: boolean;
             /** Failure Reason */
             failure_reason?: string | null;
+            /** Format */
+            format?: ("text" | "image" | "sticker" | "audio" | "video" | "document" | "location" | "contacts" | "interactive_reply" | "order" | "shared" | "story" | "edit" | "delete" | "unsupported" | "template" | "interactive" | "reaction") | null;
             /**
              * Id
              * Format: uuid
@@ -4505,15 +4726,17 @@ export interface components {
             id: string;
             /** Kind */
             kind?: string | null;
-            /** Media */
-            media?: {
-                [key: string]: string | null;
-            } | null;
+            media?: components["schemas"]["ThreadMediaOut"] | null;
+            /** No Reply Reason */
+            no_reply_reason?: ("reaction" | "edit" | "delete" | "closing" | "unreadable_repeat" | "human_takeover" | "paused") | null;
             /**
              * Opted Out
              * @default false
              */
             opted_out: boolean;
+            quote?: components["schemas"]["QuoteOut"] | null;
+            /** Reactions */
+            reactions?: components["schemas"]["ReactionOut"][];
             /** Text */
             text?: string | null;
             /**
@@ -4526,6 +4749,28 @@ export interface components {
              * @default false
              */
             unsent: boolean;
+        };
+        /**
+         * ThreadMediaOut
+         * @description El archivo de un mensaje. Nunca la clave de almacenamiento: se descarga
+         *     por ``…/messages/{id}/media``.
+         */
+        ThreadMediaOut: {
+            /** Filename */
+            filename?: string | null;
+            /** Kind */
+            kind: string;
+            /** Mime */
+            mime?: string | null;
+            /** Size Bytes */
+            size_bytes?: number | null;
+            /**
+             * Stored
+             * @default false
+             */
+            stored: boolean;
+            /** Transcript */
+            transcript?: string | null;
         };
         /** TokensOut */
         TokensOut: {
@@ -6868,6 +7113,7 @@ export interface operations {
             query?: never;
             header?: {
                 Authorization?: string | null;
+                Range?: string | null;
                 "X-App-Platform"?: string | null;
                 "X-App-Version"?: string | null;
             };
@@ -6886,6 +7132,20 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description A piece of the file (Range) */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The range does not fit the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -8107,6 +8367,215 @@ export interface operations {
             };
         };
     };
+    put_center_calendar_console_lite_reservas_center_calendar_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CenterCalendarIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_center_calendars_console_lite_reservas_center_calendar_calendars_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CenterCalendarsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    connect_center_calendar_console_lite_reservas_center_calendar_connect_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarConnectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarLinkOut"];
+                };
+            };
+            /** @description use_calendar_link: the link to send is center-calendar/link */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    link_center_calendar_console_lite_reservas_center_calendar_link_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarShareOut"];
+                };
+            };
+            /** @description calendar_already_connected, calendar_disconnecting or calendar_unavailable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_center_calendar_link_console_lite_reservas_center_calendar_link_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_center_calendar_console_lite_reservas_center_calendar_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     occupancy_console_lite_reservas_occupancy_get: {
         parameters: {
             query: {
@@ -8680,6 +9149,79 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CalendarLinkOut"];
                 };
+            };
+            /** @description use_calendar_link: the link to send is calendar/link */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    link_staff_calendar_console_lite_reservas_staff__staff_id__calendar_link_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path: {
+                staff_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarShareOut"];
+                };
+            };
+            /** @description calendar_already_connected, calendar_disconnecting or calendar_unavailable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_staff_calendar_link_console_lite_reservas_staff__staff_id__calendar_link_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+                "X-App-Platform"?: string | null;
+                "X-App-Version"?: string | null;
+            };
+            path: {
+                staff_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

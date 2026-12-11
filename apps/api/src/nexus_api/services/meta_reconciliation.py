@@ -40,7 +40,7 @@ async def record_delivered(
         await redis.sadd(key, wamid)
         await redis.expire(key, DELIVERED_TTL_S)
     except Exception as exc:  # pragma: no cover - Redis caído: el webhook sigue
-        log.warning("meta_reconciliation.record_failed", channel_id=str(channel_id), error=str(exc))
+        log.warning("meta_reconciliation.record_failed", channel_id=str(channel_id), error=exc)
 
 
 __all__ = ["DELIVERED_TTL_S", "delivered_key", "record_delivered"]

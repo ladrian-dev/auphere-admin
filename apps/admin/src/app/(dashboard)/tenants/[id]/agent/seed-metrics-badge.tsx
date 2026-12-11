@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@nexus/ui";
 import type { SeedTemplateMetrics } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { getSeedMetricsAction } from "./actions";
 
@@ -35,7 +36,7 @@ export function SeedMetricsBadge({ templateName }: { templateName: string }) {
   useEffect(() => {
     let cancelled = false;
     const key = templateName;
-    getSeedMetricsAction(key)
+    settleAction(getSeedMetricsAction(key))
       .then((res) => {
         if (cancelled) return;
         if (!res.ok || !res.data) {

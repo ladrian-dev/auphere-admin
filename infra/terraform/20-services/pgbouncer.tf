@@ -80,8 +80,11 @@ resource "aws_ecs_task_definition" "pgbouncer" {
   cpu                      = 256
   memory                   = 512
   execution_role_arn       = aws_iam_role.execution.arn
+  # Spec 099: el rol solo hace falta con el enrutador (log_router.tf); apagado,
+  # la definición de tarea no cambia y PgBouncer no se reinicia.
+  task_role_arn = var.log_router_enabled ? aws_iam_role.pgbouncer_task.arn : null
 
-  container_definitions = jsonencode([
+  container_definitions = jsonencode(concat([
     {
       name         = "pgbouncer"
       image        = "${local.ecr_base}/nexus-pgbouncer:${var.pgbouncer_image_tag}"
@@ -91,6 +94,12 @@ resource "aws_ecs_task_definition" "pgbouncer" {
         { name = "POOL_MODE", value = "transaction" },
         { name = "MAX_CLIENT_CONN", value = tostring(local.pgbouncer.max_client_conn) },
         { name = "DEFAULT_POOL_SIZE", value = tostring(local.pgbouncer.default_pool_size) },
+        # Spec 096 (requisito 6): ni una línea por conexión ni las
+        # estadísticas de cada minuto. LOG_POOLER_ERRORS se queda como viene:
+        # los fallos de login tienen que seguir viéndose.
+        { name = "LOG_CONNECTIONS", value = "0" },
+        { name = "LOG_DISCONNECTIONS", value = "0" },
+        { name = "LOG_STATS", value = "0" },
         # plain A PROPÓSITO (iteración 3 — el historial completo está en el
         # session log del 2026-08-09):
         #   scram-sha-256 → la userlist que genera la imagen es md5 → SASL
@@ -118,16 +127,9 @@ resource "aws_ecs_task_definition" "pgbouncer" {
       secrets = [
         { name = "DB_PASSWORD", valueFrom = "${local.data.aurora_master_secret_arn}:password::" }
       ]
-      logConfiguration = {
-        logDriver = "awslogs"
-        options = {
-          "awslogs-group"         = aws_cloudwatch_log_group.pgbouncer.name
-          "awslogs-region"        = var.region
-          "awslogs-stream-prefix" = "pgbouncer"
-        }
-      }
+      logConfiguration = local.log_configuration["pgbouncer"]
     }
-  ])
+  ], local.log_router_containers["pgbouncer"]))
 
   runtime_platform {
     operating_system_family = "LINUX"

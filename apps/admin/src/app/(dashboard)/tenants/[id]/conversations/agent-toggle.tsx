@@ -15,6 +15,7 @@ import { useTransition } from "react";
 import { toast } from "sonner";
 
 import { Button, StatusDot } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { toggleConversationAgentAction } from "./actions";
 
@@ -39,11 +40,11 @@ export function AgentToggle({
     if (pending) return;
     start(async () => {
       const next = !agentActive;
-      const res = await toggleConversationAgentAction(
+      const res = await settleAction(toggleConversationAgentAction(
         tenantId,
         conversationId,
         next,
-      );
+      ));
       if (!res.ok) {
         toast.error(`No se pudo cambiar el agente: ${res.error}`);
         return;
@@ -61,11 +62,12 @@ export function AgentToggle({
             label: "Reactivar",
             onClick: () => {
               start(async () => {
-                await toggleConversationAgentAction(
+                const undo = await settleAction(toggleConversationAgentAction(
                   tenantId,
                   conversationId,
                   true,
-                );
+                ));
+                if (!undo.ok) toast.error(`No se pudo cambiar el agente: ${undo.error}`);
               });
             },
           },

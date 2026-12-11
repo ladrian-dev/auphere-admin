@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button, Label, NativeSelect, Switch } from "@nexus/ui";
 
 import type { ChannelRole } from "@/lib/channels";
+import { settleAction } from "@/lib/settle-action";
 
 import { updateChannelRoleAction } from "../../_integrations/actions";
 
@@ -47,7 +48,7 @@ export function ChannelSettings({
             body.role = nextRole === UNASSIGNED ? null : (nextRole as ChannelRole);
           }
           if (nextAgent !== agentEnabled) body.agent_enabled = nextAgent;
-          const r = await updateChannelRoleAction(tenantId, channelId, body);
+          const r = await settleAction(updateChannelRoleAction(tenantId, channelId, body));
           if (r.ok) toast.success("Ajustes guardados.");
           else toast.error("No se pudieron guardar los ajustes", { description: r.error });
         });

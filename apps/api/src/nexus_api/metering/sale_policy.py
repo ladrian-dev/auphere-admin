@@ -80,7 +80,7 @@ async def target_multiplier() -> Decimal | None:
         if raw is not None:
             value = Decimal(str(raw if not isinstance(raw, str) else json.loads(raw)))
     except Exception as exc:
-        log.warning("sale_policy.unreadable", error=type(exc).__name__)
+        log.warning("sale_policy.unreadable", error_kind=type(exc).__name__)
         return None
     _cache = (time.monotonic(), value)
     return value

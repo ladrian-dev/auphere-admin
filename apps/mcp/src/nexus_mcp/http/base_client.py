@@ -243,7 +243,7 @@ class BaseHTTPConnectorClient:
                         url=url,
                         attempt=attempt,
                         delay_s=delay,
-                        error=str(exc),
+                        error=exc,
                     )
                     await asyncio.sleep(delay)
                     attempt += 1

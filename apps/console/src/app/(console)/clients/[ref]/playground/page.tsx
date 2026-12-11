@@ -8,7 +8,9 @@ import { backendFor } from "@/lib/backend";
 import type { PlaygroundBudget } from "@/lib/backend/playground";
 import { can, requirePartnerPrincipal } from "@/lib/principal";
 
-import { agentChoice, getClientCached } from "../data";
+import { agentHref, clientHref } from "@/components/shell/routes-v2";
+
+import { agentChoice, getAgentsCached, getClientCached, getConsoleVersionCached } from "../data";
 
 /**
  * Playground tab (CP-16). Server component: loads the member's threads and
@@ -18,6 +20,10 @@ import { agentChoice, getClientCached } from "../data";
  *
  * Spec 030: with several agents, the tab tests the agent in `?agent=` (the
  * principal without it) — its threads only, and new ones pinned to it.
+ *
+ * AU-8 (2026-12-07): with the new console this screen has its whole home in
+ * the agent's Configuración (its playground, `#agente-borrador`), and an old
+ * link goes there. Without an agent to name, to the client's Agents tab.
  */
 export default async function PlaygroundPage({
   params,
@@ -29,9 +35,15 @@ export default async function PlaygroundPage({
   const { ref } = await params;
   const principal = await requirePartnerPrincipal();
   if (!can(principal.role, "playground:run")) redirect(`/clients/${ref}`);
+  const asked = (await searchParams).agent;
+  if ((await getConsoleVersionCached(principal)) === "v2") {
+    const listed = await getAgentsCached(principal, ref);
+    const target = listed?.find((a) => a.id === asked) ?? listed?.find((a) => a.is_principal);
+    redirect(target ? `${agentHref(ref, target.id)}#agente-borrador` : clientHref(ref, "agents"));
+  }
   const { t } = await getT(principal.locale);
   const api = backendFor(principal);
-  const { agents, agentId } = await agentChoice(principal, ref, (await searchParams).agent);
+  const { agents, agentId } = await agentChoice(principal, ref, asked);
   // With one agent every thread is its own; with more, the principal's tab
   // names it so the API leaves out the other agents' threads.
   const listed = agentId ?? agents.find((a) => a.is_principal)?.id;

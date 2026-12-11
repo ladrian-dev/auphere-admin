@@ -40,8 +40,9 @@ import { foldsIntoMenu } from "@/components/row-actions-rule";
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import { amountInput, parseAmount } from "@/lib/amount";
-import type { Price, SectionState, Service, ServiceBody, Services } from "@/lib/backend/business-sections";
+import type { Price, SectionState, Service, ServiceBody, Services, ServiceWarning } from "@/lib/backend/business-sections";
 import { CATEGORY_MAX, NAME_MAX } from "@/lib/business-rules";
+import { settleAction } from "@/lib/settle-action";
 
 import { matchesText } from "./business-search";
 import { ConflictNotice, SectionFrame, problemOf, useReportState, type Result } from "./section-frame";
@@ -58,11 +59,11 @@ export type ServicesActions = {
 };
 
 const SERVER_ACTIONS: ServicesActions = {
-  create: (b) => createServiceAction(b),
-  update: (b) => updateServiceAction(b),
-  archive: (b) => archiveServiceAction(b),
-  duplicate: (b) => duplicateServiceAction(b),
-  setAgents: (b) => setServiceAgentsAction(b),
+  create: (b) => settleAction(createServiceAction(b)),
+  update: (b) => settleAction(updateServiceAction(b)),
+  archive: (b) => settleAction(archiveServiceAction(b)),
+  duplicate: (b) => settleAction(duplicateServiceAction(b)),
+  setAgents: (b) => settleAction(setServiceAgentsAction(b)),
 };
 
 const FORM_ERRORS = new Set([
@@ -78,7 +79,18 @@ const FORM_ERRORS = new Set([
   "agents_required",
   "price_currency_required",
   "category_too_long",
+  // Spec 097 (3.3): alguien de la lista ya no está en el equipo (archivado u otro cliente).
+  "unknown_staff",
 ]);
+
+/** Spec 097 (3.2): los avisos de Reservas, con las palabras de la consola del cliente. */
+const WARNING_TEXT: Record<ServiceWarning, MessageKey> = {
+  no_staff: "reservas.svc.warning.noStaff",
+  does_not_fit: "reservas.svc.warning.doesNotFit",
+};
+
+/** Una persona del equipo de Reservas, para «Quién lo hace». */
+export type TeamMember = { id: string; name: string };
 
 /**
  * «Servicios» de Negocio (spec 047, T060; requisito 11, historia 6): reservable
@@ -97,6 +109,7 @@ export function ServicesSection({
   onPriceCurrencyChange,
   categorizable = true,
   query = "",
+  team = null,
 }: {
   refId: string;
   services: Services;
@@ -113,6 +126,12 @@ export function ServicesSection({
   categorizable?: boolean;
   /** Spec 073 (4.1): lo buscado arriba de Negocio. */
   query?: string;
+  /**
+   * Spec 097 (3.1): el equipo de Reservas, si el cliente lo tiene encendido en
+   * modo servicios. Con él, el editor pregunta «Quién lo hace»; sin él (`null`),
+   * Reservas está apagado o en modo mesas y no se pregunta.
+   */
+  team?: readonly TeamMember[] | null;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -266,6 +285,7 @@ export function ServicesSection({
                         <TableCell className="min-w-40 whitespace-normal">
                           <span className="font-medium text-pretty break-words">{s.name}</span>
                           {s.description ? <span className="block text-xs text-pretty text-muted-foreground">{s.description}</span> : null}
+                          <Warnings warnings={s.warnings} />
                         </TableCell>
                         {same.booking ? null : (
                           <TableCell>
@@ -316,6 +336,7 @@ export function ServicesSection({
           currency={services.currency_set === false ? null : services.currency}
           categories={categorizable ? categoriesOf(services.items, locale) : null}
           renameable={renameable || editing === "new"}
+          team={team}
           onClose={() => setEditing(null)}
           onSave={async (body) => {
             const res =
@@ -362,11 +383,35 @@ export function ServicesSection({
   );
 }
 
+/** Por qué un servicio no se podrá reservar (spec 097, 3.2): se dice, y se deja guardar. */
+function Warnings({ warnings }: { warnings?: readonly ServiceWarning[] }) {
+  const t = useT();
+  if (!warnings?.length) return null;
+  return (
+    <>
+      {warnings.map((w) => (
+        <span key={w} className="block text-xs text-pretty text-warning">
+          {t(WARNING_TEXT[w])}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Lo que el servicio tenía, con solo las personas que siguen en el equipo. */
+function staffOf(service: Service | null, team: readonly TeamMember[] | null): { who: "all" | "some"; some: string[] } {
+  const staff = service?.staff ?? "all";
+  if (staff === "all") return { who: "all", some: [] };
+  const known = new Set((team ?? []).map((p) => p.id));
+  return { who: "some", some: staff.filter((id) => known.has(id)) };
+}
+
 function ServiceDialog({
   service,
   currency,
   categories = null,
   renameable = true,
+  team = null,
   onClose,
   onSave,
 }: {
@@ -375,6 +420,8 @@ function ServiceDialog({
   /** Las que ya usa el negocio; `null`, sin campo (la consola lite). */
   categories?: readonly string[] | null;
   renameable?: boolean;
+  /** Spec 097 (3.1): el equipo de Reservas; `null`, sin «Quién lo hace». */
+  team?: readonly TeamMember[] | null;
   onClose: () => void;
   onSave: (body: ServiceBody) => Promise<string | null>;
 }) {
@@ -391,6 +438,11 @@ function ServiceDialog({
   );
   // Spec 055 (D2): sin moneda en el negocio, se elige aquí y queda para todos sus precios.
   const [chosen, setChosen] = React.useState("");
+  // Spec 097 (3.1): quién lo hace, solo si se reserva y Reservas está en modo servicios.
+  const [initialStaff] = React.useState(() => staffOf(service, team));
+  const [who, setWho] = React.useState(initialStaff.who);
+  const [some, setSome] = React.useState(initialStaff.some);
+  const asksWho = team !== null && bookable;
   const [error, setError] = React.useState<string | null>(null);
   const [pending, startTransition] = React.useTransition();
   const base = React.useId();
@@ -407,6 +459,12 @@ function ServiceDialog({
       if (parsed.kind !== "ok") return setError(parsed.kind === "invalid" ? parsed.code : "price_amount_required");
       price = { kind, amount_minor: parsed.minor };
     }
+    // Las mismas reglas que el cliente: una lista lleva al menos una persona.
+    if (asksWho && who === "some" && some.length === 0) return setError("who_none");
+    const staff = who === "all" ? ("all" as const) : some;
+    // Al editar, solo si cambió: un servicio que apunta a alguien archivado no
+    // debe dar 422 por cambiarle el precio.
+    const staffChanged = !service || who !== initialStaff.who || (who === "some" && JSON.stringify([...some].sort()) !== JSON.stringify([...initialStaff.some].sort()));
     const body: ServiceBody = {
       name: name.trim(),
       description: description.trim() || null,
@@ -415,6 +473,7 @@ function ServiceDialog({
       price,
       ...(kind === "amount" && !currency && chosen ? { price_currency: chosen } : {}),
       ...(categories ? { category: category.trim() || null } : {}),
+      ...(asksWho && staffChanged ? { staff } : {}),
     };
     startTransition(async () => {
       const problem = await onSave(body);
@@ -519,7 +578,18 @@ function ServiceDialog({
               </Field>
             ) : null}
           </fieldset>
-          {error && !["name_required", "price_amount_required", "price_invalid", "amount_too_large", "price_currency_required", "category_too_long"].includes(error) ? (
+          {asksWho ? (
+            <WhoDoesIt
+              team={team ?? []}
+              who={who}
+              some={some}
+              warnings={service?.warnings}
+              error={error === "who_none" ? t("reservas.svc.who.none") : error === "unknown_staff" ? t("business.who.error.unknownStaff") : null}
+              onWho={(next) => (setWho(next), setError(null))}
+              onSome={(next) => (setSome(next), setError(null))}
+            />
+          ) : null}
+          {error && !["name_required", "price_amount_required", "price_invalid", "amount_too_large", "price_currency_required", "category_too_long", "who_none", "unknown_staff"].includes(error) ? (
             <p role="alert" className="text-sm text-destructive">
               {FORM_ERRORS.has(error) ? t(`business.services.error.${error}` as MessageKey) : t("business.section.error.generic")}
             </p>
@@ -535,6 +605,74 @@ function ServiceDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * «Quién lo hace» (spec 097, 3.1 y 3.2): todo el equipo o una lista, con las
+ * palabras de la consola del cliente, y por qué no se podrá reservar si la API
+ * lo dijo.
+ */
+function WhoDoesIt({
+  team,
+  who,
+  some,
+  warnings,
+  error,
+  onWho,
+  onSome,
+}: {
+  team: readonly TeamMember[];
+  who: "all" | "some";
+  some: readonly string[];
+  warnings?: readonly ServiceWarning[];
+  error: string | null;
+  onWho: (who: "all" | "some") => void;
+  onSome: (some: string[]) => void;
+}) {
+  const t = useT();
+  const base = React.useId();
+  return (
+    <fieldset className="grid min-w-0 gap-2" aria-describedby={error ? `${base}-error` : undefined}>
+      <legend className="mb-1 text-sm font-medium">{t("reservas.svc.who")}</legend>
+      <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-2">
+        <label className="flex min-h-6 items-center gap-2 text-sm">
+          <input type="radio" name={`${base}-who`} className="size-4 accent-primary" checked={who === "all"} onChange={() => onWho("all")} />
+          {t("reservas.svc.who.all")}
+        </label>
+        <label className="flex min-h-6 items-center gap-2 text-sm">
+          <input type="radio" name={`${base}-who`} className="size-4 accent-primary" checked={who === "some"} onChange={() => onWho("some")} />
+          {t("reservas.svc.who.some")}
+        </label>
+      </div>
+      {who === "some" ? (
+        team.length ? (
+          <ul className="grid min-w-0 gap-2 pl-6">
+            {team.map((p) => (
+              <li key={p.id} className="min-w-0">
+                <label className="flex min-h-6 min-w-0 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-primary"
+                    checked={some.includes(p.id)}
+                    onChange={(e) => onSome(e.target.checked ? [...some, p.id] : some.filter((x) => x !== p.id))}
+                  />
+                  <span className="min-w-0 break-words">{p.name}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-pretty text-muted-foreground">{t("reservas.team.empty")}</p>
+        )
+      ) : null}
+      <Warnings warnings={warnings} />
+      {error ? (
+        <p id={`${base}-error`} role="alert" className="text-xs text-pretty text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }
 

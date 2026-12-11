@@ -40,6 +40,7 @@ import type {
   EvalRun,
   EvalRunDetail,
 } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   createCaseAction,
@@ -96,7 +97,7 @@ export function EvalsSection({
 
     const tick = async () => {
       if (cancelled) return;
-      const res = await getRunAction(tenantId, runId);
+      const res = await settleAction(getRunAction(tenantId, runId));
       if (cancelled) return;
       if (!res.ok) {
         // Network blip — keep polling, don't toast on every retry.
@@ -150,7 +151,7 @@ export function EvalsSection({
       return;
     }
     start(async () => {
-      const res = await createDatasetAction(tenantId, { name, description });
+      const res = await settleAction(createDatasetAction(tenantId, { name, description }));
       if (!res.ok) {
         toast.error(`No se pudo crear: ${res.error}`);
         return;
@@ -187,11 +188,11 @@ export function EvalsSection({
       return;
     }
     start(async () => {
-      const res = await createCaseAction(tenantId, primaryDataset.id, {
+      const res = await settleAction(createCaseAction(tenantId, primaryDataset.id, {
         name,
         user_message: userMessage,
         assertions: assertions as never,
-      });
+      }));
       if (!res.ok) {
         toast.error(`No se pudo crear el caso: ${res.error}`);
         return;
@@ -203,7 +204,7 @@ export function EvalsSection({
 
   function onDeleteCase(caseId: string) {
     start(async () => {
-      const res = await deleteCaseAction(tenantId, caseId);
+      const res = await settleAction(deleteCaseAction(tenantId, caseId));
       if (!res.ok) toast.error(`No se pudo borrar: ${res.error}`);
       else toast.success("Caso borrado");
     });
@@ -216,7 +217,7 @@ export function EvalsSection({
       return;
     }
     start(async () => {
-      const res = await triggerRunAction(tenantId, primaryDataset.id, {});
+      const res = await settleAction(triggerRunAction(tenantId, primaryDataset.id, {}));
       if (!res.ok) {
         toast.error(`No se pudo encolar el run: ${res.error}`);
         return;

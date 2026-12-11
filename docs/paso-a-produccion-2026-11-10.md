@@ -160,15 +160,19 @@ curl --resolve "api.auphere.com:443:$(dig +short nexus-prod-317439020.eu-south-2
   base.*
   - Hay `llm.call_complete` con `role=classify` y `model=anthropic/claude-haiku-5-5`.
   - `classify.unknown_label_using_fallback` queda cerca de cero.
-  - No hay `tool.error` de `billing.*`.
+  - No hay `tool.error` de `billing.*` (desde la spec 096, `tool.call_complete`
+    con `outcome=error` y `tool` `billing.*`).
   - En la consola, el agente muestra `amigable_cobro` activado.
 - [ ] **Mouna, cobranza**: al día siguiente hacia las 13:08 UTC sale
   `cobranza_reminder_cron.swept`, y `cobranza_reminder.queued` si hay
-  vencimientos.
+  vencimientos. Desde la spec 096, la pasada es `cron.run_complete` con
+  `cron=cobranza-reminder-cron`.
 - [ ] **New Air**:
   - El siguiente `POST /v1/messages/template` responde `pending` y egress da
-    `outbound.dispatcher.sent`.
-  - Sus entrantes dan `pipeline.skipped.send_only_channel`. *Visto: 2 tras el
+    `outbound.dispatcher.sent` (desde la spec 096, `outbound.outcome` con
+    `outcome=sent`).
+  - Sus entrantes dan `pipeline.skipped.send_only_channel` (desde la spec 096,
+    `inbound.outcome` con `outcome=gated` y `reason=send_only_channel`). *Visto: 2 tras el
     despliegue.*
   - No hay `operator_alerter.sent` de New Air. *Visto: ninguno.*
 - [x] **Reservas**: ningún cliente lo tiene encendido. *Comprobado en la base:
@@ -246,5 +250,5 @@ curl --resolve "api.auphere.com:443:$(dig +short nexus-prod-317439020.eu-south-2
 | Un servicio no se estabiliza | El circuit breaker vuelve a la task definition anterior, **pero `prod` ya apunta a la imagen nueva**: no es una vuelta atrás. Leer el registro del servicio y arreglar hacia delante |
 | Hay que volver a `main` de verdad | El esquema nuevo no sirve a `main` (la 0205 borra columnas que `main` lee). Restaurar el snapshot del paso 0 y apuntar las task definitions a `prod-daf0ca15…`. Se pierde lo escrito entre medias: es decisión de Luis |
 | Consola: «sin acceso» | La consola nueva habla con la API vieja. Esperar a que termine `deploy-prod` o volver a la consola anterior en Vercel |
-| Mouna no contesta a un admin | `pipeline.skipped.*` en el runner: `not_admin` es la audiencia del canal; `no_balance` o `wallet_empty` serían la bolsa (tiene consumo ilimitado) |
+| Mouna no contesta a un admin | `inbound.outcome` con `outcome=gated` en el runner (antes de la spec 096, `pipeline.skipped.*`): `reason=not_admin` es la audiencia del canal; `reason=wallet_empty` (con `waiting_reason=no_balance`) sería la bolsa (tiene consumo ilimitado) |
 | New Air recibe errores en la API | `api.messages.template.*` en `/nexus/prod/api`. La ruta y la autenticación no cambian entre ramas |

@@ -45,6 +45,13 @@ class InboundMessageKind(str, enum.Enum):
     LOCATION = "location"
     CONTACTS = "contacts"
     REACTION = "reaction"
+    # Spec 102 (1.1): tipos que antes entraban como TEXT o UNSUPPORTED. El
+    # texto que lee el modelo no cambia; cambia el tipo que se guarda.
+    ORDER = "order"
+    EDIT = "edit"
+    DELETE = "delete"
+    SHARED = "shared"
+    STORY = "story"
     UNSUPPORTED = "unsupported"
 
 
@@ -155,6 +162,10 @@ class InboundMessage(BaseModel):
     # ground the answer on the original turn.
     context_message_id: str | None = None
     raw_event_type: str | None = None
+    # Spec 102 (1.1): los datos estructurados del tipo, con la forma de
+    # ``specs/102-cuando-responder/data-model.md``. Son del cliente final:
+    # nunca van a los registros.
+    details: dict[str, Any] | None = None
     received_at: datetime
 
 

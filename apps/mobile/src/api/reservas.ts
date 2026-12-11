@@ -44,7 +44,7 @@ export type CalendarState = "none" | "pending" | "connected" | "needs_calendar" 
  * what compares it; `calendarState` is every state the API says, and
  * `calendarBusy` the business's own Google still blocking their hours.
  */
-export type Pro = { id: string; name: string; calendar: "google" | "none"; calendarState?: CalendarState; calendarBusy?: boolean };
+export type Pro = { id: string; name: string; calendar: "google" | "none"; calendarState?: CalendarState; calendarBusy?: boolean; account?: string };
 export type Service = { id: string; name: string; durationMin: number; price: number | null; proIds: string[] | null };
 export type Shift = { name: string; from: Minutes; to: Minutes; everyMin: number };
 /** A block covers the arrival times from `from` to `until`, both included (043 §6). */
@@ -274,14 +274,17 @@ const CALENDAR_STATES: readonly CalendarState[] = ["none", "pending", "connected
 /**
  * `calendar` says connected or not, as spec 044 read it; `calendarState` is
  * added only when it says more (pending, a calendar to choose, to connect
- * again, failing), and `calendarBusy` only when it is so.
+ * again, failing), and `calendarBusy` only when it is so. `account` is the
+ * Google account that came in, only while connected (spec 097, 10.3).
  */
-function calendarOf(w: Wire | null): Pick<Pro, "calendar" | "calendarState" | "calendarBusy"> {
+function calendarOf(w: Wire | null): Pick<Pro, "calendar" | "calendarState" | "calendarBusy" | "account"> {
   const status = CALENDAR_STATES.find((s) => s === w?.status) ?? "none";
+  const account = status === "connected" && typeof w?.account === "string" && w.account ? w.account : undefined;
   return {
     calendar: status === "connected" ? "google" : "none",
     ...(status !== "connected" && status !== "none" ? { calendarState: status } : {}),
     ...(w?.business_busy === true ? { calendarBusy: true } : {}),
+    ...(account ? { account } : {}),
   };
 }
 const ACTION_OUT: Record<ResAction, string> = { confirm: "confirm", arrived: "arrive", noshow: "noshow", undo: "undo", cancel: "cancel" };

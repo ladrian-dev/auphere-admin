@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { renderToString } from "react-dom/server";
@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ClockFormat, ClockLanguage } from "../../lib/clock";
 import { axeViolations } from "../../test/axe";
-import { TimeField } from "../time-field";
+import { suggestionMatches, TimeField, timeSuggestions } from "../time-field";
 
 /**
  * Spec 091 (T030; requisitos 2.2 y 1.4; contracts/clock.md): la hora escrita a
@@ -22,7 +22,7 @@ function Controlled({ clock = "12h", language = "es", initial = "09:00", allowEn
   const [value, setValue] = React.useState(initial);
   return (
     <>
-      <TimeField
+      <TimeField step={30}
         label="Abre"
         value={value}
         clock={clock}
@@ -84,14 +84,14 @@ describe("TimeField · lo que acepta", () => {
   });
 
   it("pinta el valor que llega en el formato del negocio", () => {
-    const { rerender } = render(<TimeField label="Abre" value="15:00" clock="12h" language="es" onValueChange={() => {}} />);
+    const { rerender } = render(<TimeField step={30} label="Abre" value="15:00" clock="12h" language="es" onValueChange={() => {}} />);
     expect(screen.getByLabelText("Abre")).toHaveValue("3:00 p. m.");
-    rerender(<TimeField label="Abre" value="09:30" clock="24h" language="es" onValueChange={() => {}} />);
+    rerender(<TimeField step={30} label="Abre" value="09:30" clock="24h" language="es" onValueChange={() => {}} />);
     expect(screen.getByLabelText("Abre")).toHaveValue("09:30");
   });
 
   it("sin `clock` (una API de antes de la 091), 24 h, como se leía", () => {
-    render(<TimeField label="Abre" value="15:00" clock={undefined as never} language="es" onValueChange={() => {}} />);
+    render(<TimeField step={30} label="Abre" value="15:00" clock={undefined as never} language="es" onValueChange={() => {}} />);
     expect(screen.getByLabelText("Abre")).toHaveValue("15:00");
     expect(screen.getByLabelText("Abre")).toHaveAttribute("placeholder", "15:00");
   });
@@ -146,7 +146,7 @@ describe("TimeField · ¿mañana o tarde?", () => {
     const user = userEvent.setup();
     render(
       <form onSubmit={onSubmit}>
-        <TimeField label="Abre" value="09:00" clock="12h" language="es" onValueChange={() => {}} />
+        <TimeField step={30} label="Abre" value="09:00" clock="12h" language="es" onValueChange={() => {}} />
         <button type="submit">Guardar</button>
       </form>,
     );
@@ -220,7 +220,7 @@ describe("TimeField · el cierre a medianoche (`allowEndOfDay`)", () => {
   });
 
   it("«24:00» se lee «24:00» en 24 h", () => {
-    render(<TimeField label="Cierra" value="24:00" clock="24h" language="es" allowEndOfDay onValueChange={() => {}} />);
+    render(<TimeField step={30} label="Cierra" value="24:00" clock="24h" language="es" allowEndOfDay onValueChange={() => {}} />);
     expect(screen.getByLabelText("Cierra")).toHaveValue("24:00");
   });
 
@@ -244,7 +244,8 @@ describe("TimeField · accesible", () => {
     expect(input.className).toMatch(/focus-visible:outline-ring/);
     expect(await axeViolations()).toEqual([]);
     await typeAndLeave("3");
-    for (const button of screen.getAllByRole("button")) expect(button.className).toMatch(/\bh-8\b/);
+    // The answers, not the list's hidden dismiss buttons (jsdom keeps the list open after Tab).
+    for (const button of within(screen.getByRole("group")).getAllByRole("button")) expect(button.className).toMatch(/\bh-8\b/);
     expect(await axeViolations()).toEqual([]);
   });
 
@@ -252,7 +253,7 @@ describe("TimeField · accesible", () => {
     render(
       <>
         <span id="outside">Cierra</span>
-        <TimeField aria-labelledby="outside" aria-describedby="hint" id="close" value="10:00" clock="12h" language="es" onValueChange={() => {}} />
+        <TimeField step={30} aria-labelledby="outside" aria-describedby="hint" id="close" value="10:00" clock="12h" language="es" onValueChange={() => {}} />
         <p id="hint">Pista</p>
       </>,
     );
@@ -267,7 +268,75 @@ describe("TimeField · accesible", () => {
   });
 
   it("los ids no dependen de nada más que de la posición (hidratación)", () => {
-    const html = () => renderToString(<TimeField label="Abre" value="09:00" clock="12h" language="es" onValueChange={() => {}} />);
+    const html = () => renderToString(<TimeField step={30} label="Abre" value="09:00" clock="12h" language="es" onValueChange={() => {}} />);
     expect(html()).toBe(html());
+  });
+});
+
+/**
+ * AU-4 (2026-12-07): one way to pick a time. The same field is also a list of
+ * the times of the day, every `step` minutes, that narrows to what is typed.
+ */
+describe("TimeField · la lista de horas", () => {
+  it("ofrece una hora cada `step` minutos, con la etiqueta del negocio y el valor en 24 h", () => {
+    const list = timeSuggestions(30, { clock: "12h", language: "es" });
+    expect(list).toHaveLength(48);
+    expect(list[0]).toEqual({ value: "00:00", label: "12:00 a. m." });
+    expect(list.find((s) => s.value === "15:00")?.label).toBe("3:00 p. m.");
+    expect(list.at(-1)?.value).toBe("23:30");
+    expect(timeSuggestions(15, { clock: "24h", language: "es" }).every((s) => s.label === s.value)).toBe(true);
+  });
+
+  it("un cierre va hasta «24:00» y no repite la medianoche del principio", () => {
+    const list = timeSuggestions(30, { clock: "12h", language: "es", allowEndOfDay: true });
+    expect(list[0]?.value).toBe("00:30");
+    expect(list.at(-1)).toEqual({ value: "24:00", label: "12:00 a. m." });
+    expect(list.filter((s) => s.label === "12:00 a. m.")).toHaveLength(1);
+  });
+
+  it("una hora guardada fuera del paso conserva su sitio", () => {
+    const values = timeSuggestions(30, { clock: "24h", language: "es", current: "09:10" }).map((s) => s.value);
+    expect(values.slice(values.indexOf("09:00"), values.indexOf("09:00") + 3)).toEqual(["09:00", "09:10", "09:30"]);
+  });
+
+  it("un paso que no es un número entero de minutos es un error de quien lo usa", () => {
+    expect(() => timeSuggestions(0, { clock: "24h", language: "es" })).toThrow(RangeError);
+    expect(() => timeSuggestions(7.5, { clock: "24h", language: "es" })).toThrow(RangeError);
+  });
+
+  it("lo escrito deja la hora que dice, y lo que está a medias casa por sus cifras", () => {
+    const list = timeSuggestions(30, { clock: "12h", language: "es" });
+    const shown = (typed: string) => list.filter((s) => suggestionMatches(s, typed, { clock: "12h" })).map((s) => s.value);
+    expect(shown("3pm")).toEqual(["15:00", "15:30"]);
+    expect(shown("4")).toEqual(["04:00", "04:30", "16:00", "16:30"]);
+    expect(shown("10:3")).toEqual(["10:30", "22:30"]);
+    expect(shown("")).toHaveLength(48);
+    expect(shown("zz")).toEqual([]);
+  });
+
+  it("al hacer clic se abre la lista y elegir una hora la guarda", async () => {
+    const onValueChange = vi.fn();
+    render(<Controlled onValueChange={onValueChange} />);
+    const user = userEvent.setup();
+    const input = screen.getByRole("combobox", { name: "Abre" });
+    await user.click(input);
+    const current = await screen.findByRole("option", { name: "9:00 a. m." });
+    expect(current.hasAttribute("data-current")).toBe(true);
+    await user.click(screen.getByRole("option", { name: "9:30 a. m." }));
+    expect(onValueChange).toHaveBeenCalledWith("09:30");
+    expect(screen.getByTestId("saved").textContent).toBe("09:30");
+    expect((input as HTMLInputElement).value).toBe("9:30 a. m.");
+  });
+
+  it("escribir filtra; ↓ e Intro eligen sin preguntar mañana o tarde", async () => {
+    render(<Controlled />);
+    const user = userEvent.setup();
+    const input = screen.getByRole("combobox", { name: "Abre" });
+    await user.clear(input);
+    await user.type(input, "4");
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["4:00 a. m.", "4:30 a. m.", "4:00 p. m.", "4:30 p. m."]);
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
+    expect(screen.getByTestId("saved").textContent).toBe("16:00");
+    expect(screen.queryByText("¿Mañana o tarde?")).toBeNull();
   });
 });

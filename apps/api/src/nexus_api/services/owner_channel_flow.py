@@ -115,12 +115,6 @@ _TOFU_CONFIRMED_TEXT = (
 )
 
 
-def _mask_phone(phone: str) -> str:
-    if len(phone) <= 6:
-        return "***"
-    return phone[:3] + "***" + phone[-3:]
-
-
 async def _send_owner_reply(
     *,
     channel: ResolvedAuphereChannel,
@@ -156,8 +150,8 @@ async def _send_owner_reply(
     except Exception as exc:
         log.warning(
             "owner_channel.reply_failed",
-            to=_mask_phone(to_phone),
-            error=str(exc)[:200],
+            to=to_phone,
+            error=exc,
         )
     finally:
         with contextlib.suppress(Exception):  # pragma: no cover - best effort
@@ -179,17 +173,17 @@ async def handle_owner_inbound(
         # Leave the consultation open so the owner can retry with text.
         log.info(
             "owner_channel.non_text_message",
-            from_phone=_mask_phone(sender_phone),
+            owner_phone=sender_phone,
         )
         return {"status": "ignored:non_text"}
 
     sender = normalize_owner_phone(sender_phone)
     idx = await session.get(OwnerPhoneIndex, sender)
     if idx is None:
-        log.warning("owner_channel.unknown_phone", phone=_mask_phone(sender))
+        log.warning("owner_channel.unknown_phone", phone=sender)
         return {"status": "ignored:unknown_phone"}
     if not idx.active:
-        log.info("owner_channel.inactive_phone", phone=_mask_phone(sender))
+        log.info("owner_channel.inactive_phone", phone=sender)
         return {"status": "ignored:inactive_phone"}
 
     tenant_id: uuid.UUID = idx.tenant_id
@@ -219,7 +213,7 @@ async def handle_owner_inbound(
             log.info(
                 "owner_channel.tofu_confirmed",
                 tenant_id=str(tenant_id),
-                phone=_mask_phone(sender),
+                phone=sender,
             )
             return {"status": "tofu_confirmed"}
 
@@ -227,7 +221,7 @@ async def handle_owner_inbound(
         log.info(
             "owner_channel.tofu_pending",
             tenant_id=str(tenant_id),
-            phone=_mask_phone(sender),
+            phone=sender,
             command_kind=parsed.kind,
         )
         return {"status": "tofu_pending"}
@@ -262,7 +256,7 @@ async def handle_owner_inbound(
             log.info(
                 "owner_channel.no_matching_consultation",
                 tenant_id=str(tenant_id),
-                phone=_mask_phone(sender),
+                phone=sender,
                 command_kind=parsed.kind,
             )
             await _send_owner_reply(

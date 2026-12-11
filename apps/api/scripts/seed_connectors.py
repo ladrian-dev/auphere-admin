@@ -51,10 +51,6 @@ async def main() -> int:
         updated=result.updated,
         unchanged=result.unchanged,
     )
-    print(
-        f"connectors: inserted={result.inserted} "
-        f"updated={result.updated} unchanged={result.unchanged}"
-    )
     return 0
 
 

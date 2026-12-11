@@ -14,13 +14,15 @@ agente: dos números del mismo agente pueden responder a gente distinta (32.6).
 - **Escalado** (``channel_escalation_recipients``): hasta 10 destinatarios, cada
   uno con su vía (33.1). ``notify_from`` dice de qué número y en qué idioma
   saldrá el aviso por WhatsApp: del canal, en el idioma en que su WABA tiene la
-  plantilla aprobada; si no, del de Auphere, en el idioma configurado (33.3).
+  plantilla aprobada (33.3). El de escalado, solo de ahí (spec 095): sin la
+  plantilla no sale.
 - **Guardar** sube ``config_revision`` (``If-Match``), deja el antes y el después
   en ``channel_config_changes`` y se puede deshacer durante 10 minutos (32.7).
   Se aplica desde el siguiente mensaje: la puerta lo lee en cada turno.
 - **Comprobaciones**: las pruebas al día y el escalado con destinatario avisan
   sin bloquear (32.8). ``escalation_template_missing`` avisa cuando hay
-  destinatarios por WhatsApp y el aviso no tiene por dónde salir.
+  destinatarios por WhatsApp y el canal no tiene la plantilla de aviso
+  aprobada, y ofrece crearla (spec 095).
 
 Los permisos de las personas del equipo (``full`` y ``readonly``) se quedan en el
 agente (32.10): aquí no se tocan.
@@ -57,15 +59,18 @@ from nexus_api.db.models import (
 
 AudienceMode = Literal["unset", "team_only", "everyone"]
 Via = Literal["whatsapp", "email", "inbox"]
-NotifyFrom = Literal["channel", "auphere"]
+NotifyFrom = Literal["channel", "auphere", "none"]
 
 UNDO_WINDOW: Final = timedelta(minutes=10)
 MAX_RECIPIENTS: Final = 10
 MAX_NUMBERS: Final = 200
 WAIT_MESSAGE_MAX: Final = 500
 #: La plantilla de aviso de escalado; aprobada en el WABA del canal, el aviso
-#: sale de ese número (33.3).
+#: sale de ese número (33.3), y si no, no sale (spec 095).
 ESCALATION_TEMPLATE: Final = "alert_escalation_v1"
+#: Sus variables de cuerpo, posicionales: el cliente y el motivo. Así está
+#: aprobada en las cuentas que ya avisan; no se renombran.
+ESCALATION_VARIABLES: Final = ("1", "2")
 _E164 = re.compile(r"^\+[1-9]\d{6,14}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -194,8 +199,9 @@ async def recipients_of(session: AsyncSession, channel_id: uuid.UUID) -> list[Re
 @dataclass(frozen=True)
 class NotifyRoute:
     """Por dónde sale un aviso por WhatsApp (33.3): ``source`` es el número del
-    canal o el de avisos de Auphere, y ``language`` el idioma en que va la
-    plantilla. Meta rechaza un idioma que el WABA no tiene aprobado (#132001)."""
+    canal, el de avisos de Auphere o ``none`` (no sale), y ``language`` el idioma
+    en que va la plantilla. Meta rechaza un idioma que el WABA no tiene aprobado
+    (#132001)."""
 
     source: NotifyFrom
     language: str
@@ -227,34 +233,19 @@ async def notify_from(
     session: AsyncSession, channel: Channel, template: str = ESCALATION_TEMPLATE
 ) -> NotifyRoute:
     """De qué número y en qué idioma sale un aviso por WhatsApp (33.3): del
-    canal, en el idioma en que su WABA tiene la plantilla aprobada; si no la
-    tiene, del de Auphere, en el idioma configurado
-    (``auphere_alert_template_language``)."""
+    canal, en el idioma en que su WABA tiene la plantilla aprobada.
+
+    Sin ella, el de escalado no sale (``none``; spec 095, requisito 1): nunca del
+    número de avisos de Auphere. Los demás avisos al dueño siguen cayendo a ese
+    número, en el idioma configurado (``auphere_alert_template_language``)."""
     from nexus_api.config import get_settings
 
     language = await approved_language(session, (channel.config or {}).get("waba_id"), template)
     if language is not None:
         return NotifyRoute(source="channel", language=language)
+    if template == ESCALATION_TEMPLATE:
+        return NotifyRoute(source="none", language="")
     return NotifyRoute(source="auphere", language=get_settings().auphere_alert_template_language)
-
-
-async def auphere_can_notify() -> bool:
-    """Auphere tiene un número de avisos por defecto que puede enviar (con su
-    identificador de Meta y su token). Sesión propia: el registro es global y no
-    se lee con el rol del cliente."""
-    from nexus_api.db.base import get_sessionmaker
-    from nexus_api.repositories.auphere_channels import AuphereChannelRepository, _to_resolved
-
-    async with get_sessionmaker()() as session:
-        row = await AuphereChannelRepository(session).get_default(provider="meta")
-        return row is not None and _to_resolved(row).can_send
-
-
-async def whatsapp_notice_can_leave(session: AsyncSession, channel: Channel) -> bool:
-    """El aviso de escalado por WhatsApp tiene por dónde salir: el canal tiene la
-    plantilla aprobada o Auphere tiene número de avisos."""
-    route = await notify_from(session, channel)
-    return route.source == "channel" or await auphere_can_notify()
 
 
 async def read_config(session: AsyncSession, channel: Channel) -> dict[str, Any]:
@@ -272,19 +263,8 @@ async def read_config(session: AsyncSession, channel: Channel) -> dict[str, Any]
             "summary": bool(cfg.get("escalation_summary", True)),
         },
         "wait_message": cfg.get("wait_message"),
-        "notify_from": await notify_from_shown(session, channel),
+        "notify_from": (await notify_from(session, channel)).source,
     }
-
-
-async def notify_from_shown(session: AsyncSession, channel: Channel) -> str:
-    """Lo que la página dice de dónde saldrán los avisos por WhatsApp (047, 33.3).
-    Spec 049, requisito 7.1: sin plantilla en el canal y sin número de avisos de
-    Auphere que pueda enviar, ``none``: la página no promete un aviso que no sale.
-    El envío no cambia: sigue en ``notify_from``."""
-    source = (await notify_from(session, channel)).source
-    if source == "auphere" and not await auphere_can_notify():
-        return "none"
-    return source
 
 
 def _stored(config: Mapping[str, Any]) -> dict[str, Any]:
@@ -453,14 +433,22 @@ async def checks(session: AsyncSession, channel: Channel) -> list[dict[str, Any]
             "fix": None if has_recipient else "add_recipient",
         }
     )
-    # Hay a quien avisar por WhatsApp pero el aviso no tiene por dónde salir: ni
-    # la plantilla en el WABA del canal ni número de avisos de Auphere (bug
-    # el-aviso-de-escalada-no-llega). Lo arregla Auphere, no el partner.
-    if any(r.via == "whatsapp" for r in recipients) and not await whatsapp_notice_can_leave(
-        session, channel
+    # Hay a quien avisar por WhatsApp y el canal no tiene la plantilla de aviso
+    # aprobada: el aviso no sale (spec 095). Lo arregla el partner desde la
+    # sección de escalado. En Instagram y Messenger no hay vía WhatsApp que
+    # arreglar: la página ya lo dice en cada destinatario de antes (5.2).
+    if (
+        _is_whatsapp(channel)
+        and any(r.via == "whatsapp" for r in recipients)
+        and (await notify_from(session, channel)).source != "channel"
     ):
         out.append(
-            {"code": "escalation_template_missing", "ok": False, "level": "warn", "fix": None}
+            {
+                "code": "escalation_template_missing",
+                "ok": False,
+                "level": "warn",
+                "fix": "create_escalation_template",
+            }
         )
     if channel.audience_mode == "everyone" or channel.audience_mode == "unset":
         for blocker in await everyone_blockers(session, channel):
@@ -1021,12 +1009,13 @@ async def announce(
                     )
     except Exception as exc:
         structlog.get_logger(__name__).warning(
-            "channel.announce_failed", tenant_id=str(tenant_id), kind=kind, error=str(exc)
+            "channel.announce_failed", tenant_id=str(tenant_id), kind=kind, error=exc
         )
 
 
 __all__ = [
     "ESCALATION_TEMPLATE",
+    "ESCALATION_VARIABLES",
     "MAX_RECIPIENTS",
     "UNDO_WINDOW",
     "ChannelConfigError",
@@ -1035,7 +1024,6 @@ __all__ = [
     "Recipient",
     "announce",
     "approved_language",
-    "auphere_can_notify",
     "checks",
     "escalation_failed_attempts",
     "escalation_triggers",
@@ -1053,6 +1041,5 @@ __all__ = [
     "start_in_test_mode",
     "undo",
     "validate",
-    "whatsapp_notice_can_leave",
     "write_config",
 ]

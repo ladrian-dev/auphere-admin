@@ -25,6 +25,7 @@ import { SOUND_EVENT, setSoundOn, soundOn } from "@/components/live/chime";
 import { useActionLoad } from "@/components/reservas/model/use-load";
 import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
+import { settleAction } from "@/lib/settle-action";
 
 import { INBOX_AUTOCLOSE_HOURS, type InboxAutoclose } from "./inbox-model";
 
@@ -47,7 +48,7 @@ export function InboxSettings() {
   const [open, setOpen] = React.useState(false);
   // Each opening, and each «Reintentar», is a new read.
   const [read, setRead] = React.useState(0);
-  const load = useActionLoad(open ? `inbox-settings|${read}` : null, () => inboxSettingsAction());
+  const load = useActionLoad(open ? `inbox-settings|${read}` : null, () => settleAction(inboxSettingsAction()));
   const [stored, setStored] = React.useState<{ read: number; hours: number | null } | null>(null);
   const [outcome, setOutcome] = React.useState<{ read: number; kind: "saved" | "failed" } | null>(null);
   const [pending, setPending] = React.useState<{ read: number; hours: InboxAutoclose | null } | null>(null);
@@ -74,7 +75,7 @@ export function InboxSettings() {
     setPending({ read, hours: next });
     setOutcome(null);
     try {
-      const res = await patchInboxSettingsAction({ autoclose_hours: next });
+      const res = await settleAction(patchInboxSettingsAction({ autoclose_hours: next }));
       if (res.ok) {
         setStored({ read, hours: res.data.autoclose_hours });
         setOutcome({ read, kind: "saved" });

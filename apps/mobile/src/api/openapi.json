@@ -1086,6 +1086,25 @@
         "title": "CalendarItemOut",
         "type": "object"
       },
+      "CalendarLinkInfo": {
+        "properties": {
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "created_by"
+        ],
+        "title": "CalendarLinkInfo",
+        "type": "object"
+      },
       "CalendarLinkOut": {
         "properties": {
           "redirect_url": {
@@ -1097,6 +1116,26 @@
           "redirect_url"
         ],
         "title": "CalendarLinkOut",
+        "type": "object"
+      },
+      "CalendarShareOut": {
+        "description": "Spec 097 (7.1): el enlace para mandar al profesional. Se enseña una vez, a\nquien lo pidió: solo se guarda su huella.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_at"
+        ],
+        "title": "CalendarShareOut",
         "type": "object"
       },
       "CalendarStatus": {
@@ -1151,6 +1190,16 @@
               }
             ],
             "title": "Last Sync At"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarLinkInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "enum": [
@@ -1600,6 +1649,43 @@
           "schedule"
         ],
         "title": "CapacitySettings",
+        "type": "object"
+      },
+      "CenterCalendarIn": {
+        "additionalProperties": false,
+        "description": "``null`` desconecta el calendario del centro.",
+        "properties": {
+          "calendar_id": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Id"
+          }
+        },
+        "title": "CenterCalendarIn",
+        "type": "object"
+      },
+      "CenterCalendarsOut": {
+        "description": "Spec 100 (5.3, 6.1): los calendarios de la cuenta del centro en los que se puede\nescribir; ``used_by``, el profesional que ya lo usa.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CenterCalendarsOut",
         "type": "object"
       },
       "ChannelType": {
@@ -2911,6 +2997,37 @@
           },
           "author": {
             "$ref": "#/components/schemas/AuthorOut"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "text",
+                  "image",
+                  "sticker",
+                  "audio",
+                  "video",
+                  "document",
+                  "location",
+                  "contacts",
+                  "interactive_reply",
+                  "order",
+                  "shared",
+                  "story",
+                  "edit",
+                  "delete",
+                  "unsupported",
+                  "template",
+                  "interactive",
+                  "reaction"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
           },
           "has_media": {
             "title": "Has Media",
@@ -5447,6 +5564,62 @@
         "title": "QuietSettings",
         "type": "object"
       },
+      "QuoteOut": {
+        "description": "Spec 103 (D4): el mensaje citado, solo de la misma conversación.\n``missing``: no está guardado. ``deleted``: se borró, y no se da su texto.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted": {
+            "default": false,
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "missing": {
+            "default": false,
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "QuoteOut",
+        "type": "object"
+      },
+      "ReactionOut": {
+        "description": "Spec 103 (D3): la última reacción de un autor a este mensaje.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/AuthorOut"
+          },
+          "emoji": {
+            "title": "Emoji",
+            "type": "string"
+          }
+        },
+        "required": [
+          "emoji",
+          "author"
+        ],
+        "title": "ReactionOut",
+        "type": "object"
+      },
       "ReadAllOut": {
         "properties": {
           "marked": {
@@ -5888,6 +6061,9 @@
               }
             ],
             "title": "Capacity Kind"
+          },
+          "center_calendar": {
+            "$ref": "#/components/schemas/CalendarStatus"
           },
           "clock": {
             "enum": [
@@ -7058,6 +7234,11 @@
             "title": "Comment",
             "type": "boolean"
           },
+          "deleted": {
+            "default": false,
+            "title": "Deleted",
+            "type": "boolean"
+          },
           "delivery": {
             "anyOf": [
               {
@@ -7080,6 +7261,18 @@
             ],
             "title": "Detail"
           },
+          "details": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
           "direction": {
             "anyOf": [
               {
@@ -7091,6 +7284,11 @@
             ],
             "title": "Direction"
           },
+          "edited": {
+            "default": false,
+            "title": "Edited",
+            "type": "boolean"
+          },
           "failure_reason": {
             "anyOf": [
               {
@@ -7101,6 +7299,37 @@
               }
             ],
             "title": "Failure Reason"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "text",
+                  "image",
+                  "sticker",
+                  "audio",
+                  "video",
+                  "document",
+                  "location",
+                  "contacts",
+                  "interactive_reply",
+                  "order",
+                  "shared",
+                  "story",
+                  "edit",
+                  "delete",
+                  "unsupported",
+                  "template",
+                  "interactive",
+                  "reaction"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
           },
           "id": {
             "format": "uuid",
@@ -7121,28 +7350,54 @@
           "media": {
             "anyOf": [
               {
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "type": "object"
+                "$ref": "#/components/schemas/ThreadMediaOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "no_reply_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reaction",
+                  "edit",
+                  "delete",
+                  "closing",
+                  "unreadable_repeat",
+                  "human_takeover",
+                  "paused"
+                ],
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Media"
+            "title": "No Reply Reason"
           },
           "opted_out": {
             "default": false,
             "title": "Opted Out",
             "type": "boolean"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuoteOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reactions": {
+            "items": {
+              "$ref": "#/components/schemas/ReactionOut"
+            },
+            "title": "Reactions",
+            "type": "array"
           },
           "text": {
             "anyOf": [
@@ -7175,6 +7430,69 @@
           "at"
         ],
         "title": "ThreadItemOut",
+        "type": "object"
+      },
+      "ThreadMediaOut": {
+        "description": "El archivo de un mensaje. Nunca la clave de almacenamiento: se descarga\npor ``…/messages/{id}/media``.",
+        "properties": {
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "stored": {
+            "default": false,
+            "title": "Stored",
+            "type": "boolean"
+          },
+          "transcript": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ThreadMediaOut",
         "type": "object"
       },
       "TokensOut": {
@@ -8362,6 +8680,18 @@
               "$ref": "#/components/schemas/AgentRef"
             },
             "title": "Used By",
+            "type": "array"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "enum": [
+                "no_staff",
+                "does_not_fit"
+              ],
+              "type": "string"
+            },
+            "title": "Warnings",
             "type": "array"
           }
         },
@@ -13531,6 +13861,23 @@
           },
           {
             "in": "header",
+            "name": "Range",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Range"
+            }
+          },
+          {
+            "in": "header",
             "name": "Authorization",
             "required": false,
             "schema": {
@@ -13586,6 +13933,12 @@
               }
             },
             "description": "Successful Response"
+          },
+          "206": {
+            "description": "A piece of the file (Range)"
+          },
+          "416": {
+            "description": "The range does not fit the file"
           },
           "422": {
             "content": {
@@ -17014,6 +17367,509 @@
         ]
       }
     },
+    "/console/lite/reservas/center-calendar": {
+      "put": {
+        "description": "Choose the calendar, or ``null`` to disconnect it (6.5, 7.1).",
+        "operationId": "put_center_calendar_console_lite_reservas_center_calendar_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CenterCalendarIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Center Calendar",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      }
+    },
+    "/console/lite/reservas/center-calendar/calendars": {
+      "get": {
+        "description": "The account's calendars that can be written, each with who uses it (6.1).",
+        "operationId": "list_center_calendars_console_lite_reservas_center_calendar_calendars_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CenterCalendarsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Center Calendars",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      }
+    },
+    "/console/lite/reservas/center-calendar/connect": {
+      "post": {
+        "description": "«Ir a Google» for the all-bookings calendar, here and now (4.5).",
+        "operationId": "connect_center_calendar_console_lite_reservas_center_calendar_connect_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarConnectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "use_calendar_link: the link to send is center-calendar/link"
+          }
+        },
+        "summary": "Connect Center Calendar",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      }
+    },
+    "/console/lite/reservas/center-calendar/link": {
+      "delete": {
+        "operationId": "revoke_center_calendar_link_console_lite_reservas_center_calendar_link_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Center Calendar Link",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      },
+      "post": {
+        "description": "«Copiar enlace»: 7 days, one use; the earlier one stops working (4.1, 4.2).",
+        "operationId": "link_center_calendar_console_lite_reservas_center_calendar_link_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarShareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "calendar_already_connected, calendar_disconnecting or calendar_unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Center Calendar",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      }
+    },
+    "/console/lite/reservas/center-calendar/refresh": {
+      "post": {
+        "operationId": "refresh_center_calendar_console_lite_reservas_center_calendar_refresh_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Center Calendar",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      }
+    },
     "/console/lite/reservas/occupancy": {
       "get": {
         "operationId": "occupancy_console_lite_reservas_occupancy_get",
@@ -18530,7 +19386,7 @@
     },
     "/console/lite/reservas/staff/{staff_id}/calendar/connect": {
       "post": {
-        "description": "El enlace para que ese profesional autorice **su** cuenta. Se devuelve una vez, a\nquien lo pidió.",
+        "description": "«Ir a Google» desde la consola: el enlace para que ese profesional autorice **su**\ncuenta, ahora y aquí. Se devuelve una vez, a quien lo pidió.\n\nSpec 097 (7.5): el enlace para mandárselo a otro ya no es este, que dura una hora y\ncae en una página sin dueño, sino ``calendar/link``, de 7 días y con su página.",
         "operationId": "connect_staff_calendar_console_lite_reservas_staff__staff_id__calendar_connect_post",
         "parameters": [
           {
@@ -18614,6 +19470,85 @@
             "description": "Successful Response"
           },
           "422": {
+            "description": "use_calendar_link: the link to send is calendar/link"
+          }
+        },
+        "summary": "Connect Staff Calendar",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      }
+    },
+    "/console/lite/reservas/staff/{staff_id}/calendar/link": {
+      "delete": {
+        "description": "Spec 097 (7.3): «Anular». Sin enlace vivo, también 204.",
+        "operationId": "revoke_staff_calendar_link_console_lite_reservas_staff__staff_id__calendar_link_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "staff_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Staff Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -18624,7 +19559,101 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Connect Staff Calendar",
+        "summary": "Revoke Staff Calendar Link",
+        "tags": [
+          "console",
+          "console-lite"
+        ]
+      },
+      "post": {
+        "description": "Spec 097 (7.1, 7.5): «Copiar enlace». El enlace de 7 días y un uso para mandárselo\nal profesional; el anterior deja de servir. Se enseña una sola vez.",
+        "operationId": "link_staff_calendar_console_lite_reservas_staff__staff_id__calendar_link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "staff_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Staff Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Platform",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Platform"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-App-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-App-Version"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarShareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "calendar_already_connected, calendar_disconnecting or calendar_unavailable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Link Staff Calendar",
         "tags": [
           "console",
           "console-lite"

@@ -11,9 +11,8 @@ const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error:
 vi.mock("sonner", () => ({ toast }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/app/(console)/clients/[ref]/agents/channel-actions", () => ({}));
-vi.mock("@/app/(console)/clients/[ref]/channels/actions", () => ({
-  listTemplatesAction: vi.fn(async () => ({ ok: true, data: { items: [], approved: 0, rejected: 0, pending: 0 } })),
-}));
+const list = vi.hoisted(() => vi.fn(async () => ({ ok: true, data: { items: [] as unknown[], approved: 0, rejected: 0, pending: 0 } })));
+vi.mock("@/app/(console)/clients/[ref]/channels/actions", () => ({ listTemplatesAction: list }));
 
 const { ChannelConfigPage } = await import("../channel-page");
 const { ChannelWizard } = await import("../channel-picker");
@@ -37,7 +36,7 @@ const social = (type: "instagram" | "messenger", over: Partial<ChannelPage> = {}
       audience: { mode: "everyone", test_numbers: [], exceptions: [] },
       escalation: { recipients: [], summary: true },
       wait_message: null,
-      notify_from: "auphere",
+      notify_from: "none",
     },
     // La API da la sección «Comentarios» a los dos (`_COMMENT_CHANNELS`).
     instagram_comments: { enabled: true, public_reply: null },
@@ -69,10 +68,21 @@ describe.each(["instagram", "messenger"] as const)("la página de un canal de %s
     expect(section.textContent).not.toMatch(/número|excepciones|tu equipo antes/);
   });
 
-  it("los avisos salen del número de avisos de Auphere, sin hablar de la plantilla de este canal", () => {
-    view(social(type));
+  it("los avisos llegan por correo y por la Bandeja, y no ofrece WhatsApp (spec 095, 5)", async () => {
+    const user = userEvent.setup();
+    const p = social(type);
+    view({ ...p, config: { ...p.config, escalation: { recipients: [{ name: "Marta", via: "whatsapp", phone_e164: "+34600000009" }], summary: true } } });
     const from = document.querySelector("[data-slot=notify-from]") as HTMLElement;
-    expect(from.textContent).toBe("Los avisos por WhatsApp saldrán del número de avisos de Auphere.");
+    expect(from.textContent).toBe("En Instagram y Messenger los avisos llegan por correo y por la Bandeja.");
+    // El de antes por WhatsApp se ve, con su nota, y no se puede volver a elegir.
+    expect(screen.getByText("Este canal no tiene número de WhatsApp desde el que avisar. Cambia la vía a correo o Bandeja.")).toBeVisible();
+    expect(screen.getByRole("option", { name: "WhatsApp (no disponible)" })).toBeDisabled();
+    // Una persona nueva empieza por correo, sin WhatsApp entre las vías.
+    await user.click(screen.getByRole("button", { name: "Añadir persona" }));
+    const second = screen.getByRole("group", { name: "Persona 2" });
+    expect(within(second).getByRole("combobox", { name: "Por dónde" })).toHaveValue("email");
+    expect(within(second).queryByRole("option", { name: /WhatsApp/ })).toBeNull();
+    expect(document.querySelector("[data-slot=escalation-notice]")).toBeNull();
   });
 
   it("al desconectar dice que los mensajes se borran a los 30 días, salvo que se vuelva a conectar", async () => {
@@ -110,29 +120,47 @@ describe("textos que valen para cualquier canal", () => {
     expect(screen.getByText("Lo decide el agente, no el canal.")).toBeVisible();
   });
 
-  it("WhatsApp sigue con su modo de prueba, sus excepciones y su plantilla de avisos", () => {
-    view(page());
+  it("WhatsApp sigue con su modo de prueba, sus excepciones y su plantilla de avisos", async () => {
+    const p = page();
+    view({ ...p, config: { ...p.config, notify_from: "none" } });
     const section = screen.getByRole("region", { name: "A quién responde" });
     expect(within(section).getByText("Prueba con tu equipo antes de abrirlo a todos. Vale solo para este número.")).toBeVisible();
-    expect(screen.getByText(/porque este número aún no tiene aprobada la plantilla de aviso/)).toBeVisible();
+    // Spec 095 (2.1): la alerta nombra la plantilla y ofrece crearla. Nunca habla del número de Auphere (1.4).
+    expect(await screen.findByText("Falta la plantilla de aviso")).toBeVisible();
+    const box = document.querySelector("[data-slot=escalation-notice]") as HTMLElement;
+    expect(box.textContent).toContain("alert_escalation_v1");
+    expect(within(box).getByRole("button", { name: "Crear la plantilla de aviso" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Escalado a personas" }).textContent).not.toMatch(/Auphere/);
   });
 });
 
-describe("sin número de avisos de Auphere (requisito 7.1)", () => {
-  it("un canal de Instagram dice que los avisos por WhatsApp no pueden salir", () => {
-    const p = social("instagram");
-    view({ ...p, config: { ...p.config, notify_from: "none" } });
-    const from = document.querySelector("[data-slot=notify-from]") as HTMLElement;
-    expect(from.textContent).toBe("Los avisos por WhatsApp no pueden salir: Auphere aún no tiene número de avisos. Avisa a tu equipo por correo o por la Bandeja.");
-  });
-
-  it("un número de WhatsApp sin plantilla, también", () => {
+describe("la plantilla de aviso rechazada (spec 095, 2.2)", () => {
+  it("dice el motivo de Meta y se corrige desde la alerta, con el editor de siempre", async () => {
+    const user = userEvent.setup();
+    const rejected = {
+      id: "t1",
+      name: "alert_escalation_v1",
+      language: "es",
+      category: "UTILITY",
+      status: "REJECTED",
+      quality_score: null,
+      components: [{ type: "BODY", text: "Cliente: {{1}}. Motivo: {{2}}." }],
+      rejection_reason: "INVALID_FORMAT",
+      suggested_action: "none",
+      last_event_at: null,
+      edit_blocker: null,
+      version: "v1",
+      draft: { category: "UTILITY", header_text: null, body_text: "Cliente: {{1}}. Motivo: {{2}}.", footer_text: null, buttons: [], examples: { "1": "Lucía", "2": "Cambiar la cita" } },
+      system_variables: { mode: "exact", variables: ["1", "2"] },
+    };
+    list.mockResolvedValueOnce({ ok: true, data: { items: [rejected], approved: 0, rejected: 1, pending: 0 } });
     const p = page();
     view({ ...p, config: { ...p.config, notify_from: "none" } });
-    const from = document.querySelector("[data-slot=notify-from]") as HTMLElement;
-    expect(from.textContent).toBe(
-      "Los avisos por WhatsApp no pueden salir: este número no tiene aprobada la plantilla de aviso y Auphere aún no tiene número de avisos. Avisa a tu equipo por correo o por la Bandeja.",
-    );
+    expect(await screen.findByText("Meta rechazó la plantilla de aviso")).toBeVisible();
+    expect(screen.getByText("Lo que dice Meta: INVALID_FORMAT")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Corregirla" }));
+    const dialog = await screen.findByRole("dialog", { name: "Editar plantilla" });
+    expect(within(dialog).getAllByText("alert_escalation_v1").length).toBeGreaterThan(0);
   });
 });
 

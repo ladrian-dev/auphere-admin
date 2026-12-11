@@ -80,7 +80,7 @@ async def send_read_receipt(
             tenant_id=str(tenant_id),
             channel_id=str(channel_id),
             provider=provider,
-            error=str(exc),
+            error=exc,
         )
         return False
     return True

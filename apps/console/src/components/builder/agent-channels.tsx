@@ -6,21 +6,22 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 import { toast } from "sonner";
 
-import { Button, Callout, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, StatusBadge } from "@nexus/ui";
+import { Button, Callout, StatusBadge } from "@nexus/ui";
 
 import { agentChannelsAction } from "@/app/(console)/clients/[ref]/agents/channel-actions";
 import { BrandLogo, hasBrandLogo } from "@/components/brand-logo";
 import { useMetaSocialConnect } from "@/components/channels/meta-social-connect";
 import type { MetaSignupConfig } from "@/components/channels/whatsapp-connect";
 import { useT } from "@/i18n/client";
-import type { MessageKey } from "@/i18n/messages";
 import type { AgentChannel, AgentChannels, ChannelPage, PendingOwnerLink } from "@/lib/backend/channel-config-types";
 import type { MetaSocialConnectResult, MetaSocialKind, WhatsAppSignupResult } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { ChannelMenu, UnlinkPending, type ChannelMenuActions } from "./channel-menu";
 import { channelHref, channelStateText, channelSummary } from "./channel-model";
 import { ChannelWizard, type ChannelKind, type WizardStep } from "./channel-picker";
+import { ConnectSocial } from "./connect-social-dialog";
 import { CONNECT_ACTIONS, ConnectWhatsApp, type ConnectActions, type ConnectStage, type Placed } from "./connect-whatsapp-dialog";
 import { visibleTone } from "./life-model";
 import { OwnerLinkPanel, type OwnerLinkActions } from "./owner-link-panel";
@@ -48,10 +49,12 @@ type Unlinked = { id: string; identifier: string };
  *   que despliega el mismo asistente debajo.
  * - Con un enlace del dueño pendiente: su tarjeta arriba, y WhatsApp no abre
  *   otra conexión hasta revocarlo.
- * - Spec 085: Instagram y Messenger también se pueden dejar al dueño con un
- *   enlace. Bajo el asistente, «Enviar enlace de Instagram al cliente» abre el
- *   mismo panel del enlace (`OwnerLinkPanel`, sin modo); el pendiente de cada
- *   canal tiene su tarjeta arriba, como el de WhatsApp.
+ * - Spec 085 y AU-1 (2026-12-04): Instagram y Messenger, como WhatsApp. Su
+ *   «Conectar» abre el mismo diálogo (`ConnectSocial`, sobre
+ *   `ConnectMethodDialog`): cómo se entra a Meta, si hay algo que elegir, y
+ *   «Compartir un enlace» para que lo conecte el dueño (`OwnerLinkPanel` del
+ *   canal). El pendiente de cada canal tiene su tarjeta arriba y, como en
+ *   WhatsApp, no deja empezar otra conexión de ese canal hasta revocarlo.
  *
  * `pages` trae, de cada número, lo que su ⋯ y su línea necesitan. Sin su
  * página, el número se ve igual, sin ⋯. Quien solo lee no ve el asistente.
@@ -91,8 +94,8 @@ export function AgentChannelsPanel({
   const [stage, setStage] = React.useState<ConnectStage | null>(null);
   const [connecting, setConnecting] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
-  // Spec 085: the Instagram / Messenger link being created, in its dialog.
-  const [linking, setLinking] = React.useState<MetaSocialKind | null>(null);
+  // AU-1: the Instagram / Messenger dialog, with the channel it is for.
+  const [socialDialog, setSocial] = React.useState<{ kind: MetaSocialKind; stage: ConnectStage } | null>(null);
   const wizardTitle = React.useRef<HTMLHeadingElement>(null);
   const listTitle = React.useId();
   const reloadAction = actions.reload ?? agentChannelsAction;
@@ -111,8 +114,16 @@ export function AgentChannelsPanel({
     if (adding) wizardTitle.current?.focus();
   }, [adding]);
 
+  // Revocar un enlace quita su tarjeta, con el botón que se pulsó: el foco va a
+  // «Añadir otro canal» o, sin números, al asistente (AU-1, puertas de UI del 2026-12-08).
+  const addButton = React.useRef<HTMLButtonElement>(null);
+  const [revoked, setRevoked] = React.useState(0);
+  React.useEffect(() => {
+    if (revoked) (addButton.current ?? wizardTitle.current)?.focus();
+  }, [revoked]);
+
   async function reload() {
-    const res = await reloadAction({ ref: refId, agent: agentId });
+    const res = await settleAction(reloadAction({ ref: refId, agent: agentId }));
     if (res.ok) setData(res.data);
     return res;
   }
@@ -194,7 +205,11 @@ export function AgentChannelsPanel({
 
   function pick(kind: ChannelKind["id"]) {
     if ((kind === "instagram" || kind === "messenger") && socialKinds.includes(kind)) {
-      void social.start(kind);
+      if (socialPending(kind)) {
+        toast.warning(t("channels.proto.linkPending"));
+        return;
+      }
+      setSocial({ kind, stage: "method" });
       return;
     }
     if (kind !== "whatsapp") return;
@@ -210,29 +225,16 @@ export function AgentChannelsPanel({
   // canal»): choosing, or Meta's window open. «Configurar» happens on the
   // channel's page, which says «Paso 3 de 4» itself (QA 2026-10-30: it showed
   // «¡Listo!» while the person was still choosing).
-  const step: WizardStep = stage !== null || connecting || social.working ? 1 : 0;
+  const step: WizardStep = stage !== null || socialDialog !== null || connecting || social.working ? 1 : 0;
   const count = (kind: string) => list.filter((c) => c.type === kind).length;
-  const linkable = socialKinds.filter((kind) => !socialPending(kind));
   const wizard = canWrite ? (
-    <div className="grid min-w-0 gap-3">
-      <ChannelWizard
-        step={step}
-        connected={{ whatsapp: count("whatsapp"), instagram: count("instagram"), messenger: count("messenger") }}
-        onConnect={pick}
-        headingRef={wizardTitle}
-        available={socialKinds}
-      />
-      {linkable.length ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2" data-slot="social-owner-links">
-          <span className="text-sm text-pretty text-muted-foreground">{t("channels.proto.link.social.ask")}</span>
-          {linkable.map((kind) => (
-            <Button key={kind} variant="outline" size="sm" onClick={() => setLinking(kind)}>
-              {t(`ch.link.open.${kind}` as MessageKey)}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-    </div>
+    <ChannelWizard
+      step={step}
+      connected={{ whatsapp: count("whatsapp"), instagram: count("instagram"), messenger: count("messenger") }}
+      onConnect={pick}
+      headingRef={wizardTitle}
+      available={socialKinds}
+    />
   ) : null;
 
   return (
@@ -246,7 +248,10 @@ export function AgentChannelsPanel({
           fromPhone={fromPhone}
           actions={actions.ownerLink}
           onCreated={(pending) => setData((prev) => (prev ? { ...prev, pending_link: pending } : prev))}
-          onRevoked={() => setData((prev) => (prev ? { ...prev, pending_link: null } : prev))}
+          onRevoked={() => {
+            setData((prev) => (prev ? { ...prev, pending_link: null } : prev));
+            setRevoked((n) => n + 1);
+          }}
         />
       ) : null}
 
@@ -266,7 +271,10 @@ export function AgentChannelsPanel({
             fromPhone={fromPhone}
             actions={actions.ownerLink}
             onCreated={(next) => setSocialPending(kind, next)}
-            onRevoked={() => setSocialPending(kind, null)}
+            onRevoked={() => {
+              setSocialPending(kind, null);
+              setRevoked((n) => n + 1);
+            }}
           />
         ) : null;
       })}
@@ -318,7 +326,7 @@ export function AgentChannelsPanel({
             })}
           </ul>
           {canWrite && !adding ? (
-            <Button variant="outline" className="justify-self-start" onClick={() => setAdding(true)}>
+            <Button ref={addButton} variant="outline" className="justify-self-start" onClick={() => setAdding(true)}>
               <Plus aria-hidden="true" />
               {t("channels.proto.add")}
             </Button>
@@ -351,28 +359,19 @@ export function AgentChannelsPanel({
       {canWrite ? social.dialog : null}
 
       {canWrite ? (
-        <Dialog open={linking !== null} onOpenChange={(o) => !o && setLinking(null)}>
-          <DialogContent data-slot="social-owner-link">
-            <DialogHeader>
-              <DialogTitle>{t("channels.proto.link.title")}</DialogTitle>
-              <DialogDescription className="max-w-prose text-pretty">{linking ? t(`ch.link.body.${linking}` as MessageKey) : null}</DialogDescription>
-            </DialogHeader>
-            {linking ? (
-              <OwnerLinkPanel
-                refId={refId}
-                agentId={agentId}
-                channel={linking}
-                pending={null}
-                canWrite={canWrite}
-                fromPhone={fromPhone}
-                actions={actions.ownerLink}
-                bare
-                onCreated={(next) => setSocialPending(linking, next)}
-                onDone={() => setLinking(null)}
-              />
-            ) : null}
-          </DialogContent>
-        </Dialog>
+        <ConnectSocial
+          kind={socialDialog?.kind ?? null}
+          offer={data.meta_social ?? null}
+          refId={refId}
+          agentId={agentId}
+          clientName={clientName}
+          fromPhone={fromPhone}
+          stage={socialDialog?.stage ?? null}
+          onStage={(next) => setSocial((prev) => (prev && next ? { ...prev, stage: next } : null))}
+          onConnect={(kind, via) => void social.connect(kind, via)}
+          onLinkCreated={setSocialPending}
+          ownerLinkActions={actions.ownerLink}
+        />
       ) : null}
 
       {canWrite ? (

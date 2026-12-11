@@ -422,9 +422,9 @@ async def test_a_free_text_answer_still_routes_to_fallback(monkeypatch: pytest.M
     with capture_logs() as logs:
         out = await node(_state())  # type: ignore[arg-type]
     assert out["intent"] == "fallback"
-    assert [e["raw"] for e in logs if e["event"] == "classify.unknown_label_using_fallback"] == [
-        CHAT_REPLY
-    ]
+    [event] = [e for e in logs if e["event"] == "classify.unknown_label_using_fallback"]
+    assert event["raw_length"] == len(CHAT_REPLY)
+    assert CHAT_REPLY not in repr(logs), "el texto del modelo no va al log (spec 096)"
 
 
 def test_a_message_cannot_close_the_quote_or_fake_a_turn() -> None:

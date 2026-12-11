@@ -54,6 +54,7 @@ from typing import Any
 import sqlalchemy as sa
 import structlog
 
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.respond_catalog import agent_respond_default
 from nexus_api.core.respond_model import AgentChoice, resolve
 from nexus_api.core.tenant_context import tenant_scoped_session
@@ -224,44 +225,45 @@ async def scan_agents(
     out: list[AgentInCatalog] = []
     for tenant_id in tenants:
         partner_id, client_ref = mappings.get(tenant_id, (None, None))
-        async with sm() as session, tenant_scoped_session(session, tenant_id):
-            rows = (await session.execute(_AGENTS_SQL)).all()
-            if not rows:
-                continue
-            facts = (await session.execute(_FACTS_SQL)).one_or_none()
-            usage: dict[uuid.UUID, dict[str, dict[str, tuple[Decimal, Decimal]]]] = {}
-            if usage_since is not None:
-                for agent_id, model, meter, qty, cost in (
-                    await session.execute(_USAGE_SQL, {"since": usage_since})
-                ).all():
-                    usage.setdefault(agent_id, {}).setdefault(str(model), {})[str(meter)] = (
-                        Decimal(str(qty)),
-                        Decimal(str(cost)),
+        with tenant_log_scope(tenant_id):
+            async with sm() as session, tenant_scoped_session(session, tenant_id):
+                rows = (await session.execute(_AGENTS_SQL)).all()
+                if not rows:
+                    continue
+                facts = (await session.execute(_FACTS_SQL)).one_or_none()
+                usage: dict[uuid.UUID, dict[str, dict[str, tuple[Decimal, Decimal]]]] = {}
+                if usage_since is not None:
+                    for agent_id, model, meter, qty, cost in (
+                        await session.execute(_USAGE_SQL, {"since": usage_since})
+                    ).all():
+                        usage.setdefault(agent_id, {}).setdefault(str(model), {})[str(meter)] = (
+                            Decimal(str(qty)),
+                            Decimal(str(cost)),
+                        )
+                for agent_id, name, version_id, policies, chosen in rows:
+                    fixed_on, how = fixed_deployment(
+                        policies, choice=chosen, default_respond=default_respond
                     )
-            for agent_id, name, version_id, policies, chosen in rows:
-                fixed_on, how = fixed_deployment(
-                    policies, choice=chosen, default_respond=default_respond
-                )
-                certified = await certified_deployments_for_agent(
-                    session, agent_id=agent_id, agent_config_id=None, suite_revision=None
-                )
-                out.append(
-                    AgentInCatalog(
-                        tenant_id=tenant_id,
-                        agent_id=agent_id,
-                        agent_name=str(name),
-                        version_id=version_id,
-                        policies=dict(policies or {}),
-                        fixed_on=fixed_on,
-                        how=how,
-                        partner_id=partner_id,
-                        client_ref=client_ref,
-                        eu_only=bool(facts.eu_only) if facts is not None else False,
-                        sovereign=bool(facts.sovereign) if facts is not None else False,
-                        certified=certified,
-                        usage=usage.get(agent_id, {}),
+                    certified = await certified_deployments_for_agent(
+                        session, agent_id=agent_id, agent_config_id=None, suite_revision=None
                     )
-                )
+                    out.append(
+                        AgentInCatalog(
+                            tenant_id=tenant_id,
+                            agent_id=agent_id,
+                            agent_name=str(name),
+                            version_id=version_id,
+                            policies=dict(policies or {}),
+                            fixed_on=fixed_on,
+                            how=how,
+                            partner_id=partner_id,
+                            client_ref=client_ref,
+                            eu_only=bool(facts.eu_only) if facts is not None else False,
+                            sovereign=bool(facts.sovereign) if facts is not None else False,
+                            certified=certified,
+                            usage=usage.get(agent_id, {}),
+                        )
+                    )
     return out
 
 
@@ -456,36 +458,37 @@ async def _move_agent(proposal: Proposal, *, retiring_key: str) -> bool:
         if proposal.substitute
         else dict(AUTO_MODEL_POLICY)
     )
-    async with get_sessionmaker()() as session, tenant_scoped_session(session, agent.tenant_id):
-        source = await session.get(AgentConfig, agent.version_id)
-        if source is None:
-            return False
-        policies = {**dict(source.policies or {}), "model_policy": new_policy}
-        moved = await AgentConfigRepository(session).publish_copy(
-            source, policies=policies, published_by=LIFECYCLE_ACTOR
-        )
-        await AuditRepository(session).record(
-            actor=LIFECYCLE_ACTOR,
-            action="agent.quality_changed",
-            target=f"agent:{agent.agent_id}",
-            before={
-                "model_policy": dict(source.policies or {}).get("model_policy")
-                or {"kind": agent.how, "deployment": retiring_key},
-                "version": source.version,
-            },
-            after={
-                "model_policy": new_policy,
-                "version": moved.version,
-                "reason": "model.retirement",
-                "deployment": retiring_key,
-            },
-        )
+    with tenant_log_scope(agent.tenant_id):
+        async with get_sessionmaker()() as session, tenant_scoped_session(session, agent.tenant_id):
+            source = await session.get(AgentConfig, agent.version_id)
+            if source is None:
+                return False
+            policies = {**dict(source.policies or {}), "model_policy": new_policy}
+            moved = await AgentConfigRepository(session).publish_copy(
+                source, policies=policies, published_by=LIFECYCLE_ACTOR
+            )
+            await AuditRepository(session).record(
+                actor=LIFECYCLE_ACTOR,
+                action="agent.quality_changed",
+                target=f"agent:{agent.agent_id}",
+                before={
+                    "model_policy": dict(source.policies or {}).get("model_policy")
+                    or {"kind": agent.how, "deployment": retiring_key},
+                    "version": source.version,
+                },
+                after={
+                    "model_policy": new_policy,
+                    "version": moved.version,
+                    "reason": "model.retirement",
+                    "deployment": retiring_key,
+                },
+            )
     log.info(
         "model_lifecycle.agent_moved",
         tenant_id=str(agent.tenant_id),
         agent_id=str(agent.agent_id),
         deployment=retiring_key,
-        to=proposal.label,
+        to_model=proposal.label,
     )
     return True
 
@@ -875,15 +878,27 @@ async def run_lifecycle(
     report.prices_applied = await _apply_due_prices(moment.date())
     if report.catalog_changed or report.moved_agents:
         catalog_changed()
-    log.info(
-        "model_lifecycle.tick",
-        retirement_notices=report.retirement_notices,
-        moved_agents=report.moved_agents,
-        blocked=report.blocked,
-        retired=report.retired,
-        prices_applied=report.prices_applied,
-    )
+    # Spec 096: el cierre de la pasada es el ``cron.run_complete`` del worker, con
+    # los recuentos de ``report_counts``. Aquí, solo los nombres de lo que cambió.
+    if report.catalog_changed:
+        log.info(
+            "model_lifecycle.applied",
+            retired=report.retired,
+            prices_applied=report.prices_applied,
+            moved_agents=report.moved_agents,
+        )
     return report
+
+
+def report_counts(report: LifecycleReport) -> dict[str, int]:
+    """Los recuentos enteros de una pasada, para ``cron.run_complete``."""
+    return {
+        "retirement_notices": report.retirement_notices,
+        "moved_agents": report.moved_agents,
+        "retired": len(report.retired),
+        "prices_applied": len(report.prices_applied),
+        "blocked": len(report.blocked),
+    }
 
 
 __all__ = [
@@ -903,6 +918,7 @@ __all__ = [
     "guard_not_in_use",
     "mark_unavailable",
     "propose_substitute",
+    "report_counts",
     "restore_available",
     "run_lifecycle",
     "scan_agents",

@@ -5,10 +5,12 @@ import { headers } from "next/headers";
 import { ThemeProvider, Toaster, UiCopyProvider } from "@nexus/ui";
 
 import { SessionExpiryNotice } from "@/components/shell/session-expiry-notice";
+import { TabGuard } from "@/components/shell/tab-guard";
 import { LocaleProvider } from "@/i18n/client";
 import { t } from "@/i18n/messages";
 import { getLocale } from "@/i18n/server";
 import { resolvePrincipal } from "@/lib/principal";
+import { tabAccount } from "@/lib/tab-account";
 
 import "./globals.css";
 
@@ -77,6 +79,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     retry: t(locale, "ui.retry"),
     nothingHere: t(locale, "ui.nothingHere"),
     toggleSidebar: t(locale, "ui.toggleSidebar"),
+    notifications: t(locale, "ui.notifications"),
     typeToConfirm: t(locale, "ui.typeToConfirm"),
   };
   return (
@@ -94,6 +97,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <Toaster position="bottom-center" closeButton />
             {/* Spec 056 (15.1): el último día de la sesión se avisa una vez. */}
             {resolution?.kind === "ok" ? <SessionExpiryNotice expiresAt={resolution.principal.sessionExpiresAt ?? null} /> : null}
+            {/* AU-5: a tab drawn for another account, or by an older build, says so. Not when the API could not say who is in. */}
+            {resolution ? <TabGuard account={tabAccount(resolution)} /> : null}
           </LocaleProvider>
           </UiCopyProvider>
         </ThemeProvider>

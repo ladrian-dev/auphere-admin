@@ -14,12 +14,12 @@ Stripe keys nothing runs — a closed billing is not a declined card.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.periodic import run_periodic
 from nexus_api.services.partner_billing import (
     refresh_waiting_charges,
     run_auto_recharges,
@@ -32,9 +32,10 @@ DEFAULT_TICK_SECONDS = 300.0
 _BILLING_TZ = ZoneInfo("Europe/Madrid")
 
 
-async def tick(now: datetime | None = None) -> None:
+async def tick(now: datetime | None = None) -> dict[str, int]:
+    """Una pasada. Devuelve los recuentos del cierre (spec 096)."""
     if not get_settings().billing_enabled:
-        return
+        return {}
     # First: a charge Stripe already paid but we still see waiting (a lost
     # notice) is settled, so it neither blocks the next top-up nor is retried.
     refreshed = await refresh_waiting_charges()
@@ -49,20 +50,11 @@ async def tick(now: datetime | None = None) -> None:
     settled = await run_postpaid_settlement(local)
     if settled:
         log.info("partner_charges.postpaid", outcomes=[o.status for o in settled])
+    return {"refreshed": refreshed, "recharges": len(recharges), "postpaid": len(settled)}
 
 
 async def run_partner_charges_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     """Background task. Returns when ``stop`` is set."""
-    log.info("partner_charges_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            await tick()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("partner_charges_cron.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("partner_charges_cron.stopped")
+    await run_periodic("partner-charges-cron", tick_seconds, stop, lambda: tick())

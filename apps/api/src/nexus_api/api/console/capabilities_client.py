@@ -564,7 +564,7 @@ async def enable_catalog_skills(scope: ClientScope, agent_id: uuid.UUID | None) 
                 after={"catalog_skills": added},
             )
     except Exception as exc:
-        log.warning("channel.catalog.skills_failed", agent_id=str(agent.id), error=str(exc))
+        log.warning("channel.catalog.skills_failed", agent_id=str(agent.id), error=exc)
         return []
     return added
 

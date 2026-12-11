@@ -22,6 +22,7 @@ import { ConnectorLogo } from "@/components/brand/connector-logo";
 import { AccessChangeDialog } from "@/components/connectors/access-change-dialog";
 import type { ConnectorAuthKind } from "@/lib/backend";
 import type { PartnerConnector, PartnerConnectorState } from "@/lib/backend-connector-access";
+import { settleAction } from "@/lib/settle-action";
 
 const STATE_LABEL: Record<PartnerConnectorState, string> = {
   enabled: "Habilitado",
@@ -156,11 +157,11 @@ export function PartnerConnectorsList({
         doneLabel="Disponibilidad guardada"
         returnFocus={() => opener.current}
         submit={(reason, confirm) =>
-          setConnectorPartnerStateAction(pending!.item.slug, partnerId, {
+          settleAction(setConnectorPartnerStateAction(pending!.item.slug, partnerId, {
             state: pending!.state,
             reason,
             confirm,
-          })
+          }))
         }
         onDone={() => {
           setPending(null);

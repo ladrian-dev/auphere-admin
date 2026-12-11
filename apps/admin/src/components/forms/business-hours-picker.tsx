@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { Button, Checkbox, Input } from "@nexus/ui";
+import { Button, Checkbox, TimeField } from "@nexus/ui";
 
 /**
  * Business hours editor for the new-tenant wizard.
@@ -46,6 +46,12 @@ const DAYS: { key: DayKey; label: string }[] = [
 export type DayState = { open: boolean; from: string; to: string };
 
 const DEFAULT_FROM = "09:00";
+/**
+ * The client does not exist yet, so neither does its clock (spec 091 derives
+ * it from the business's country, which the wizard does not ask). The panel
+ * shows 24 h, as an API from before 091 did; «3pm» is still read (AU-4).
+ */
+const CLOCK = "24h";
 const DEFAULT_TO = "18:00";
 
 /** Reads the canonical shape and the older `"HH:MM-HH:MM"` / `"closed"` one. */
@@ -167,12 +173,16 @@ export function BusinessHoursPicker({
               </label>
               {day.open ? (
                 <>
-                  <Input
-                    type="time"
+                  <TimeField
+                    label={`${label} desde`}
+                    hideLabel
+                    step={30}
                     value={day.from}
-                    onChange={(e) => update(key, { from: e.target.value })}
-                    className="h-8 w-28 font-mono text-xs"
-                    aria-label={`${label} desde`}
+                    onValueChange={(from) => update(key, { from })}
+                    clock={CLOCK}
+                    language="es"
+                    className="w-28"
+                    inputClassName="h-8"
                   />
                   <span
                     className="text-muted-foreground text-xs"
@@ -180,12 +190,16 @@ export function BusinessHoursPicker({
                   >
                     a
                   </span>
-                  <Input
-                    type="time"
+                  <TimeField
+                    label={`${label} hasta`}
+                    hideLabel
+                    step={30}
                     value={day.to}
-                    onChange={(e) => update(key, { to: e.target.value })}
-                    className="h-8 w-28 font-mono text-xs"
-                    aria-label={`${label} hasta`}
+                    onValueChange={(to) => update(key, { to })}
+                    clock={CLOCK}
+                    language="es"
+                    className="w-28"
+                    inputClassName="h-8"
                   />
                 </>
               ) : (

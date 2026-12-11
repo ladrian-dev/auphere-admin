@@ -186,7 +186,7 @@ async def _record(
             )
         except Exception as exc:
             # The payment stays recorded; «Abonar» retries by the same key.
-            log.error("tenant_payment.credit_failed", payment_id=str(payment.id), error=str(exc))
+            log.error("tenant_payment.credit_failed", payment_id=str(payment.id), error=exc)
     return payment
 
 

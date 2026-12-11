@@ -4,9 +4,9 @@
  * Renders one ``MessageOut`` row with the full observability stack
  * the operator needs to debug a turn at a glance:
  *
- * - Header: direction · intent · model · datetime · delivery status badge.
+ * - Header: direction · format · intent · model · datetime · delivery status badge.
  * - Quoted-reply chip (when ``context_message_id`` is set).
- * - Body: plain content text.
+ * - Body: the readable text (spec 103), or the plain content from an older API.
  * - **Interactive component preview** (B1): buttons / list / cta_url
  *   rendered as visual chips, not as raw JSON.
  * - **Media preview** (B1): icon + filename + size for image/audio/
@@ -16,6 +16,8 @@
  *   color-coded by status (ok / skipped / error).
  * - **Outcome grader badge** (B3): pass/fail/skipped/error with the
  *   feedback string on hover when failed.
+ * - **Raw content** (spec 103): the stored ``content``, folded, when it
+ *   differs from the readable text — what the model reads, for diagnosis.
  * - **Footer** (B5): latency + cost + provider_message_id for support.
  *
  * The component is read-only — no actions. Pause / takeover lives in
@@ -26,10 +28,12 @@
 import { Badge, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@nexus/ui";
 import type {
   InteractivePayload,
+  MessageFormat,
   MessageOut,
   MessageStatus,
   OutcomeVerdict,
 } from "@/lib/backend";
+import { FOCUS_RING } from "@/lib/focus-ring";
 import {
   formatBytes,
   formatCostUsd,
@@ -38,13 +42,26 @@ import {
   type BusinessZone,
 } from "@/lib/format";
 
+/**
+ * Spec 103 (D1, D2; requisito 9.1): the API's readable text when it sends one —
+ * `""` included, a file without a caption — else `content`, as before the 103.
+ */
+function readableOf(message: MessageOut): string | null {
+  return typeof message.readable === "string" ? message.readable : null;
+}
+
 /** `zone`: the business's zone and format (spec 091, 6.2): the hour is its own. */
 export function MessageBubble({ message, zone }: { message: MessageOut; zone: BusinessZone }) {
   const inbound = message.direction === "inbound";
+  const readable = readableOf(message);
+  const body = readable ?? message.content;
+  // `min-w-0` and `wrap-anywhere`: the bubble is a row of the history's grid; a
+  // long URL would otherwise widen it past the card, which clips it (measured
+  // at 360 px: 619 px in a 326 px column). The tool call entry has its own.
   return (
     <div
       className={
-        "flex flex-col gap-2 rounded-md border border-border px-3 py-2 " +
+        "flex min-w-0 flex-col gap-2 rounded-md border border-border px-3 py-2 " +
         (inbound ? "bg-status-info-bg " : "bg-muted/40")
       }
       data-testid={`message-bubble-${message.id}`}
@@ -53,9 +70,9 @@ export function MessageBubble({ message, zone }: { message: MessageOut; zone: Bu
       {message.context_message_id ? (
         <QuotedReplyChip wamid={message.context_message_id} />
       ) : null}
-      {message.content ? (
-        <p className="text-sm whitespace-pre-wrap break-words">
-          {message.content}
+      {body ? (
+        <p className="text-sm whitespace-pre-wrap wrap-anywhere">
+          {body}
         </p>
       ) : null}
       {message.interactive_payload ? (
@@ -70,6 +87,9 @@ export function MessageBubble({ message, zone }: { message: MessageOut; zone: Bu
       ) : null}
       {message.tool_calls.length > 0 ? (
         <ToolCallsPanel calls={message.tool_calls} />
+      ) : null}
+      {readable !== null && message.content && message.content !== readable ? (
+        <RawContent content={message.content} />
       ) : null}
       <MessageFooter message={message} />
     </div>
@@ -93,6 +113,9 @@ function MessageHeader({
         className="flex items-center gap-2 flex-wrap tracking-eyebrow"
       >
         <span>{inbound ? "← Cliente" : "→ Agente"}</span>
+        {message.format ? (
+          <span data-testid="message-format">· {formatLabel(message.format)}</span>
+        ) : null}
         {message.intent ? <span>· {message.intent}</span> : null}
         {message.model ? <span>· {message.model}</span> : null}
         {!inbound ? <StatusBadge status={message.status} /> : null}
@@ -108,6 +131,36 @@ function MessageHeader({
       <span className="normal-case">{fullDateTime(message.created_at, zone)}</span>
     </div>
   );
+}
+
+/**
+ * Spec 103 (requisito 9.1): each format in the operator's words. A format the
+ * panel does not know yet shows as the API names it: this is a diagnostic
+ * screen, and the name is better than nothing.
+ */
+const FORMAT_LABEL: Record<MessageFormat, string> = {
+  text: "Texto",
+  image: "Foto",
+  sticker: "Sticker",
+  audio: "Audio",
+  video: "Vídeo",
+  document: "Documento",
+  location: "Ubicación",
+  contacts: "Contacto",
+  interactive_reply: "Botón elegido",
+  order: "Pedido",
+  shared: "Publicación compartida",
+  story: "Historia",
+  edit: "Edición",
+  delete: "Borrado",
+  unsupported: "No soportado",
+  template: "Plantilla",
+  interactive: "Botones o lista",
+  reaction: "Reacción",
+};
+
+function formatLabel(format: string): string {
+  return FORMAT_LABEL[format as MessageFormat] ?? format;
 }
 
 const STATUS_VARIANTS: Record<
@@ -327,7 +380,7 @@ function MediaPreview({ message }: { message: MessageOut }) {
       </span>
       <div className="flex flex-col gap-1 min-w-0">
         <span className="text-xs font-medium truncate">
-          {message.media_filename ?? `[${kind}]`}
+          {message.media_filename ?? FORMAT_LABEL[kind as MessageFormat] ?? "Archivo"}
         </span>
         <span className="text-[10px] text-muted-foreground">
           {message.media_mime ?? "—"} · {formatBytes(message.media_size_bytes)}
@@ -410,7 +463,8 @@ function ToolCallsPanel({ calls }: { calls: Array<Record<string, unknown>> }) {
           return (
             <div
               key={idx}
-              className={"rounded-md border px-2 py-2 " + tone}
+              // `min-w-0`: a grid item; without it the `<pre>` sets its width and the card clips it.
+              className={"min-w-0 rounded-md border px-2 py-2 " + tone}
               data-testid="tool-call-entry"
             >
               <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -436,6 +490,26 @@ function ToolCallsPanel({ calls }: { calls: Array<Record<string, unknown>> }) {
           );
         })}
       </div>
+    </details>
+  );
+}
+
+// ── raw content (spec 103) ────────────────────────────────────────────
+
+/** What is stored and the model reads, markers and all, folded: for diagnosis only. */
+function RawContent({ content }: { content: string }) {
+  return (
+    <details className="text-xs text-muted-foreground" data-testid="raw-content">
+      <summary
+        className={
+          "min-h-6 w-fit cursor-pointer rounded-sm py-1 font-mono " + FOCUS_RING
+        }
+      >
+        Contenido en crudo
+      </summary>
+      <pre className="mt-1 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-sm bg-background/60 p-2 font-mono text-xs">
+        {content}
+      </pre>
     </details>
   );
 }

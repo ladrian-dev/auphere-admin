@@ -31,6 +31,7 @@ import {
   Input,
   Label,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { connectMetaOwnedNumberAction } from "./setup-actions";
 
@@ -59,12 +60,12 @@ export function MetaConnectOwnedDialog({
     }
     setBusy(true);
     try {
-      const result = await connectMetaOwnedNumberAction(tenantId, {
+      const result = await settleAction(connectMetaOwnedNumberAction(tenantId, {
         system_user_token: token.trim(),
         waba_id: wabaId.trim(),
         phone_number_id: phoneNumberId.trim() || undefined,
         catalog_id: catalogId.trim() || undefined,
-      });
+      }));
       if (!result.ok) {
         toast.error("No se pudo conectar", { description: result.error });
         return;

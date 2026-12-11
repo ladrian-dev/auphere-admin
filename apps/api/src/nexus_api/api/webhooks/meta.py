@@ -35,6 +35,7 @@ from typing import Any
 import structlog
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from nexus_channels.base import InboundMessage
+from nexus_channels.message_kinds import DETAILS_STREAM_FIELD, details_to_stream
 from nexus_channels.whatsapp_meta import (
     MetaSignatureError,
     extract_business_phone,
@@ -240,7 +241,7 @@ async def meta_webhook(
     try:
         verify_meta_signature(settings.meta_app_secret, body, x_hub_signature_256)
     except MetaSignatureError as exc:
-        log.warning("webhook.meta.signature_failed", reason=str(exc))
+        log.warning("webhook.meta.signature_failed", error=exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid signature"
         ) from exc
@@ -305,7 +306,7 @@ async def meta_webhook(
             if session.in_transaction():
                 await session.rollback()
             log.warning(
-                "webhook.meta.element_failed", field=element.field, error=type(exc).__name__
+                "webhook.meta.element_failed", field=element.field, error_kind=type(exc).__name__
             )
 
     if owner_result is not None and not handled:
@@ -627,6 +628,11 @@ async def _handle_inbound(
         fields[REFERRAL_STREAM_FIELD] = referral_json
     if opted_out:
         fields["opted_out"] = "true"
+    # Spec 102 (1.1): los datos del tipo, en un único campo JSON. Nunca a los
+    # registros: son del cliente final.
+    details_json = details_to_stream(inbound.details)
+    if details_json is not None:
+        fields[DETAILS_STREAM_FIELD] = details_json
 
     # Politeness: mark as read so the customer sees the two blue checks.
     #

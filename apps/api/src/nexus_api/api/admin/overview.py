@@ -156,7 +156,7 @@ async def get_overview(session: AsyncSession = Depends(get_db_session)) -> Overv
                 for t, n in rows
             )
     except Exception as exc:  # pragma: no cover - surfaced as a partial state
-        log.warning("admin.overview.caps_unreadable", error=str(exc))
+        log.warning("admin.overview.caps_unreadable", error=exc)
         unreadable.append("caps")
         without_cap = []
 
@@ -202,7 +202,7 @@ async def get_overview(session: AsyncSession = Depends(get_db_session)) -> Overv
                 for t in tickets
             ]
     except Exception as exc:  # pragma: no cover - surfaced as a partial state
-        log.warning("admin.overview.tickets_unreadable", error=str(exc))
+        log.warning("admin.overview.tickets_unreadable", error=exc)
         unreadable.append("tickets")
 
     signups_pending = int(
@@ -248,7 +248,7 @@ async def get_overview(session: AsyncSession = Depends(get_db_session)) -> Overv
             if b.card_saved_at is not None and b.card_saved_at >= since_cards:
                 cards_added.append(item)
     except Exception as exc:  # pragma: no cover - partial state
-        log.warning("admin.overview.cards_unreadable", error=str(exc))
+        log.warning("admin.overview.cards_unreadable", error=exc)
         unreadable.append("cards")
     cards_added.sort(key=lambda c: c.card_saved_at or since_cards, reverse=True)
 

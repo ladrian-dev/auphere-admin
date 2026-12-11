@@ -230,7 +230,7 @@ class _Sender:
                 log.warning(
                     "reservation_outbox.no_channel",
                     tenant_id=str(self.ctx.tenant_id),
-                    reason=exc.reason,
+                    reason=exc.code,
                 )
                 self._default_channel = None
         return self._default_channel
@@ -296,11 +296,12 @@ async def run_reservation_outbox_cron(
     *, stop: asyncio.Event, tick_seconds: float = DEFAULT_TICK_SECONDS
 ) -> None:
     await run_for_reservation_tenants(
-        name="reservation_outbox_cron",
+        name="reservation-outbox-cron",
         stop=stop,
         tick_seconds=tick_seconds,
         process=process_tenant,
         roster=Roster(),
+        key="rows",
     )
 
 

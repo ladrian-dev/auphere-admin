@@ -15,9 +15,17 @@
  *   nexus-ui/no-palette-colors — no `text-slate-500`, `bg-zinc-100`, … the
  *                                 default Tailwind palette is not the brand.
  *
+ * Outside `recommended`, for the Next apps (console and operator panel):
+ *
+ *   nexus-ui/settle-server-actions — a Server Action called from the browser
+ *                                 goes through `settleAction(…)`. Takes
+ *                                 `{ srcDir }`, the folder `@/` points at.
+ *
  * Plain JS (no build step) so both this package and apps/console load it
  * straight from `@nexus/ui/eslint`.
  */
+
+import settleServerActions from "./settle-server-actions.js";
 
 const HEX_RE = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/;
 const FN_RE = /\b(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\(/;
@@ -169,6 +177,7 @@ const plugin = {
     "spacing-scale": spacingScale,
     "radius-enum": radiusEnum,
     "no-palette-colors": noPaletteColors,
+    "settle-server-actions": settleServerActions,
   },
   configs: {},
 };

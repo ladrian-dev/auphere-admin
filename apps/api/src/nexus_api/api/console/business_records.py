@@ -578,7 +578,7 @@ async def _enqueue(redis: Redis, job: Any) -> None:
         await enqueue_job(redis, job)
     except Exception as exc:
         # La fila es la verdad: un trabajo que nadie oyó caduca y se relee.
-        log.warning("console.business.source_enqueue_failed", error=type(exc).__name__)
+        log.warning("console.business.source_enqueue_failed", error_kind=type(exc).__name__)
 
 
 @router.post(

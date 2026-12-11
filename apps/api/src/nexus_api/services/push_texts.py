@@ -10,6 +10,11 @@ que el aviso enseña** (R9.2) y nada más:
   un archivo se dice por su tipo, nunca por su nombre;
 - el estado del saldo.
 
+Spec 103 (3.2): el mensaje pasa por ``message_view``, como en la Bandeja. Nunca
+viaja una marca (``[media:image]``), el id del mensaje al que apunta una
+reacción, unas coordenadas, los teléfonos de una tarjeta ni las instrucciones de
+un pedido para el modelo.
+
 Funciones puras: el reparto lee los datos y se los pasa. Así lo que sale hacia
 fuera se puede probar sin base de datos (``test_push_texts``) y barrer
 (``test_push_payload_no_customer_content``).
@@ -22,6 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from nexus_api.services.business.clock import ClockFormat, ClockLanguage, time_said
+from nexus_api.services.message_view import MessageFacts, view
 
 #: Lo más largo que viaja de un texto libre (R9.2).
 MAX_TEXT = 100
@@ -80,23 +86,21 @@ def waiting(*, contact: str | None, reason: str | None, locale: str) -> NoticeTe
     return NoticeText(title=cut(title), body=body)
 
 
-_MEDIA = {
-    "image": ("Foto", "Photo"),
-    "document": ("Documento", "Document"),
-    "audio": ("Nota de voz", "Voice note"),
-    "video": ("Vídeo", "Video"),
-    "sticker": ("Sticker", "Sticker"),
-}
-
-
 def message(
-    *, contact: str | None, content: str | None, media_kind: str | None, locale: str
+    *,
+    contact: str | None,
+    content: str | None,
+    media_kind: str | None,
+    locale: str,
+    facts: MessageFacts | None = None,
 ) -> NoticeText:
+    """El aviso de un mensaje del contacto. ``facts`` es la fila entera (con su
+    tipo y sus datos, spec 102); sin ella, se lee ``content`` como en la Bandeja."""
     who = contact_label(contact, locale)
-    body = cut(content or "")
+    said = facts or MessageFacts(direction="inbound", content=content or "", media_kind=media_kind)
+    body = cut(view(said, _lang(locale)).notice)
     if not body and media_kind:
-        es, en = _MEDIA.get(media_kind, ("Archivo", "File"))
-        body = en if _lang(locale) == "en" else es
+        body = "File" if _lang(locale) == "en" else "Archivo"
     if not body:
         body = "New message" if _lang(locale) == "en" else "Mensaje nuevo"
     return NoticeText(title=who, body=body)

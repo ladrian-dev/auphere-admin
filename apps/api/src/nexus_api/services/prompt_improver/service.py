@@ -18,12 +18,14 @@ from typing import Any, Protocol
 
 import structlog
 
+from nexus_api.core.llm_call import llm_call
 from nexus_api.core.llm_proxy import (
     LLMProxyUnavailable,
     apply_litellm_proxy_kwargs,
     raise_mapped_proxy_failure,
     require_current_llm_proxy_partner,
 )
+from nexus_api.core.tenant_context import get_current_tenant
 from nexus_api.services.prompt_improver.meta_prompt import (
     META_PROMPT_VERSION,
     SUPPORTED_MODES,
@@ -98,10 +100,12 @@ class MalformedResponseError(PromptImproverError):
     """The model returned something we cannot parse. The raw response is
     surfaced verbatim in the HTTPException so the operator can retry."""
 
-    def __init__(self, raw: str, reason: str) -> None:
+    def __init__(self, raw: str, reason: str, *, code: str) -> None:
         super().__init__(reason)
         self.raw = raw
         self.reason = reason
+        # Spec 096: lo que va al registro es el código, nunca el texto.
+        self.code = code
 
 
 # ── provider protocol + impls ───────────────────────────────────────────────
@@ -158,13 +162,17 @@ class LiteLLMPromptImproverProvider:
             },
             partner_id=require_current_llm_proxy_partner(),
         )
-        try:
-            response = await litellm.acompletion(**kwargs)
-        except LLMProxyUnavailable:
-            raise
-        except Exception as exc:
-            raise_mapped_proxy_failure(exc)
-            raise
+        # Spec 096: zona sin texto (4.4) y medida de la llamada.
+        with llm_call(tenant_id=get_current_tenant(), role="improve_prompt", model=model) as call:
+            try:
+                call.attempt(model)
+                response = await litellm.acompletion(**kwargs)
+                call.answered(model=model)
+            except LLMProxyUnavailable:
+                raise
+            except Exception as exc:
+                raise_mapped_proxy_failure(exc)
+                raise
         # LiteLLM normalises Anthropic + OpenAI usage into the OpenAI
         # shape: ``choices[0].message.content`` + ``usage.prompt_tokens``
         # + ``usage.completion_tokens``. For Anthropic, cached input
@@ -249,10 +257,13 @@ def _parse_response(raw: str) -> tuple[str, tuple[str, ...]]:
         raise MalformedResponseError(
             raw=raw,
             reason="missing <improved_prompt> block",
+            code="missing_block",
         )
     improved = prompt_match.group("body").strip()
     if not improved:
-        raise MalformedResponseError(raw=raw, reason="<improved_prompt> block was empty")
+        raise MalformedResponseError(
+            raw=raw, reason="<improved_prompt> block was empty", code="empty_block"
+        )
 
     summary_match = _SUMMARY_RE.search(raw)
     if summary_match is None:

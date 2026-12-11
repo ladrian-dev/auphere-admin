@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button, Field, Input, StatusBadge, Textarea } from "@nexus/ui";
 import type { BuildBudget } from "@/lib/backend-levers";
 import { CURRENCY_IN_TEXT, REASON_MAX, formatMicros, microsToInput } from "@/lib/levers";
+import { settleAction } from "@/lib/settle-action";
 
 import { setBuildBudgetAction } from "./actions";
 import { BUDGET_STATE, budgetSummary, checkBudget, monthLabel } from "./limits";
@@ -40,7 +41,7 @@ export function BuildBudgetForm({ partnerId, budget }: { partnerId: string; budg
     setErrors({});
     setPending(true);
     try {
-      const result = await setBuildBudgetAction(partnerId, { cap: check.cap, reason: check.reason });
+      const result = await settleAction(setBuildBudgetAction(partnerId, { cap: check.cap, reason: check.reason }));
       if (!result.ok) {
         setFailure(result.error);
         return;

@@ -53,7 +53,7 @@ def console_policy_of(policies: dict[str, Any] | None) -> ConsolePolicy | None:
     try:
         return read_console_policy(policies)
     except Exception as exc:  # pragma: no cover - API validates on write
-        log.warning("console_policy.invalid", error=type(exc).__name__)
+        log.warning("console_policy.invalid", error_kind=type(exc).__name__)
         return None
 
 
@@ -82,7 +82,7 @@ def _ficha_hours_lines(
     try:
         hours = business_hours.load_dumped(raw)
     except Exception as exc:  # pragma: no cover - the loader built it
-        log.warning("console_context.hours_invalid", error=type(exc).__name__)
+        log.warning("console_context.hours_invalid", error_kind=type(exc).__name__)
         return None
     if not hours.known:
         return None

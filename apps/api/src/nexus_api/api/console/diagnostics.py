@@ -244,7 +244,7 @@ async def _probe_webhook(creds: MetaCredentials) -> bool | None:
             timeout=PROBE_TIMEOUT_SECONDS,
         )
     except (MetaAPIError, TimeoutError, OSError) as exc:
-        log.info("console.diagnostics.webhook_probe_failed", error=str(exc))
+        log.info("console.diagnostics.webhook_probe_failed", error=exc)
         return None
     finally:
         await client.close()
@@ -312,7 +312,7 @@ async def _probe_templates(scope: ClientScope) -> tuple[int, int, int] | None:
             fetch_templates(scope.session, use_cache=True), timeout=PROBE_TIMEOUT_SECONDS
         )
     except (HTTPException, TimeoutError, OSError) as exc:
-        log.info("console.diagnostics.templates_probe_failed", error=str(exc))
+        log.info("console.diagnostics.templates_probe_failed", error=exc)
         return None
     st = [(t.status or "").upper() for t in templates]
     return (

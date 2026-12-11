@@ -30,13 +30,13 @@ boundary here.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -71,25 +71,21 @@ async def run_tiktok_token_refresh_cron(
         # Nothing to rotate until the channel is switched on. Returning
         # rather than idling keeps the task list honest about what is
         # actually running.
-        log.info("tiktok_token_refresh.disabled")
+        log.info("tiktok_token_refresh_cron.disabled")
         return
-
-    log.info("tiktok_token_refresh.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            tenant_ids = await _list_active_tenants(sm)
-            for tid in tenant_ids:
-                if stop.is_set():
-                    break
-                await _refresh_one(sm, tid)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("tiktok_token_refresh.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("tiktok_token_refresh.stopped")
+
+    async def one_pass() -> dict[str, int]:
+        tenant_ids = await _list_active_tenants(sm)
+        swept: dict[str, int] = await each_tenant(
+            "tiktok-token-refresh-cron",
+            tenant_ids,
+            lambda tid: _refresh_one(sm, tid),
+            stop=stop,
+        )
+        return swept
+
+    await run_periodic("tiktok-token-refresh-cron", tick_seconds, stop, one_pass)
 
 
 async def _list_active_tenants(sm: sa.orm.sessionmaker) -> list[uuid.UUID]:  # type: ignore[type-arg]

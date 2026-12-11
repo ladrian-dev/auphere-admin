@@ -154,7 +154,7 @@ async def provision_client_blueprint(
                 partner=partner.slug,
                 tenant_id=str(tenant.id),
                 seed=partner.default_seed_template,
-                version=config.version,
+                config_version=config.version,
             )
 
     return ProvisioningResult(

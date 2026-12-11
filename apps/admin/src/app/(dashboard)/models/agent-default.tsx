@@ -27,6 +27,7 @@ import {
 } from "@nexus/ui";
 import type { RespondDefault, RespondDefaultAffected } from "@/lib/backend-models";
 import { FOCUS_RING } from "@/lib/focus-ring";
+import { settleAction } from "@/lib/settle-action";
 
 import { confirmRespondDefaultAction, previewRespondDefaultAction } from "./actions";
 
@@ -108,7 +109,7 @@ export function AgentDefaultCard({ data }: { data: RespondDefault | null }) {
     setReviewing(true);
     setPreviewError(null);
     try {
-      const result = await previewRespondDefaultAction(chosen.model_id);
+      const result = await settleAction(previewRespondDefaultAction(chosen.model_id));
       if (!result.ok) {
         setPreviewError(result.error);
         return;
@@ -234,7 +235,7 @@ function ConfirmDialog({
     setPending(true);
     setFailure(null);
     try {
-      const result = await confirmRespondDefaultAction(model.model_id, reason.trim());
+      const result = await settleAction(confirmRespondDefaultAction(model.model_id, reason.trim()));
       if (!result.ok) {
         setFailure(result.error);
         return;

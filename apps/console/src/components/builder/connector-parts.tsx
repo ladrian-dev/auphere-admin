@@ -245,9 +245,14 @@ function SettingsForm({ slug, name, schema, settings, permission: initialPermiss
     setError(null);
     if (Object.keys(found).length) return;
     setBusy(true);
-    // Sin campos en el catálogo, los ajustes guardados se quedan como estaban.
-    const res = await save(fields.length ? settingsFromValues(fields, values) : settings, permission);
-    setBusy(false);
+    // Sin campos en el catálogo, los ajustes guardados se quedan como estaban. El
+    // diálogo no se cierra mientras guarda: una petición que falla no lo deja así (AU-5).
+    let res: Awaited<ReturnType<typeof save>>;
+    try {
+      res = await save(fields.length ? settingsFromValues(fields, values) : settings, permission);
+    } finally {
+      setBusy(false);
+    }
     if (res.ok) {
       onSaved(res.data);
       onClose();

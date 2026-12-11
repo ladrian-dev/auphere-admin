@@ -68,7 +68,7 @@ describe("GoogleButton", () => {
 
   it("sólo llama al pulsar, y una sola vez", async () => {
     const { default: userEvent } = await import("@testing-library/user-event");
-    googleStartAction.mockResolvedValue("https://accounts.google.com/o/oauth2/v2/auth?x=1");
+    googleStartAction.mockResolvedValue({ ok: true, url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" });
     // `window.location.assign` no existe en jsdom como espía utilizable.
     const assign = vi.fn();
     Object.defineProperty(window, "location", { value: { assign }, writable: true });
@@ -79,6 +79,7 @@ describe("GoogleButton", () => {
     expect(googleStartAction).toHaveBeenCalledTimes(1);
     // Sin `returnTo` va `undefined`: el camino normal, entrar en la consola.
     expect(googleStartAction).toHaveBeenCalledWith("login", undefined);
+    expect(assign).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?x=1");
   });
 
   /**
@@ -90,7 +91,7 @@ describe("GoogleButton", () => {
    */
   it("lleva el destino de vuelta, si lo hay", async () => {
     const { default: userEvent } = await import("@testing-library/user-event");
-    googleStartAction.mockResolvedValue("https://accounts.google.com/o/oauth2/v2/auth?x=1");
+    googleStartAction.mockResolvedValue({ ok: true, url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" });
     Object.defineProperty(window, "location", { value: { assign: vi.fn() }, writable: true });
 
     const destino = "/desktop-auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A5000%2F&state=abc";

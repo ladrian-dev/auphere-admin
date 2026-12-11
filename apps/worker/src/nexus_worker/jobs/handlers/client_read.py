@@ -191,7 +191,7 @@ async def _after_reading(ctx: JobContext) -> None:
             "jobs.client_read.sector_request_failed",
             tenant_id=str(ctx.tenant_id),
             job_id=str(ctx.job_id),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
 
 

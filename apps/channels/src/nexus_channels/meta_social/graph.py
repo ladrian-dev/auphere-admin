@@ -61,16 +61,39 @@ MESSENGER_FIELDS: Final = (
     "message_echoes",
     "messaging_policy_enforcement",
 )
-#: Asked for on top of ``MESSENGER_FIELDS``, never instead of them: the Page's
-#: posts (``feed``), where its comments arrive. Meta refuses it without the
-#: Page-content permissions, and a Page that can only message must still
-#: connect and stay healthy (owner, 2026-10-31: the agent answers Page
-#: comments too).
-MESSENGER_OPTIONAL_FIELDS: Final = ("feed",)
+#: Asked for on top of ``MESSENGER_FIELDS``, never instead of them:
+#:
+#: - the Page's posts (``feed``), where its comments arrive. Meta refuses it
+#:   without the Page-content permissions, and a Page that can only message must
+#:   still connect and stay healthy (owner, 2026-10-31: the agent answers Page
+#:   comments too);
+#: - the customer's edits (``message_edits``, spec 102, T011a). The field must
+#:   also be on in the app's dashboard: if Meta refuses it, the Page connects
+#:   without edits rather than not at all.
+MESSENGER_OPTIONAL_FIELDS: Final = ("feed", "message_edits")
+#: Asked for on top of ``INSTAGRAM_FIELDS``: the customer's edits
+#: (``message_edit``, spec 102, T011a), on the same terms as Messenger's.
+INSTAGRAM_OPTIONAL_FIELDS: Final = ("message_edit",)
 
 #: Hosts Meta serves message attachments from. Anything else is refused, so
 #: a crafted payload cannot make the worker fetch an arbitrary URL.
 ATTACHMENT_HOST_SUFFIXES: Final = (".fbcdn.net", ".cdninstagram.com", ".fbsbx.com")
+
+#: Spec 102 D13 (``/cso`` of 2026-12-11): the redirects a download follows, each
+#: one checked with :func:`attachment_url_allowed` before it is asked for.
+ATTACHMENT_MAX_REDIRECTS: Final = 3
+
+
+def attachment_url_allowed(url: httpx.URL) -> bool:
+    """``https``, a Meta host, no user and the default port: the rule for the first
+    URL of a download and for every redirect after it."""
+    host = url.host or ""
+    return (
+        url.scheme == "https"
+        and host.endswith(ATTACHMENT_HOST_SUFFIXES)
+        and not url.userinfo
+        and url.port in (None, 443)
+    )
 
 
 def graph_base_url(version: str = META_SOCIAL_GRAPH_VERSION) -> str:
@@ -88,6 +111,7 @@ class MetaSocialClient(MetaClient):
         require_appsecret_proof: bool = True,
         timeout: float = 15.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        download_transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         super().__init__(
             app_secret,
@@ -96,7 +120,23 @@ class MetaSocialClient(MetaClient):
             base_url=graph_base_url(version),
             transport=transport,
         )
-        self._download = httpx.AsyncClient(timeout=30.0, transport=transport, follow_redirects=True)
+        # Spec 102 D13: the downloads follow no redirect on their own (each hop is
+        # checked in ``download_attachment``) and read no proxy from the
+        # environment, which would mount a transport that checks nothing. The
+        # API and the worker pass ``PublicTransport`` here
+        # (``meta_social_service.new_client``); tests pass a mock.
+        self._download_transport = download_transport or transport
+        self._download = httpx.AsyncClient(
+            timeout=30.0,
+            transport=self._download_transport,
+            follow_redirects=False,
+            trust_env=False,
+        )
+
+    @property
+    def download_transport(self) -> httpx.AsyncBaseTransport | None:
+        """The transport the downloads go through (``None``: httpx's own)."""
+        return self._download_transport
 
     async def close(self) -> None:
         await self._download.aclose()
@@ -209,19 +249,34 @@ class MetaSocialClient(MetaClient):
         return await self._get(f"/{user_id}", access_token=access_token, params={"fields": fields})
 
     async def download_attachment(self, url: str, *, max_bytes: int) -> tuple[bytes, str | None]:
-        """Fetch an attachment from Meta's CDN. Only Meta hosts, only HTTPS."""
-        parsed = httpx.URL(url)
-        host = parsed.host or ""
-        if parsed.scheme != "https" or not host.endswith(ATTACHMENT_HOST_SUFFIXES):
-            raise ValueError(f"attachment host not allowed: {host}")
-        async with self._download.stream("GET", url) as resp:
-            resp.raise_for_status()
-            chunks: list[bytes] = []
-            size = 0
-            async for chunk in resp.aiter_bytes():
-                size += len(chunk)
-                if size > max_bytes:
-                    raise ValueError(f"attachment larger than {max_bytes} bytes")
-                chunks.append(chunk)
-            mime = resp.headers.get("content-type")
-        return b"".join(chunks), (mime.split(";")[0].strip() if mime else None)
+        """Fetch an attachment from Meta's CDN: an Instagram or Messenger file, a
+        story's file or a profile picture. Only Meta hosts, only HTTPS, on every hop.
+
+        Spec 102 D13 (``/cso`` of 2026-12-11): the redirects are followed here, at
+        most :data:`ATTACHMENT_MAX_REDIRECTS`, and each ``Location`` passes
+        :func:`attachment_url_allowed` before it is asked for. Below that, the
+        production transport (``PublicTransport``) only connects to public
+        addresses on 80/443, so a Meta name that resolves somewhere private is
+        refused too."""
+        current = httpx.URL(url)
+        for _hop in range(ATTACHMENT_MAX_REDIRECTS + 1):
+            if not attachment_url_allowed(current):
+                raise ValueError(f"attachment host not allowed: {current.host}")
+            async with self._download.stream("GET", current) as resp:
+                if 300 <= resp.status_code < 400:
+                    location = resp.headers.get("location")
+                    if not location:
+                        raise ValueError("attachment redirect without a location")
+                    current = current.join(location)
+                    continue
+                resp.raise_for_status()
+                chunks: list[bytes] = []
+                size = 0
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise ValueError(f"attachment larger than {max_bytes} bytes")
+                    chunks.append(chunk)
+                mime = resp.headers.get("content-type")
+            return b"".join(chunks), (mime.split(";")[0].strip() if mime else None)
+        raise ValueError(f"attachment: more than {ATTACHMENT_MAX_REDIRECTS} redirects")

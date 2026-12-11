@@ -6,7 +6,7 @@ read receipt (important on a WhatsApp coexistence line, where a read receipt
 sent by the Cloud API marks the message read in the human's WhatsApp Business
 app):
 
-- Worker dispatcher: skip the pipeline (``pipeline.skipped.not_admin``).
+- Worker dispatcher: skip the pipeline (``inbound.outcome`` gated, reason ``not_admin``).
 - Meta webhook: skip the read receipt so the message stays unread until a
   human opens the chat.
 

@@ -265,7 +265,7 @@ async def _clocks(tenant_ids: list[uuid.UUID]) -> dict[uuid.UUID, ClockFormat]:
                 log.warning(
                     "console.clients.clock_read_failed",
                     tenant_id=str(tenant_id),
-                    error=type(exc).__name__,
+                    error_kind=type(exc).__name__,
                 )
                 row = None
         out[tenant_id] = business_clock(row[0], chosen=row[1]) if row else business_clock(None)
@@ -672,7 +672,7 @@ async def _publish_promote(redis: Redis, tenant_id: uuid.UUID) -> None:
     try:
         await redis.publish(PROMOTE_CHANNEL, str(tenant_id))
     except Exception as exc:  # stale-cache risk only, never fail the write
-        log.warning("console.client.promote_publish_failed", error=type(exc).__name__)
+        log.warning("console.client.promote_publish_failed", error_kind=type(exc).__name__)
 
 
 # ── the new alta: what the modal asks while the person types ───────────────
@@ -719,7 +719,7 @@ async def _partner_niches(principal: ConsolePrincipal, redis: Redis) -> list[tup
                         )
                     )
             except Exception as exc:  # one client that fails does not hide the rest
-                log.warning("console.niches.read_failed", error=type(exc).__name__)
+                log.warning("console.niches.read_failed", error_kind=type(exc).__name__)
                 return
         if niche:
             found.append(niche)
@@ -892,7 +892,7 @@ async def _create_new(
         except Exception as exc:
             # The row is the truth: a job nobody heard about expires on its
             # own and the card offers to read again.
-            log.warning("console.client.read_enqueue_failed", error=type(exc).__name__)
+            log.warning("console.client.read_enqueue_failed", error_kind=type(exc).__name__)
     out = ClientNewOut(
         ref=created.ref,
         name=created.name,
@@ -1075,7 +1075,7 @@ async def start_client_read(
         try:
             await enqueue_job(redis, job)
         except Exception as exc:
-            log.warning("console.client.read_enqueue_failed", error=type(exc).__name__)
+            log.warning("console.client.read_enqueue_failed", error_kind=type(exc).__name__)
     return JobAcceptedOut(job_id=job.id)
 
 
@@ -1313,7 +1313,7 @@ async def get_client_panel(
             else await credit_burn_by_agent(partner_id, tenant.id, since)
         )
     except Exception as exc:
-        log.warning("console.panel.burn_by_agent_failed", error=type(exc).__name__)
+        log.warning("console.panel.burn_by_agent_failed", error_kind=type(exc).__name__)
         by_agent = {}
     live = [a for a in detail.agents if a.visible.code != "archived"]
     principal_agent = live[0].agent_id if live else None

@@ -295,24 +295,65 @@ export const builderChannelsMessages = {
     en: "Who the customer is, what they asked for and why it went to a person. Nothing else.",
   },
   "builder.channel.notify.channel": { es: "Los avisos por WhatsApp saldrán de este número.", en: "WhatsApp notices will come from this number." },
-  "builder.channel.notify.auphere": {
-    es: "Los avisos por WhatsApp saldrán del número de avisos de Auphere, porque este número aún no tiene aprobada la plantilla de aviso.",
-    en: "WhatsApp notices will come from Auphere’s notices number, because this number does not have the notice template approved yet.",
+  // Spec 095 (5.4): Instagram y Messenger no tienen número desde el que avisar.
+  "builder.channel.notify.social": {
+    es: "En Instagram y Messenger los avisos llegan por correo y por la Bandeja.",
+    en: "On Instagram and Messenger, notices arrive by email and in the Inbox.",
   },
-  // Spec 049, 7.1 (enmienda de 047, 33.3): ni plantilla en el canal ni número de
-  // avisos de Auphere. La página no promete un aviso que no sale.
-  "builder.channel.notify.none": {
-    es: "Los avisos por WhatsApp no pueden salir: este número no tiene aprobada la plantilla de aviso y Auphere aún no tiene número de avisos. Avisa a tu equipo por correo o por la Bandeja.",
-    en: "WhatsApp notices cannot go out: this number does not have the notice template approved and Auphere has no notices number yet. Notify your team by email or in the Inbox.",
+  "builder.channel.via.whatsapp.unavailable": { es: "WhatsApp (no disponible)", en: "WhatsApp (not available)" },
+  "builder.channel.recipient.whatsappSocial": {
+    es: "Este canal no tiene número de WhatsApp desde el que avisar. Cambia la vía a correo o Bandeja.",
+    en: "This channel has no WhatsApp number to notify from. Change the way to email or Inbox.",
   },
-  "builder.channel.notify.none.social": {
-    es: "Los avisos por WhatsApp no pueden salir: Auphere aún no tiene número de avisos. Avisa a tu equipo por correo o por la Bandeja.",
-    en: "WhatsApp notices cannot go out: Auphere has no notices number yet. Notify your team by email or in the Inbox.",
+  // ── La plantilla de aviso (spec 095, requisitos 2 y 3) ──────────────────
+  "builder.channel.notice.checking": { es: "Comprobando la plantilla de aviso…", en: "Checking the notice template…" },
+  "builder.channel.notice.unknown.title": { es: "No hemos podido comprobar la plantilla de aviso", en: "We could not check the notice template" },
+  "builder.channel.notice.unknown": {
+    es: "Para avisar por WhatsApp, este número necesita la plantilla {name} aprobada por Meta. El correo y la Bandeja avisan igual.",
+    en: "To notify by WhatsApp, this number needs the {name} template approved by Meta. Email and the Inbox notify anyway.",
   },
-  // Instagram y Messenger no tienen plantillas: los avisos siempre salen de Auphere.
-  "builder.channel.notify.auphere.social": {
-    es: "Los avisos por WhatsApp saldrán del número de avisos de Auphere.",
-    en: "WhatsApp notices will come from Auphere’s notices number.",
+  "builder.channel.notice.retry": { es: "Volver a comprobar", en: "Check again" },
+  "builder.channel.notice.missing.title": { es: "Falta la plantilla de aviso", en: "The notice template is missing" },
+  "builder.channel.notice.missing": {
+    es: "Para avisar por WhatsApp, este número necesita una plantilla llamada {name}, aprobada por Meta. Mientras tanto, los avisos por WhatsApp no salen. El correo y la Bandeja siguen avisando.",
+    en: "To notify by WhatsApp, this number needs a template called {name}, approved by Meta. Until then, WhatsApp notices do not go out. Email and the Inbox still notify.",
+  },
+  "builder.channel.notice.create": { es: "Crear la plantilla de aviso", en: "Create the notice template" },
+  "builder.channel.notice.fix": { es: "Corregirla", en: "Fix it" },
+  "builder.channel.notice.noPermission": { es: "Puede hacerlo quien gestiona este canal.", en: "Whoever manages this channel can do it." },
+  "builder.channel.notice.pending.title": { es: "La plantilla de aviso está en revisión", en: "The notice template is under review" },
+  "builder.channel.notice.pending": {
+    es: "Meta está revisando {name}. Suele tardar unos minutos, y como mucho un día. Cuando la apruebe, los avisos por WhatsApp saldrán de este número.",
+    en: "Meta is reviewing {name}. It usually takes a few minutes, a day at most. Once approved, WhatsApp notices will come from this number.",
+  },
+  "builder.channel.notice.rejected.title": { es: "Meta rechazó la plantilla de aviso", en: "Meta rejected the notice template" },
+  "builder.channel.notice.rejected": {
+    es: "Mientras no la apruebe, los avisos por WhatsApp no salen. El correo y la Bandeja siguen avisando.",
+    en: "Until it is approved, WhatsApp notices do not go out. Email and the Inbox still notify.",
+  },
+  "builder.channel.notice.reason": { es: "Lo que dice Meta: {reason}", en: "What Meta says: {reason}" },
+  "builder.channel.notice.paused.title": { es: "Meta pausó la plantilla de aviso", en: "Meta paused the notice template" },
+  "builder.channel.notice.paused": {
+    es: "Meta pausa o desactiva una plantilla cuando recibe quejas. Mientras siga así, los avisos por WhatsApp no salen. El correo y la Bandeja siguen avisando.",
+    en: "Meta pauses or disables a template when it gets complaints. While it stays that way, WhatsApp notices do not go out. Email and the Inbox still notify.",
+  },
+  "builder.channel.notice.shape.title": { es: "La plantilla de aviso no tiene la forma que necesita", en: "The notice template does not have the shape it needs" },
+  "builder.channel.notice.shape": {
+    es: "{name} tiene que llevar en el texto {{1}}, el cliente, y {{2}}, el motivo, y nada más que rellenar: ni cabecera con imagen o variable, ni botones con variable. Mientras tanto, los avisos por WhatsApp no salen.",
+    en: "{name} has to carry {{1}}, the customer, and {{2}}, the reason, in its text, and nothing else to fill in: no header with an image or a variable, no buttons with a variable. Until then, WhatsApp notices do not go out.",
+  },
+  "builder.channel.notice.locked": {
+    es: "Esto no se puede corregir desde aquí. Bórrala en la lista de plantillas y créala de nuevo. Si estaba aprobada, Meta no deja usar su nombre durante 30 días.",
+    en: "This cannot be fixed from here. Delete it in the template list and create it again. If it was approved, Meta does not allow its name for 30 days.",
+  },
+  "builder.channel.notice.unconfirmed.title": { es: "Meta aprobó la plantilla de aviso", en: "Meta approved the notice template" },
+  "builder.channel.notice.unconfirmed": {
+    es: "Los avisos por WhatsApp empezarán a salir de este número en cuanto Meta nos lo confirme. Suele ser cuestión de minutos.",
+    en: "WhatsApp notices will start coming from this number as soon as Meta confirms it to us. It usually takes minutes.",
+  },
+  "builder.channel.notice.composer.intro": {
+    es: "Es el mensaje que reciben por WhatsApp las personas a las que avisas. {{1}} es el cliente y {{2}}, el motivo. Puedes cambiar el texto, pero no el nombre ni las dos variables.",
+    en: "It is the message the people you notify get on WhatsApp. {{1}} is the customer and {{2}}, the reason. You can change the text, but not the name or the two variables.",
   },
   "builder.channel.triggers.title": { es: "Cuándo pasa a una persona", en: "When it hands over to a person" },
   "builder.channel.triggers.intro": { es: "Lo decide el agente, no el canal.", en: "The agent decides it, not the channel." },
@@ -492,8 +533,8 @@ export const builderChannelsMessages = {
     en: "Ask whoever manages the balance to assign balance to this client.",
   },
   "builder.channel.check.escalation_template_missing": {
-    es: "Los avisos por WhatsApp no pueden salir. Este número no tiene aprobada la plantilla de aviso y Auphere aún no tiene número de avisos. Avisa a Auphere. El correo y la Bandeja siguen avisando.",
-    en: "WhatsApp notices cannot go out. This number does not have the notice template approved and Auphere has no notices number yet. Let Auphere know. Email and the Inbox still notify.",
+    es: "Los avisos por WhatsApp no salen: este número no tiene aprobada la plantilla {name}. El correo y la Bandeja siguen avisando.",
+    en: "WhatsApp notices do not go out: this number does not have the {name} template approved. Email and the Inbox still notify.",
   },
   "builder.channel.check.audience_admin_only_template": {
     es: "El agente viene de una plantilla solo para administradores.",
@@ -504,6 +545,7 @@ export const builderChannelsMessages = {
   "builder.channel.fix.add_recipient": { es: "Añadir a alguien", en: "Add someone" },
   "builder.channel.fix.publish_agent": { es: "Guardar el agente", en: "Save the agent" },
   "builder.channel.fix.assign_balance": { es: "Asignar saldo", en: "Assign balance" },
+  "builder.channel.fix.create_escalation_template": { es: "Ver la plantilla de aviso", en: "See the notice template" },
 
   // ── La barra de guardar, deshacer y el conflicto (32.7) ─────────────────
   "builder.channel.bar.dirty": { es: "Los cambios se aplican al guardar.", en: "Changes apply when you save." },

@@ -729,4 +729,25 @@ export const businessMessages = {
     es: "Los agentes dejan de ofrecerlo y Reservas ya no lo enseña. Las reservas pasadas conservan su nombre.",
     en: "Agents stop offering it and Bookings no longer shows it. Past bookings keep its name.",
   },
+  // ── Spec 097 (requisitos 1 a 3): Equipo y Reservas en Negocio del partner ──
+  // Fuera de los prefijos que copia la app (`business.services.`, `business.section.`):
+  // la app no enseña Equipo y no hay que regenerar su lote.
+  "business.team.title": { es: "Equipo", en: "Team" },
+  "business.team.add": { es: "Añadir profesional", en: "Add professional" },
+  "business.team.empty.title": { es: "Todavía no hay profesionales", en: "No professionals yet" },
+  "business.team.empty.body": {
+    es: "Sin profesionales, el agente no encuentra huecos y no puede dar citas. Da de alta a quien atiende, con su horario, y elige en Servicios quién hace cada uno.",
+    en: "Without professionals, the agent finds no free slots and can't book appointments. Add whoever attends, with their hours, and choose in Services who does each one.",
+  },
+  "business.reservas.title": { es: "Reservas", en: "Bookings" },
+  "business.reservas.off.title": { es: "Reservas está apagado", en: "Bookings is off" },
+  "business.reservas.off.body": {
+    es: "El equipo y los ajustes de Reservas salen aquí cuando se enciende. Se enciende en Acceso, y solo pueden hacerlo el dueño y los administradores del partner.",
+    en: "The team and the Bookings settings show up here once it's on. It's turned on in Access, and only the partner's owner and admins can do it.",
+  },
+  "business.reservas.off.link": { es: "Ir a Acceso", en: "Go to Access" },
+  "business.who.error.unknownStaff": {
+    es: "Alguien de la lista ya no está en el equipo. Vuelve a elegir quién lo hace.",
+    en: "Someone on the list is no longer on the team. Choose again who does it.",
+  },
 };

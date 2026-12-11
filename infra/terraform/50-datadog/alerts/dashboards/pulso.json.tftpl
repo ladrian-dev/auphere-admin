@@ -1,0 +1,218 @@
+{
+  "title": "Pulso · ${env}",
+  "description": "¿Contesta todo? Para el teléfono, cada mañana y en un incidente. Spec 101.",
+  "layout_type": "ordered",
+  "reflow_type": "auto",
+  "notify_list": [],
+  "template_variables": [],
+  "widgets": [
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Turnos con respuesta (24 h)",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "good",
+                "query": "sum:nexus.turns.good{${logs_env}}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "bad",
+                "query": "sum:nexus.turns.bad{${logs_env}}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "100 * good / (good + bad)"
+              }
+            ]
+          }
+        ],
+        "autoscale": false,
+        "precision": 1,
+        "time": {
+          "live_span": "1d"
+        },
+        "custom_unit": "%"
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Tiempo del turno, ${lat_agg} (1 h)",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "t",
+                "query": "${lat_agg}:turn_latency_ms{${metrics_env}}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "t / 1000"
+              }
+            ]
+          }
+        ],
+        "autoscale": false,
+        "precision": 1,
+        "time": {
+          "live_span": "1h"
+        },
+        "custom_unit": "s"
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "5xx (1 h)",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "e",
+                "query": "sum:nexus.http.requests{${logs_env},status_class:5xx}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "e"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "time": {
+          "live_span": "1h"
+        }
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Fallos de modelo (1 h)",
+        "title_size": "16",
+        "title_align": "left",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "logs",
+                "name": "f",
+                "indexes": [
+                  "*"
+                ],
+                "search": {
+                  "query": "${logs_env} @event:llm.call_complete @outcome:(exhausted OR failed)"
+                },
+                "compute": {
+                  "aggregation": "count"
+                }
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "f"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "time": {
+          "live_span": "1h"
+        }
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "Monitores en alerta",
+        "title_size": "16",
+        "title_align": "left",
+        "query": "tag:(env:${env} AND spec:101) status:(alert OR warn OR \"no data\")",
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "show_priority": true,
+        "sort": "status,asc"
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Turnos buenos y malos",
+        "title_size": "16",
+        "title_align": "left",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "time": {
+          "live_span": "1d"
+        },
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "good",
+                "query": "sum:nexus.turns.good{${logs_env}}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "bad",
+                "query": "sum:nexus.turns.bad{${logs_env}}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "good"
+              },
+              {
+                "formula": "bad"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "**Despliegues**: todavía no llegan a Datadog como eventos; los mandará la tubería con la spec B. Mientras, GitHub Actions, `deploy-staging` y `deploy-prod`.\n\n**Tiempo del turno**: sale de las métricas de la app. En staging solo hay datos en su semana de verificación.",
+        "background_color": "yellow",
+        "font_size": "14",
+        "text_align": "left",
+        "vertical_align": "top",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      }
+    }
+  ]
+}

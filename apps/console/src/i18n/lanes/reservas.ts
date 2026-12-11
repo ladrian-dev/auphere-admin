@@ -805,6 +805,15 @@ export const reservasMessages = {
 
   // ── settings ─────────────────────────────────────────────────────────
   "reservas.settings.saved": { es: "Guardado.", en: "Saved." },
+  // Spec 097 (4.3): a 412 offers to reload; it does not read again by itself.
+  "reservas.settings.stale": {
+    es: "No se guardó: alguien cambió estos ajustes mientras tanto. Recarga para ver lo último. Lo que no esté guardado se perderá al recargar.",
+    en: "Not saved: someone changed these settings in the meantime. Reload to see the latest. Anything not saved will be lost when you reload.",
+  },
+  "reservas.settings.stale.reload": { es: "Recargar", en: "Reload" },
+  // Spec 097 (1.3): a switch read by whoever cannot change it.
+  "reservas.settings.yes": { es: "Sí", en: "Yes" },
+  "reservas.settings.no": { es: "No", en: "No" },
   "reservas.settings.save": { es: "Guardar", en: "Save" },
   "reservas.settings.partError": { es: "No pudimos cargar esta parte.", en: "We couldn't load this part." },
   "reservas.settings.waitlist.title": { es: "Lista de espera", en: "Waitlist" },
@@ -971,6 +980,7 @@ export const reservasMessages = {
     es: "Añade a alguien al equipo para conectar su calendario.",
     en: "Add someone to the team to connect their calendar.",
   },
+  "reservas.calendar.toTeam": { es: "Ir a Equipo", en: "Go to Team" },
   "reservas.calendar.state.none": { es: "Sin conectar", en: "Not connected" },
   "reservas.calendar.state.pending": {
     es: "Esperando a que autorice en Google.",
@@ -1035,13 +1045,12 @@ export const reservasMessages = {
     en: "This is the agenda that counts: changing something on Google doesn't move an appointment.",
   },
   "reservas.calendar.connect.notHere": {
-    es: "¿No está contigo? Copia el enlace y envíaselo a {name}. Caduca pronto: si no llega a tiempo, crea otro.",
-    en: "Not with you? Copy the link and send it to {name}. It expires soon, so if it's too late, make another one.",
+    es: "¿No está contigo? Copia el enlace y envíaselo a {name}. Sirve una vez y caduca en 7 días.",
+    en: "Not with you? Copy the link and send it to {name}. It works once and expires in 7 days.",
   },
   "reservas.calendar.goToGoogle": { es: "Ir a Google", en: "Go to Google" },
   "reservas.calendar.copyLink": { es: "Copiar enlace", en: "Copy link" },
   "reservas.calendar.linkLabel": { es: "Enlace para {name}", en: "Link for {name}" },
-  "reservas.calendar.linkCopied": { es: "Enlace copiado. Envíaselo a {name}.", en: "Link copied. Send it to {name}." },
   "reservas.calendar.linkAgain": { es: "Crear otro enlace", en: "Make another link" },
   "reservas.calendar.reconnect": { es: "Volver a conectar", en: "Connect again" },
   "reservas.calendar.reconnect.aria": { es: "Volver a conectar el calendario de {name}", en: "Connect the calendar of {name} again" },
@@ -1081,6 +1090,62 @@ export const reservasMessages = {
     en: "We'll stop reading it and take the «Busy» of their upcoming bookings out of it. What they have on Google will stop blocking slots. Their bookings don't change.",
   },
   "reservas.calendar.disconnected": { es: "Calendario desconectado.", en: "Calendar disconnected." },
+  // ── Spec 097 (requisitos 7, 9 y 10): el enlace de 7 días y desconectar, en las dos consolas ──
+  "reservas.calendar.disconnect.bodyFor": {
+    es: "Las citas de {name} dejarán de apuntarse en el calendario de {account}. Dejaremos de leerlo y quitaremos de él los «Ocupado» de sus próximas reservas. Lo que tenga en Google dejará de bloquear huecos. Sus reservas no cambian.",
+    en: "{name}'s appointments will no longer go to the calendar of {account}. We'll stop reading it and remove the «Busy» of their upcoming bookings from it. What they have in Google will stop blocking slots. Their bookings don't change.",
+  },
+  "reservas.calendar.link.send": { es: "Enviar enlace", en: "Send link" },
+  "reservas.calendar.link.send.aria": { es: "Enviar enlace a {name}", en: "Send link to {name}" },
+  "reservas.calendar.link.again": { es: "Copiar de nuevo", en: "Copy again" },
+  "reservas.calendar.link.again.aria": { es: "Copiar de nuevo el enlace de {name}", en: "Copy {name}'s link again" },
+  "reservas.calendar.link.revoke": { es: "Anular el enlace", en: "Void the link" },
+  "reservas.calendar.link.revoked": { es: "Enlace anulado. El que se envió ya no sirve.", en: "Link voided. The one sent no longer works." },
+  "reservas.calendar.link.sent": { es: "Enlace enviado · caduca en {days} días", en: "Link sent · expires in {days} days" },
+  "reservas.calendar.link.sent.one": { es: "Enlace enviado · caduca en 1 día", en: "Link sent · expires in 1 day" },
+  "reservas.calendar.link.by": { es: "Lo pidió {who}", en: "Requested by {who}" },
+  "reservas.calendar.link.copied": { es: "Enlace para {name} copiado. Caduca en {days} días.", en: "Link for {name} copied. It expires in {days} days." },
+  "reservas.calendar.link.copied.one": { es: "Enlace para {name} copiado. Caduca en 1 día.", en: "Link for {name} copied. It expires in 1 day." },
+  "reservas.calendar.link.fail.unavailable": {
+    es: "Conectar Google no está disponible ahora. Inténtalo más tarde.",
+    en: "Connecting Google isn't available right now. Try again later.",
+  },
+  "reservas.calendar.link.fail.alreadyConnected": {
+    es: "{name} ya tiene un calendario que funciona. Para mandarle un enlace, primero desconéctalo.",
+    en: "{name} already has a calendar that works. To send them a link, disconnect it first.",
+  },
+  "reservas.calendar.connectHere": { es: "Conectar desde aquí", en: "Connect from here" },
+  // Lo que la fila dice en Negocio del partner, que no elige ni conecta: lo hace el profesional en su página (decisión 4).
+  "reservas.calendar.partner.state.choose": {
+    es: "Conectó su cuenta y tiene que elegir qué calendario usar en su página.",
+    en: "They connected their account and have to choose which calendar to use on their page.",
+  },
+  "reservas.calendar.partner.state.inUse": {
+    es: "Esa cuenta ya la usa otra persona del equipo. Tiene que elegir otro calendario en su página o conectar otra cuenta.",
+    en: "Someone else on the team already uses that account. They have to choose another calendar on their page or connect another account.",
+  },
+  "reservas.calendar.partner.state.noCalendar": {
+    es: "Esa cuenta no tiene calendarios en los que se pueda escribir.",
+    en: "That account has no calendars that can be written to.",
+  },
+  "reservas.calendar.partner.state.gone": {
+    es: "Ese calendario ya no existe o no se puede usar, y lo que tenga en Google no bloquea huecos.",
+    en: "That calendar no longer exists or can't be used, and what they have in Google doesn't block slots.",
+  },
+  "reservas.calendar.partner.state.reauth": {
+    es: "Hay que volver a conectar la cuenta. Mientras tanto, lo que tenga en Google no bloquea huecos y sus reservas nuevas no llegan allí.",
+    en: "The account has to be connected again. Meanwhile, what they have in Google doesn't block slots and their new bookings don't reach it.",
+  },
+  "reservas.calendar.partner.state.newAccountRefused": {
+    es: "Google no dejó usar la cuenta nueva y sigue con la anterior.",
+    en: "Google didn't allow the new account, so it stays with the previous one.",
+  },
+  // Solo a quien puede enviar el enlace: el analista ve el estado sin que se le pida nada.
+  "reservas.calendar.partner.hint.resend": { es: "Si ya no tiene el enlace, envíale otro.", en: "If they no longer have the link, send another." },
+  "reservas.calendar.partner.hint.connectOther": { es: "Envíale un enlace para que conecte otra.", en: "Send them a link to connect another." },
+  "reservas.calendar.partner.hint.chooseOther": { es: "Envíale un enlace para que elija otro.", en: "Send them a link to choose another." },
+  "reservas.calendar.partner.hint.reconnect": { es: "Envíale un enlace para que la conecte de nuevo.", en: "Send them a link to connect it again." },
+  "reservas.calendar.partner.hint.tryOther": { es: "Envíale otro enlace para que pruebe con otra.", en: "Send them another link to try a different one." },
   "reservas.calendar.fail.unknown": {
     es: "Ese calendario ya no está en su cuenta.",
     en: "That calendar is no longer in their account.",
@@ -1096,6 +1161,149 @@ export const reservasMessages = {
   },
   "reservas.calendar.fail.alreadyConnected": { es: "Ese calendario ya está conectado.", en: "That calendar is already connected." },
   "reservas.calendar.fail.inUse": { es: "Ese calendario ya lo usa {name}.", en: "That calendar is already used by {name}." },
+  // ── Spec 100: el calendario del centro, uno del negocio con todas las reservas ──
+  // Un profesional no puede usar el calendario del centro, y se dice así, nunca «center» (6.1).
+  "reservas.calendar.usedBy.center": { es: "Lo usa el calendario del centro", en: "Used by the all-bookings calendar" },
+  "reservas.calendar.fail.inUse.center": {
+    es: "Ese calendario lo usa el calendario del centro.",
+    en: "That calendar is used by the all-bookings calendar.",
+  },
+  // Nombre distinto del «Google del negocio» antiguo (8.3).
+  "reservas.center.name": { es: "Calendario del centro", en: "All-bookings calendar" },
+  "reservas.center.body.services": {
+    es: "El calendario del centro recibe todas las citas, con servicio, cliente y profesional. Además, cada profesional conecta su cuenta: lo que tenga ocupado deja de ofrecerse y sus reservas aparecen allí como «Ocupado», sin cliente ni servicio. La agenda que manda es esta.",
+    en: "The all-bookings calendar gets every appointment, with service, client and professional. Each professional also connects their own account: whatever they have busy stops being offered and their bookings show up there as «Busy», with no client or service. This is the agenda that counts.",
+  },
+  "reservas.center.body.capacity": {
+    es: "El calendario del centro recibe todas las reservas, con el número de personas y el nombre del cliente. Solo se escribe en él. La agenda que manda es esta.",
+    en: "The all-bookings calendar gets every booking, with the number of people and the client's name. We only write to it. This is the agenda that counts.",
+  },
+  "reservas.center.connect.aria": { es: "Conectar el calendario del centro", en: "Connect the all-bookings calendar" },
+  "reservas.center.reconnect.aria": { es: "Volver a conectar el calendario del centro", en: "Connect the all-bookings calendar again" },
+  "reservas.center.otherAccount.aria": { es: "Conectar otra cuenta para el calendario del centro", en: "Connect another account for the all-bookings calendar" },
+  "reservas.center.check.aria": { es: "Comprobar el calendario del centro", en: "Check the all-bookings calendar" },
+  "reservas.center.retry.aria": { es: "Reintentar el calendario del centro", en: "Retry the all-bookings calendar" },
+  "reservas.center.choose.aria": { es: "Elegir el calendario del centro", en: "Choose the all-bookings calendar" },
+  "reservas.center.link.send.aria": { es: "Enviar enlace del calendario del centro", en: "Send link for the all-bookings calendar" },
+  "reservas.center.link.again.aria": { es: "Copiar de nuevo el enlace del calendario del centro", en: "Copy the all-bookings calendar link again" },
+  "reservas.center.menu.aria": { es: "Más opciones del calendario del centro", en: "More options for the all-bookings calendar" },
+  "reservas.center.state.pending": { es: "Esperando a que se autorice en Google.", en: "Waiting for it to be authorized on Google." },
+  "reservas.center.state.inUse": {
+    es: "Ese calendario lo usa ahora un profesional. Elige otro calendario de la cuenta.",
+    en: "A professional uses that calendar now. Choose another calendar of the account.",
+  },
+  "reservas.center.state.reauth": {
+    es: "Permiso perdido. Hay que volver a conectar la cuenta. Mientras tanto, las reservas no llegan al calendario del centro.",
+    en: "Permission lost. The account needs connecting again. Until then, bookings don't reach the all-bookings calendar.",
+  },
+  "reservas.center.state.read": {
+    es: "No pudimos leer el calendario del centro. Lo seguimos intentando.",
+    en: "We couldn't read the all-bookings calendar. We keep trying.",
+  },
+  "reservas.center.state.write": {
+    es: "No pudimos escribir todas las reservas en el calendario del centro. Lo seguimos intentando.",
+    en: "We couldn't write all the bookings to the all-bookings calendar. We keep trying.",
+  },
+  "reservas.center.state.slow": {
+    es: "La última pasada no llegó a todas las reservas a tiempo. Lo seguimos intentando.",
+    en: "The last pass didn't reach every booking in time. We keep trying.",
+  },
+  "reservas.center.state.gone": {
+    es: "Ese calendario ya no existe o no se puede usar, y las reservas no llegan a él. Elige otro.",
+    en: "That calendar no longer exists or can't be used, and bookings don't reach it. Choose another.",
+  },
+  "reservas.center.state.other": {
+    es: "No pudimos sincronizar el calendario del centro. Lo seguimos intentando.",
+    en: "We couldn't sync the all-bookings calendar. We keep trying.",
+  },
+  // Lo que la fila dice en Negocio del partner, que no elige ni va a Google: lo hace quien abre el enlace, o el cliente (6.4).
+  "reservas.center.partner.state.choose": {
+    es: "Se conectó la cuenta y falta elegir el calendario. Lo elige quien abre el enlace, o el cliente desde su consola.",
+    en: "The account is connected and the calendar still has to be chosen. Whoever opens the link chooses it, or the client from their console.",
+  },
+  "reservas.center.partner.state.inUse": {
+    es: "Ese calendario lo usa ahora un profesional. Hay que elegir otro en la página del enlace o desde la consola del cliente.",
+    en: "A professional uses that calendar now. Another one has to be chosen on the link's page or from the client's console.",
+  },
+  "reservas.center.partner.state.gone": {
+    es: "Ese calendario ya no existe o no se puede usar, y las reservas no llegan a él.",
+    en: "That calendar no longer exists or can't be used, and bookings don't reach it.",
+  },
+  "reservas.center.partner.state.reauth": {
+    es: "Permiso perdido. Hay que volver a conectar la cuenta. Mientras tanto, las reservas no llegan al calendario del centro.",
+    en: "Permission lost. The account has to be connected again. Until then, bookings don't reach the all-bookings calendar.",
+  },
+  // Solo a quien puede enviar el enlace: el analista ve el estado sin que se le pida nada.
+  "reservas.center.partner.hint.resend": { es: "Si ya no tienen el enlace, envía otro.", en: "If they no longer have the link, send another." },
+  "reservas.center.partner.hint.connectOther": { es: "Envía un enlace para que conecten otra.", en: "Send a link so they connect another." },
+  "reservas.center.partner.hint.chooseOther": { es: "Envía un enlace para que elijan otro.", en: "Send a link so they choose another." },
+  "reservas.center.partner.hint.reconnect": { es: "Envía un enlace para que la conecten de nuevo.", en: "Send a link so they connect it again." },
+  "reservas.center.partner.hint.tryOther": { es: "Envía otro enlace para que prueben con otra.", en: "Send another link so they try a different one." },
+  "reservas.center.connect.title": { es: "Conectar el calendario del centro", en: "Connect the all-bookings calendar" },
+  "reservas.center.connect.lead": {
+    es: "Se abrirá Google. Entra con la cuenta de Google del negocio: ahí se verán todas las reservas.",
+    en: "Google will open. Sign in with the business's Google account: every booking will show up there.",
+  },
+  "reservas.center.connect.writes.services": {
+    es: "Cada cita por venir se apunta con el servicio, el nombre del cliente y el profesional.",
+    en: "Every upcoming appointment is written with the service, the client's name and the professional.",
+  },
+  "reservas.center.connect.writes.capacity": {
+    es: "Cada reserva por venir se apunta con el número de personas y el nombre del cliente.",
+    en: "Every upcoming booking is written with the number of people and the client's name.",
+  },
+  "reservas.center.connect.mirror": {
+    es: "Solo escribimos en él. Lo que se ponga allí no bloquea huecos, y cambiar algo en Google no mueve una cita.",
+    en: "We only write to it. What is put there doesn't block slots, and changing something on Google doesn't move an appointment.",
+  },
+  "reservas.center.connect.notHere": {
+    es: "¿No tienes aquí la cuenta del negocio? Copia el enlace y envíaselo a quien la tenga. Sirve una vez y caduca en 7 días.",
+    en: "Don't have the business's account here? Copy the link and send it to whoever has it. It works once and expires in 7 days.",
+  },
+  "reservas.center.linkLabel": { es: "Enlace del calendario del centro", en: "All-bookings calendar link" },
+  "reservas.center.link.copied": {
+    es: "Enlace del calendario del centro copiado. Caduca en {days} días.",
+    en: "All-bookings calendar link copied. It expires in {days} days.",
+  },
+  "reservas.center.link.copied.one": {
+    es: "Enlace del calendario del centro copiado. Caduca en 1 día.",
+    en: "All-bookings calendar link copied. It expires in 1 day.",
+  },
+  "reservas.center.link.fail.alreadyConnected": {
+    es: "El calendario del centro ya funciona. Para mandar un enlace, primero desconéctalo.",
+    en: "The all-bookings calendar already works. To send a link, disconnect it first.",
+  },
+  "reservas.center.stillPending": {
+    es: "Aún no se ha autorizado. Lo miramos también nosotros cada par de minutos.",
+    en: "It hasn't been authorized yet. We also check every couple of minutes.",
+  },
+  "reservas.center.synced.again": { es: "Calendario del centro sincronizado.", en: "All-bookings calendar synced." },
+  "reservas.center.back.connected": { es: "Calendario del centro conectado.", en: "All-bookings calendar connected." },
+  "reservas.center.back.choose": {
+    es: "Cuenta conectada. Falta elegir el calendario del centro.",
+    en: "Account connected. The all-bookings calendar still has to be chosen.",
+  },
+  "reservas.center.back.failed": {
+    es: "No se completó la conexión del calendario del centro.",
+    en: "Connecting the all-bookings calendar didn't finish.",
+  },
+  "reservas.center.choose.lead": {
+    es: "Los de la cuenta en los que se puede escribir. El calendario de un profesional no puede ser también el del centro.",
+    en: "Those of the account that can be written to. A professional's calendar can't also be the all-bookings one.",
+  },
+  "reservas.center.choose.notice": {
+    es: "Mejor uno solo para las reservas: se llenará con todas las citas del negocio.",
+    en: "Better one just for bookings: it will fill up with every appointment of the business.",
+  },
+  "reservas.center.disconnect.title": { es: "¿Desconectar el calendario del centro?", en: "Disconnect the all-bookings calendar?" },
+  "reservas.center.disconnect.bodyFor": {
+    es: "Quitaremos de {account} las citas por venir, y dejaremos de escribir en él. Las citas pasadas se quedan, y las reservas no cambian.",
+    en: "We'll remove the upcoming appointments from {account}, and stop writing to it. Past appointments stay, and the bookings don't change.",
+  },
+  "reservas.center.disconnect.body": {
+    es: "Quitaremos de ese calendario las citas por venir, y dejaremos de escribir en él. Las citas pasadas se quedan, y las reservas no cambian.",
+    en: "We'll remove the upcoming appointments from that calendar, and stop writing to it. Past appointments stay, and the bookings don't change.",
+  },
   "reservas.team.warning.noHours": {
     es: "No trabaja ningún día: tiene horario propio y está vacío, así que no se le ofrecen huecos.",
     en: "Doesn't work any day: their own hours are empty, so no slots are offered with them.",

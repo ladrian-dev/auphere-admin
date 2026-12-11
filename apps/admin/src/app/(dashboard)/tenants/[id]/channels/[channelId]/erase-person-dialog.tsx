@@ -16,6 +16,7 @@ import {
   Input,
   Label,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { erasePersonAction } from "../actions";
 
@@ -33,10 +34,10 @@ export function ErasePersonDialog({ tenantId, channelId }: { tenantId: string; c
 
   function erase() {
     start(async () => {
-      const res = await erasePersonAction(tenantId, channelId, {
+      const res = await settleAction(erasePersonAction(tenantId, channelId, {
         identifier: identifier.trim(),
         requested_by: requestedBy.trim(),
-      });
+      }));
       if (!res.ok) {
         toast.error(res.error === "person not found" ? "No hay nadie con ese identificador en este canal." : `No se pudo borrar: ${res.error}`);
         return;

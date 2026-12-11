@@ -9,12 +9,14 @@ import { Button, Checklist, type ChecklistItem, Combobox, ConfirmDialog, Field, 
 
 import { useT } from "@/i18n/client";
 import { messages, type MessageKey } from "@/i18n/messages";
+import { actionErrorText } from "@/lib/action-error";
 import type { SeedTemplate } from "@/lib/backend/onboarding";
 
 import { HoursField } from "@/components/clients/new/hours-field";
 import { defaultHours, hoursLabel, type Hours } from "@/components/clients/new/hours";
 import { TemplatePicker } from "@/components/clients/new/template-picker";
 import { GRUPO_TITULO, agrupar, metaDe } from "@/components/clients/new/fields";
+import { settleAction } from "@/lib/settle-action";
 
 import { wizardCheckRefAction, wizardCreateClientAction, wizardSeedAgentAction } from "./actions";
 import {
@@ -204,11 +206,11 @@ export function NewClientWizard({ templates }: Props) {
     if (step === "details") {
       setCheckingRef(true);
       try {
-        const res = await wizardCheckRefAction({ ref: values.external_client_ref });
+        const res = await settleAction(wizardCheckRefAction({ ref: values.external_client_ref }));
         if (!res.ok) {
           setErrors((e) => ({
             ...e,
-            external_client_ref: res.status === 409 ? t("clients.create.duplicate") : res.message,
+            external_client_ref: res.status === 409 ? t("clients.create.duplicate") : actionErrorText(res, t),
           }));
           return;
         }
@@ -262,23 +264,23 @@ export function NewClientWizard({ templates }: Props) {
       };
       try {
         if (key === "create") {
-          const res = await wizardCreateClientAction({
+          const res = await settleAction(wizardCreateClientAction({
             external_client_ref: values.external_client_ref,
             name: values.name.trim(),
             timezone: values.timezone,
-          });
-          return res.ok ? done() : fail(res.message);
+          }));
+          return res.ok ? done() : fail(actionErrorText(res, t));
         }
         // El agente se escribe y **se queda en borrador**: publicarlo es un
         // paso de la ficha (spec 019, R6.4).
-        const res = await wizardSeedAgentAction({
+        const res = await settleAction(wizardSeedAgentAction({
           ref: values.external_client_ref,
           seed_template: values.seed_template,
           placeholders: cleanPlaceholders(placeholderValues()),
-        });
-        return res.ok ? done() : fail(res.message);
-      } catch (err) {
-        return fail(err instanceof Error ? err.message : t("common.error.backend"));
+        }));
+        return res.ok ? done() : fail(actionErrorText(res, t));
+      } catch {
+        return fail(t("common.error.backend"));
       }
     },
     [t, values, placeholderValues],

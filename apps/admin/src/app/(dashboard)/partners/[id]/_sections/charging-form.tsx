@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button, Input, Label } from "@nexus/ui";
 
 import { parseUsdToCents } from "@/lib/money";
+import { settleAction } from "@/lib/settle-action";
 
 import { setPartnerChargingAction } from "../../actions";
 
@@ -59,11 +60,11 @@ export function ChargingForm({
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const r = await setPartnerChargingAction(partnerId, {
+          const r = await settleAction(setPartnerChargingAction(partnerId, {
             mode,
             recharge_threshold_cents: mode === "auto_recharge" ? thresholdCents : null,
             recharge_amount_cents: mode === "auto_recharge" ? amountCents : null,
-          });
+          }));
           if (r.ok) {
             toast.success("Cobro guardado.");
             router.refresh();

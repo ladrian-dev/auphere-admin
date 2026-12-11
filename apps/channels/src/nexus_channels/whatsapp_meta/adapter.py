@@ -114,8 +114,8 @@ class MetaChannelAdapter:
                 tenant_id=str(tenant_id),
                 channel_id=str(channel_id),
                 status=exc.status_code,
-                code=exc.code,
-                detail=exc.message,
+                error_code=exc.code,
+                error=exc,
             )
             raise
         return _to_result(raw)
@@ -164,8 +164,8 @@ class MetaChannelAdapter:
                 channel_id=str(channel_id),
                 template=template_name,
                 status=exc.status_code,
-                code=exc.code,
-                detail=exc.message,
+                error_code=exc.code,
+                error=exc,
             )
             raise
         return _to_result(raw)
@@ -200,8 +200,8 @@ class MetaChannelAdapter:
                 tenant_id=str(tenant_id),
                 channel_id=str(channel_id),
                 status=exc.status_code,
-                code=exc.code,
-                detail=exc.message,
+                error_code=exc.code,
+                error=exc,
             )
             raise
         return _to_result(raw)
@@ -331,8 +331,8 @@ class MetaChannelAdapter:
                 tenant_id=str(tenant_id),
                 channel_id=str(channel_id),
                 status=exc.status_code,
-                code=exc.code,
-                detail=exc.message,
+                error_code=exc.code,
+                error=exc,
             )
             raise
         return _to_result(raw)
@@ -364,8 +364,8 @@ class MetaChannelAdapter:
                 tenant_id=str(tenant_id),
                 channel_id=str(channel_id),
                 status=exc.status_code,
-                code=exc.code,
-                detail=exc.message,
+                error_code=exc.code,
+                error=exc,
             )
             raise
         return _to_result(raw)

@@ -316,6 +316,28 @@ necesita herramientas, riesgo, complejidad, idioma y **cuántas peticiones trae*
 `fallback`, como hoy. Un agente con perfil sin catálogo o sin modelo en su
 residencia no clasifica: nada sale de la residencia.
 
+**La decisión de callar (spec 102, requisito 4).** Con el modo de plataforma en
+`shadow` u `on` (`services/agent_silence.py`, caché de 300 s), el clasificador
+pide además `silent`: ¿es el mensaje un cierre («ok», «gracias», 👍) tras un
+mensaje del agente que no preguntó, no propuso nada ni dejó un paso pendiente?
+La regla está en `pipeline.SILENCE_RULE`, con «ante la duda, no».
+- **La etiqueta** (`llm.classify_turn`): el esquema pasa a `{label, silent}` y
+  el tope a 96 tokens (`FORCED_SILENT_LABEL_MAX_TOKENS`), solo cuando se pide y
+  solo para el modelo de la cadena que tiene salida forzada; el que no la tiene
+  recibe la petición de hoy, también en una cadena mixta.
+- **El tipado**: `ClassifySilenceResult` (`CLASSIFY_SILENCE_SCHEMA`), con
+  `silent` en `False` por defecto. Solo cuenta si el despliegue que contestó
+  tiene salida estricta.
+- **Con `off`**, o en un turno sin sus datos, la petición es la de hoy byte a
+  byte. Un fallo o una respuesta sin el campo dan `silent=False`.
+- La evaluación (`apps/worker/tests/evals/silence/`, 44 cierres y 62 casos que
+  piden respuesta, en español y en inglés) se corre a mano con
+  `uv run --with lupa pytest ../worker/tests/evals/silence -m evals --live -s`
+  desde `apps/api`; sin `--live` no se recoge. Los modelos, con
+  `NEXUS_SILENCE_EVAL_MODELS` (por defecto, la cadena del código). Umbral: 90 %
+  de silencio en los cierres y 0 silencios indebidos tras los vetos; si no lo
+  pasa, producción se queda en `shadow` (4.7).
+
 **La llamada `classify` del freno de citas** (spec 056, requisito 1.6;
 `wk/runtime/booking_brake.py`, `docs/agentes.md` §9): una respuesta que pasa el
 filtro de palabras del freno y que no respalda ninguna reserva hace una llamada

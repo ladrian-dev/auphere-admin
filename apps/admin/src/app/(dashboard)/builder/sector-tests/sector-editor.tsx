@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { Button, Callout, Field, Input, StatusBadge, Textarea, cn } from "@nexus/ui";
 import type { SectorCatalog } from "@/lib/backend-builder";
+import { settleAction } from "@/lib/settle-action";
 
 import { publishSectorTestsAction } from "../actions";
 import {
@@ -74,7 +75,7 @@ export function SectorEditor({ sector, onDone }: Props) {
     setErrors({});
     setPending(true);
     try {
-      const result = await publishSectorTestsAction(sector.sector, checked.tests);
+      const result = await settleAction(publishSectorTestsAction(sector.sector, checked.tests));
       if (!result.ok) {
         setFailure(result.error);
         return;

@@ -253,6 +253,73 @@ async def test_a_link_payment_the_store_shows_paid_is_informed_without_buttons(
     assert "Pago en línea · pedido 10452 · processing" in last.content
 
 
+async def _inbound_files(session, conv: Conversation) -> list[Message]:
+    rows = await session.execute(
+        select(Message).where(
+            Message.conversation_id == conv.id,
+            Message.direction == MessageDirection.INBOUND,
+            Message.media_s3_key.is_not(None),
+        )
+    )
+    return list(rows.scalars().all())
+
+
+@pytest.mark.parametrize("kind", ["story", "shared", "sticker"])
+async def test_a_story_copy_is_not_a_receipt(console_world, db_session, kind) -> None:
+    """Spec 103: la copia de una historia de Instagram (o de un compartido, o un
+    sticker) se guarda con ``media_kind`` ``image``. Una mención en una historia
+    seguida de un pago por transferencia no se apunta como comprobante ni se
+    reenvía al revisor: la nota dice que el comprobante no llegó como archivo."""
+    tid = console_world["a"]["tenant_id"]
+    conv = await _world(db_session, tid, open_for=(DANIELA.phone,))
+    (only,) = await _inbound_files(db_session, conv)
+    only.kind = kind  # la única imagen es la copia de la historia
+    await db_session.flush()
+    with tenant_context(tid):
+        opened = await open_review(
+            db_session,
+            conversation=conv,
+            reviewers=[DANIELA],
+            business="Flor y Encanto",
+            method="transfer",
+            summary=SUMMARY,
+        )
+    assert opened.review.receipt_message_ids == []
+    sent = await _outbound_to(db_session, DANIELA.phone)
+    assert [m.media_s3_key for m in sent] == [None], "solo la revisión, sin [comprobante]"
+    assert "El comprobante no llegó como archivo" in sent[0].content
+
+
+async def test_a_receipt_after_a_story_still_counts(console_world, db_session) -> None:
+    tid = console_world["a"]["tenant_id"]
+    conv = await _world(db_session, tid, open_for=(DANIELA.phone,))
+    (receipt,) = await _inbound_files(db_session, conv)
+    story = Message(
+        tenant_id=tid,
+        conversation_id=conv.id,
+        direction=MessageDirection.INBOUND,
+        content="[historia]",
+        kind="story",
+        media_kind="image",
+        media_s3_key="t/story.jpg",
+        media_mime="image/jpeg",
+    )
+    db_session.add(story)
+    await db_session.flush()
+    with tenant_context(tid):
+        opened = await open_review(
+            db_session,
+            conversation=conv,
+            reviewers=[DANIELA],
+            business="Flor y Encanto",
+            method="transfer",
+            summary=SUMMARY,
+        )
+    assert opened.review.receipt_message_ids == [receipt.id]
+    sent = await _outbound_to(db_session, DANIELA.phone)
+    assert sorted(m.media_s3_key or "" for m in sent) == ["", "t/receipt.jpg"]
+
+
 async def _opened(console_world, db_session, *, customer_window: bool = True) -> tuple:
     tid = console_world["a"]["tenant_id"]
     conv = await _world(db_session, tid, open_for=(DANIELA.phone, PEDRO.phone))

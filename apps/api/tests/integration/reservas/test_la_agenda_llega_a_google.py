@@ -660,7 +660,7 @@ async def test_the_text_of_the_provider_reaches_neither_the_logs_nor_the_screen(
     for entry in (read, write):
         assert entry["tenant_id"] == str(w["tenant_id"])
         assert entry["staff_id"] == str(shop["lucia"])
-        assert entry["error_type"] == "RuntimeError"
+        assert entry["error_kind"] == "RuntimeError"
     assert write["operation"] == "create"
     assert "abc123" not in str(logs) and "Ana" not in str(logs)
 
@@ -698,6 +698,7 @@ async def test_someone_who_never_connected_says_so(client, db_session, console_w
         "last_sync_at": None,
         "last_error": None,
         "business_busy": False,
+        "link": None,
     }
     answer = await client.get(f"{BASE}/staff/{shop['lucia']}/calendars", headers=shop["headers"]())
     assert answer.status_code == 409

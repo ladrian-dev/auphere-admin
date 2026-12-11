@@ -11,7 +11,14 @@ from __future__ import annotations
 import pytest
 
 from nexus_api.config import Settings
-from tests.unit.test_config import _set_prod_secrets
+from tests.unit.test_config import REAL_PSEUDONYM_KEY, _set_prod_secrets
+
+
+@pytest.fixture(autouse=True)
+def _pseudonym_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spec 096 (criterio 1.6): staging no arranca sin la clave del seudónimo, y
+    estas pruebas de staging no llaman a ``_set_prod_secrets``."""
+    monkeypatch.setenv("NEXUS_LOG_PSEUDONYM_KEY", REAL_PSEUDONYM_KEY)
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,8 @@ import { Button, Combobox, Form, FormControl, FormField, FormItem, FormLabel, Fo
 
 import { updateClientAction } from "@/app/(console)/clients/actions";
 import { useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
+import { settleAction } from "@/lib/settle-action";
 
 type Values = { name: string; timezone: string };
 
@@ -54,8 +56,8 @@ export function SettingsForm({ refId, name, timezone }: { refId: string; name: s
         className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-start"
         onSubmit={form.handleSubmit((values) =>
           startTransition(async () => {
-            const res = await updateClientAction({ ref: refId, ...values });
-            if (!res.ok) return void toast.error(res.message);
+            const res = await settleAction(updateClientAction({ ref: refId, ...values }));
+            if (!res.ok) return void toast.error(actionErrorText(res, t));
             toast.success(t("clients.settings.saved"));
             router.refresh();
           }),

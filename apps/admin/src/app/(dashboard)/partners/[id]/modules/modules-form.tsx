@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button, Switch, cn } from "@nexus/ui";
 
 import type { PartnerAccessOut, PartnerModule } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { setPartnerAccessAction } from "./actions";
 import { MODULE_GROUPS, MODULE_INFO, canonical, hasView } from "./catalog";
@@ -40,7 +41,7 @@ export function ModulesForm({ partnerId, access }: { partnerId: string; access: 
   function save() {
     if (invalid || !dirty) return;
     start(async () => {
-      const r = await setPartnerAccessAction(partnerId, { console_enabled: enabled, modules: selected });
+      const r = await settleAction(setPartnerAccessAction(partnerId, { console_enabled: enabled, modules: selected }));
       if (!r.ok) {
         toast.error("No se pudieron guardar los módulos", { description: r.error });
         return;

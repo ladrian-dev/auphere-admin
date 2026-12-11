@@ -22,6 +22,7 @@ import {
 } from "@nexus/ui";
 import type { AuphereChannelUpdateInput, AuphereOwnerChannelOut } from "@/lib/backend";
 import { FOCUS_RING } from "@/lib/focus-ring";
+import { settleAction } from "@/lib/settle-action";
 
 import { createNumberAction, deactivateNumberAction, updateNumberAction } from "./actions";
 import { REASON_MAX, countryError, nameError, phoneError, reasonError } from "./labels";
@@ -81,7 +82,7 @@ export function CreateNumberDialog() {
     if (next.name || next.phone || next.country) return;
     setPending(true);
     try {
-      const result = await createNumberAction({
+      const result = await settleAction(createNumberAction({
         phone_e164: values.phone.trim(),
         display_name: values.name.trim(),
         country_code: values.country.trim().toUpperCase() || null,
@@ -89,7 +90,7 @@ export function CreateNumberDialog() {
         provider_phone_id: values.metaId.trim() || null,
         access_token: values.token.trim() || null,
         is_default: principal,
-      });
+      }));
       if (!result.ok) {
         setFailure(result.error);
         return;
@@ -220,7 +221,7 @@ export function EditNumberDialog({ number, open, onOpenChange }: RowDialogProps)
     }
     setPending(true);
     try {
-      const result = await updateNumberAction(number.id, body);
+      const result = await settleAction(updateNumberAction(number.id, body));
       if (!result.ok) {
         setFailure(result.error);
         return;
@@ -352,11 +353,11 @@ export function ChangeNumberDialog({ number, change, open, onOpenChange }: RowDi
     try {
       const result =
         change === "deactivate"
-          ? await deactivateNumberAction(number.id, text)
-          : await updateNumberAction(
+          ? await settleAction(deactivateNumberAction(number.id, text))
+          : await settleAction(updateNumberAction(
               number.id,
               change === "reactivate" ? { active: true, reason: text } : { is_default: change === "promote", reason: text },
-            );
+            ));
       if (!result.ok) {
         setFailure(result.error);
         return;

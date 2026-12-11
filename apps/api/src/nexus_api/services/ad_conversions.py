@@ -384,5 +384,5 @@ async def measure(session: AsyncSession, step: str, reservation: Reservation) ->
             "ad_conversion.enqueue_failed",
             tenant_id=str(reservation.tenant_id),
             step=step,
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )

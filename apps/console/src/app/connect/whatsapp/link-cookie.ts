@@ -4,6 +4,13 @@
  * link lands on a route that moves the token into this cookie and redirects
  * to the same page without it. httpOnly (no script reads it), limited to
  * `/connect`, one hour: enough to finish Meta's steps.
+ *
+ * No action deletes it once the link is used (2026-12-09, bug
+ * enlace-del-dueno-no-existe-tras-conectar). An action that changes a cookie
+ * makes Next paint the page again in its answer; with the token gone the page
+ * said «Este enlace no existe» over «¡Listo!». It expires on its own, and a
+ * reload says «Este enlace ya se usó» (040, 085 5.6). The calendar's page of
+ * spec 097 does the same.
  */
 export const OWNER_LINK_COOKIE = "nx_owner_link";
 export const OWNER_LINK_MAX_AGE = 60 * 60;
@@ -20,8 +27,9 @@ export function isSocialLinkKind(kind: string): kind is SocialLinkKind {
 /**
  * Spec 085 (R8): one cookie per channel, so two links open in the same
  * browser — WhatsApp's and Instagram's — do not overwrite each other.
- * WhatsApp's keeps its name.
+ * WhatsApp's keeps its name. Spec 097: a professional's calendar link has its
+ * own too (`/connect/calendar`); it is not one of Meta's channels.
  */
-export function ownerLinkCookie(channel: "whatsapp" | SocialLinkKind): string {
+export function ownerLinkCookie(channel: "whatsapp" | SocialLinkKind | "calendar"): string {
   return channel === "whatsapp" ? OWNER_LINK_COOKIE : `${OWNER_LINK_COOKIE}_${channel}`;
 }

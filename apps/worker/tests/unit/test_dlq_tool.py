@@ -346,6 +346,30 @@ async def test_a_failed_publish_keeps_the_entry(redis: Any, monkeypatch: Any) ->
     assert _events(logs, "ops.dlq.failed")
 
 
+async def test_a_failure_does_not_log_what_the_entry_carried(redis: Any, monkeypatch: Any) -> None:
+    """Spec 096 (T058): las entradas de la DLQ son mensajes de clientes, y un
+    error al moverlas puede citar sus campos. Antes lo limpiaba ``safe_cause``;
+    ahora la línea lleva el tipo del error y su traza sin texto."""
+    from nexus_api.core.log_pipeline import capture_rendered
+
+    await _dead(redis)
+    carried = "'Hola, soy Ana' ana@example.com +34 600 111 222"
+
+    async def _refused(*_a: Any, **_k: Any) -> Any:
+        raise ValueError(f"no se pudo publicar el campo text={carried}")
+
+    monkeypatch.setattr(dlq, "xadd_capped", _refused)
+    with capture_rendered() as out:
+        code = await dlq.run(redis, ["reinject", "--all", "--yes", "--reason", "x"])
+
+    assert code == 1
+    failed = [line for line in out.lines if line["event"] == "ops.dlq.failed"]
+    assert failed
+    assert failed[0]["error"]["kind"] == "ValueError"
+    for piece in ("Hola, soy Ana", "ana@example.com", "600 111 222"):
+        assert piece not in out.text
+
+
 async def test_an_id_that_is_not_there_is_said_out_loud(redis: Any) -> None:
     await _dead(redis)
     with capture_logs() as logs:

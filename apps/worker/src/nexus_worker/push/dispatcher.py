@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable
 
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.services import push_fanout, push_payloads
@@ -96,7 +97,7 @@ async def deliver(
         else:
             sent = await fcm.send(push_payloads.fcm(outgoing.notice, token=outgoing.token))
     except Exception as exc:  # pragma: no cover - defensa: el reparto sigue
-        log.warning("push.deliver_failed", error=str(exc))
+        log.warning("push.deliver_failed", error=exc)
         sent = SendResult(outcome="retry", error_code="unexpected")
     return push_fanout.Result(
         delivery_id=outgoing.delivery_id,
@@ -116,6 +117,18 @@ async def drain_tenant(
     send: Callable[[push_fanout.Outgoing], Awaitable[push_fanout.Result]] | None = None,
 ) -> int:
     """Un tenant: tomar, enviar, anotar. Devuelve cuántos avisos intentó."""
+    # Spec 096 (2.1): toda línea de la tanda de un negocio lleva su negocio.
+    with tenant_log_scope(tenant_id):
+        return await _drain(tenant_id, apns=apns, fcm=fcm, send=send)
+
+
+async def _drain(
+    tenant_id: uuid.UUID,
+    *,
+    apns: ApnsClient,
+    fcm: FcmClient,
+    send: Callable[[push_fanout.Outgoing], Awaitable[push_fanout.Result]] | None,
+) -> int:
     sm = get_sessionmaker()
     async with sm() as session, tenant_scoped_session(session, tenant_id):
         outgoing = await push_fanout.claim(session, sm)
@@ -164,7 +177,7 @@ async def _run_listener(work: PushWorkSet, stop: asyncio.Event) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("push.listener.reconnecting", error=str(exc))
+            log.warning("push.listener.reconnecting", error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=2.0)
         finally:
@@ -201,7 +214,7 @@ async def run_push_dispatcher(
             try:
                 await drain_tenant(tid, apns=apns, fcm=fcm)
             except Exception as exc:
-                log.error("push.dispatcher.drain_failed", tenant_id=str(tid), error=str(exc))
+                log.error("push.dispatcher.drain_failed", tenant_id=str(tid), error=exc)
 
     last_sweep = float("-inf")
     try:
@@ -219,7 +232,7 @@ async def run_push_dispatcher(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("push.dispatcher.tick_failed", error=str(exc))
+                log.error("push.dispatcher.tick_failed", error=exc)
             remaining = max(0.1, sweep_seconds - (asyncio.get_running_loop().time() - last_sweep))
             wait_task = asyncio.create_task(work.wait(remaining))
             stop_task = asyncio.create_task(stop.wait())

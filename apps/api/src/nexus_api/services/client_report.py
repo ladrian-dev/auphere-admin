@@ -526,7 +526,7 @@ async def _spend(
                 lines=(*BAG_LINES, "meta"),
             )
     except Exception as exc:
-        log.warning("client_report.spend_unavailable", error=type(exc).__name__)
+        log.warning("client_report.spend_unavailable", error_kind=type(exc).__name__)
         return None
     currency = found.currency
 

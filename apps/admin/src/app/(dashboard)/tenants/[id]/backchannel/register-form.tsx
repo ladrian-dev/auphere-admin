@@ -25,6 +25,7 @@ import {
 import type { AuphereOwnerChannelOut, OwnerPhoneIndexOut } from "@/lib/backend";
 
 import type { registerOwnerAction } from "./actions";
+import { settleAction } from "@/lib/settle-action";
 
 // Mirror of the backend regex (apps/api/.../schemas/auphere_channels.py).
 const E164_RE = /^\+[1-9]\d{1,14}$/;
@@ -70,11 +71,14 @@ export function RegisterOwnerForm({
         values.auphere_channel_id && values.auphere_channel_id !== _SENTINEL_DEFAULT
           ? values.auphere_channel_id
           : null;
-      const result = await registerAction(tenantId, {
-        phone_e164: values.phone_e164,
-        user_label: values.user_label || null,
-        auphere_channel_id: channelId,
-      });
+      // An action handed over as a prop: the lint rule cannot see it.
+      const result = await settleAction(
+        registerAction(tenantId, {
+          phone_e164: values.phone_e164,
+          user_label: values.user_label || null,
+          auphere_channel_id: channelId,
+        }),
+      );
       if (!result.ok) {
         toast.error("No se pudo registrar", { description: result.error });
         return;

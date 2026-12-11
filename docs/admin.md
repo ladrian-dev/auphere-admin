@@ -89,6 +89,38 @@ Desde la spec 031 el panel usa **`@nexus/ui`** como la consola de partners:
 - **Vercel**: el proyecto del panel necesita Root Directory `apps/admin` con «Include
   source files outside of the Root Directory» activado, como la consola.
 
+## Server Actions desde el navegador (bug `panel-sin-settle-action`, 2026-12-09)
+
+Lo que falla antes de que la acción conteste rechaza la promesa en el navegador: sin red,
+una página de error del borde o una pestaña de un despliegue anterior cuya acción ya no
+existe. Un `setBusy(true) … setBusy(false)` sin `finally` se quedaba ocupado para siempre
+y sin decir nada.
+
+- **`settleAction()`** (`lib/settle-action.ts`) convierte ese rechazo en el fallo del panel,
+  `{ ok: false, error, code }`:
+  - `error` es una frase para el operador, «No se pudo hablar con el servidor. Inténtalo de
+    nuevo.»;
+  - `code` es `unreachable`, o `stale_build` en una pestaña vieja, que además muestra un
+    único aviso con «Recargar»;
+  - lo que lanzó el navegador queda en `info.cause`;
+  - `redirect()` y `notFound()` siguen su camino.
+- Es una copia de la de la consola con la forma del panel. No se comparte por `@nexus/ui`
+  porque necesita `next`, que ese paquete no tiene, y porque cada aplicación decide cómo es
+  su fallo.
+- **Otro vocabulario**: una acción cuya respuesta no lleva `ok` pasa un segundo argumento
+  que dice qué es para ella quedarse sin respuesta. Son el login (`{ error }`), el slug del
+  alta (`{ available }`), el alta (`{ kind }`), lo que sigue a un cliente de solo envío
+  (`{ notSaved }`) y el índice de la paleta.
+- `logoutAction` devuelve `{ ok: true }`: al cerrar sesión sin respuesta, la cookie sigue
+  ahí, el panel lo dice y no lleva a `/login`.
+- **Toda llamada desde el navegador va envuelta.** La regla `nexus-ui/settle-server-actions`
+  (de `@nexus/ui/eslint`, la misma que en la consola) está en `eslint.config.mjs` como
+  `error` para `src/**`, salvo las pruebas. Una acción es lo que se importa de un módulo
+  `"use server"`. Con `eslint --fix` envolvió las 145 llamadas que había.
+- Lo que la regla no ve se envuelve a mano: una acción que llega por props (el editor y las
+  capacidades del agente, los dueños del canal interno) o la del login, que usa
+  `useActionState`.
+
 ## Navegación
 
 Ordenada como el super admin de Chatwoot (`src/components/shell/nav.ts`):
@@ -214,6 +246,7 @@ En el paso «Conectar WhatsApp» del asistente, la primera opción es **enviar u
 - **Playground.** El de `/qa/{cliente}/chat`, dentro de la ficha. «Probar agente» lleva aquí.
 - **Resumen.** A dos columnas. A la izquierda va lo que falta para operar, solo lo pendiente y con lo hecho plegado; con todo hecho es una línea. Debajo, las conversaciones recientes. A la derecha, los datos del cliente, la **restricción soberana** (spec 047, [abajo](#palancas-del-partner-y-del-cliente-spec-047)) y las pruebas del agente.
 - **Conversaciones.** Nombra al contacto por su nombre o número y dice quién responde. El control es un botón «Tomar control» / «Devolver», que no aparece en las conversaciones resueltas.
+  - **La burbuja de cada mensaje** (`components/conversation/message-bubble.tsx`; spec 103, T035, requisito 9.1) enseña en la cabecera el formato en palabras («Foto», «Ubicación», «Plantilla», «Edición», «No soportado»…; uno que el panel aún no conoce sale con el nombre que le da la API) y, como cuerpo, el texto legible (`readable` del `MessageOut`), sin marcas como `[image]` o `[unsupported:edit]`. Un `readable` vacío es un valor: un archivo sin pie no lleva texto debajo. El contenido guardado, tal como lo lee el modelo, sigue en «Contenido en crudo», plegado, solo cuando no coincide con el texto legible. Un archivo sin nombre se nombra por su formato, nunca con una marca propia. Con una API anterior a la 103, sin `format` ni `readable`, la burbuja enseña `content` como antes.
 
 ### Cliente de solo envío (spec 077)
 
@@ -478,6 +511,34 @@ recargado con el libro.
     `respond_fallback_openai`, `respond_fallback_anthropic`); la API lo rechaza
     igual con `409 model_in_use`, que el diálogo dice en palabras, como
     `no_respond_profile`.
+
+  Spec 102 (T043; requisitos 4.6 y 4.7; plan D4):
+  - **Callar ante un cierre** (`agent-silence.tsx`), justo debajo del modelo por
+    defecto: el modo de la decisión de callar, para todos los negocios a la vez. Es
+    de la plataforma: lo cambia solo Auphere y el partner no lo ve en ninguna parte.
+    Tres modos, con su explicación junto a cada uno:
+    - **Apagado** (el de por defecto): el agente responde como hoy, y el
+      clasificador ni siquiera pide la decisión.
+    - **Observación**: decide y lo registra (`turn.silence_decision`), pero
+      responde igual. Sirve para medir la decisión con conversaciones reales.
+    - **Encendido**: calla ante un cierre («gracias», «ok», 👍 o un sticker) cuando
+      el último mensaje del agente no preguntó, no propuso nada ni dejó un paso
+      pendiente.
+
+    Lee `GET /admin/platform/agent-silence` (modo, quién lo cambió y cuándo) y
+    guarda con `PUT` y `{mode}`, con el operador en `X-Operator-Id`
+    (`admin.platform.agent_silence_mode` en la auditoría). Pasar a Apagado o a
+    Observación guarda al momento: apagarlo es lo que arregla un silencio donde
+    tocaba responder. Pasar a Encendido pide confirmación. La tarjeta y la
+    confirmación avisan de que en producción solo se enciende si la evaluación
+    (CE-001) supera su umbral con los modelos que clasifican allí; si no, se queda
+    en Observación (4.7). Solo el proceso de la API que atiende el `PUT` lo ve al
+    momento; **los workers, y cualquier otro proceso, lo ven en 300 s como mucho**,
+    lo que dura su caché, y la tarjeta lo dice en minutos. Un
+    modo que la API no conoce es `422` y se dice en palabras. Se lee aparte del
+    catálogo y del modelo por defecto: si falla, lo dice su tarjeta, con
+    «Reintentar». Lo marcado sigue al modo que llega: tras «Reintentar», o si otro operador lo cambió, enseña el de ahora.
+  - **Quién cambia los dos ajustes:** la API lo comprueba también, no solo el panel. Los dos `PUT` (este y confirmar el modelo por defecto) piden un operador habilitado con el permiso `platform`; sin él, `403 forbidden`, y deshabilitado, `400`. Ver los agentes afectados (el `PUT` sin `confirm`) pide `read`, como la vista previa del panel.
 
 El catálogo de modelos, la política del router y las certificaciones, sin tocar la
 base a mano (historia 30; `contracts/admin-api.md` §1 a §3). Cada escritura lleva

@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { Button, Form, FormControl, FormField, FormItem, FormLabel, FormMessage, Input } from "@nexus/ui";
 import type { ClientInvitationOut } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { inviteAction } from "./actions";
 
@@ -35,7 +36,7 @@ export function InviteForm({
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { email: "", name: "" } });
 
   async function onSubmit(values: Values) {
-    const res = await inviteAction(tenantId, { email: values.email, name: values.name || null });
+    const res = await settleAction(inviteAction(tenantId, { email: values.email, name: values.name || null }));
     if (!res.ok) {
       toast.error("No se pudo invitar", { description: res.error });
       return;

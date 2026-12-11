@@ -374,7 +374,7 @@ async def conversation_backed(
         log.warning(
             "booking_brake.history_unavailable",
             tenant_id=str(tenant_id),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         return False
 
@@ -554,7 +554,7 @@ async def record_brake(
         log.warning(
             "booking_brake.not_recorded",
             tenant_id=str(tenant_id),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
 
 

@@ -16,6 +16,7 @@ import {
   Field,
   Input,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { runEvalAction } from "../actions";
 import { formatPct, parseEvalLimit } from "../labels";
@@ -44,7 +45,7 @@ export function RunEval({ bankSize }: { bankSize: number }) {
     setError(null);
     setPending(true);
     try {
-      const result = await runEvalAction(parsed.limit);
+      const result = await settleAction(runEvalAction(parsed.limit));
       if (!result.ok) {
         setFailure(result.error);
         return;

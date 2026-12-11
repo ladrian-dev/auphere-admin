@@ -194,7 +194,7 @@ async def usage_summary(
         bag_state = raw.state
         days_left = int(raw.days_left) if raw.days_left is not None else None
     except Exception as exc:
-        log.warning("lite_usage.balance_failed", error=str(exc))
+        log.warning("lite_usage.balance_failed", error=exc)
         errors.append("balance")
     month: LiteUsageMonthOut | None = None
     agent_burn: Mapping[AgentKey, int] | None = None
@@ -231,7 +231,7 @@ async def usage_summary(
     except HTTPException:
         raise
     except Exception as exc:
-        log.warning("lite_usage.month_failed", error=str(exc))
+        log.warning("lite_usage.month_failed", error=exc)
         errors.append("month")
     by_agent: list[AgentUsageOut] | None = None
     if month is not None:
@@ -244,7 +244,7 @@ async def usage_summary(
                 burn=agent_burn,
             )
         except Exception as exc:
-            log.warning("lite_usage.by_agent_failed", error=str(exc))
+            log.warning("lite_usage.by_agent_failed", error=exc)
             errors.append("by_agent")
     return LiteUsageSummaryOut(
         balance=balance,

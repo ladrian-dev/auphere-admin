@@ -853,8 +853,10 @@ export type BillingCardView = {
 export type ChannelSignupLinkInfo = {
   state: "valid" | "used" | "expired" | "revoked" | "unknown";
   business_name: string | null;
-  /** Spec 085: the channel the link connects (`null` on a dead link). */
-  channel?: "whatsapp" | "instagram" | "messenger" | null;
+  /** Spec 085: the channel the link connects (`null` on a dead link).
+   *  Spec 097: `calendar`, a professional's own Google Calendar.
+   *  Spec 100: `calendar_center`, the business's all-bookings calendar (no `staff_name`). */
+  channel?: "whatsapp" | "instagram" | "messenger" | "calendar" | "calendar_center" | null;
   /** Spec 047 (31.5): `whatsapp_login` solo si Auphere activó la beta para el
    *  país del negocio. Spec 085: Instagram and Messenger are `meta_login`. */
   mode: "cloud_api" | "coexistence" | "whatsapp_login" | "meta_login" | null;
@@ -866,7 +868,28 @@ export type ChannelSignupLinkInfo = {
   meta_signup_version?: "v4" | "v5" | null;
   /** Spec 085 (081): Instagram with the linked Facebook Page, when configured. */
   meta_page_config_id?: string | null;
+  /** Spec 097, a calendar link: who it is for (only while it is valid). */
+  staff_name?: string | null;
+  /** Spec 097, a calendar link: how that professional's calendar stands. A used
+   *  link still says it, so the page can say «done» with the account. */
+  calendar?: ChannelSignupCalendar | null;
 };
+
+/** Spec 097: the `CalendarStatus` of the lite; the account and the calendar only once connected. */
+export type ChannelSignupCalendar = {
+  status: "none" | "pending" | "connected" | "needs_calendar" | "needs_reauth" | "error";
+  account: string | null;
+  calendar_name: string | null;
+};
+
+/**
+ * Spec 097: one calendar of the account. `used_by`: who on the team already uses it; on a
+ * professional's link, `"center"` when it is the all-bookings calendar (spec 100, 6.1).
+ */
+export type ChannelSignupCalendarItem = { id: string; name: string; primary: boolean; used_by: string | null };
+
+/** Spec 097: how the calendar stands after the professional's pass; the calendars only with `needs_calendar`. */
+export type ChannelSignupCalendarNow = ChannelSignupCalendar & { calendars: ChannelSignupCalendarItem[] | null };
 
 /** Spec 085: what the owner's Instagram / Messenger page gets back. */
 export type ChannelSignupSocialResult = {
@@ -912,6 +935,25 @@ export const consoleService = {
       `/console/channel-signup/${encodeURIComponent(token)}/meta-social/complete`,
       { method: "POST", body: { nonce, account_id: accountId } },
     )) as ChannelSignupSocialResult;
+  },
+  /** Spec 097: «Conectar con Google» — the provider's authorization for the link's professional. */
+  async channelSignupCalendarStart(token: string): Promise<{ redirect_url: string }> {
+    return (await request<{ redirect_url: string }>(mintServiceToken, `/console/channel-signup/${encodeURIComponent(token)}/calendar/start`, {
+      method: "POST",
+    })) as { redirect_url: string };
+  },
+  /** Spec 097: back from Google, the professional's pass now; connected, the link is used. */
+  async channelSignupCalendarRefresh(token: string): Promise<ChannelSignupCalendarNow> {
+    return (await request<ChannelSignupCalendarNow>(mintServiceToken, `/console/channel-signup/${encodeURIComponent(token)}/calendar/refresh`, {
+      method: "POST",
+    })) as ChannelSignupCalendarNow;
+  },
+  /** Spec 097: one of that account's calendars; the link is used. */
+  async channelSignupCalendarChoose(token: string, calendarId: string): Promise<ChannelSignupCalendar> {
+    return (await request<ChannelSignupCalendar>(mintServiceToken, `/console/channel-signup/${encodeURIComponent(token)}/calendar`, {
+      method: "PUT",
+      body: { calendar_id: calendarId },
+    })) as ChannelSignupCalendar;
   },
   async lookupInvitation(token: string): Promise<InvitationLookup | null> {
     return request<InvitationLookup>(mintServiceToken, `/console/invitations/${encodeURIComponent(token)}`, { optional: true });

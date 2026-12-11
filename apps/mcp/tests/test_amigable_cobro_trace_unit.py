@@ -225,7 +225,7 @@ async def test_an_http_error_keeps_its_status(tenant_ctx: Any) -> None:
         await PortfolioSummary().invoke({})
     line = _line(logs)
     assert line["outcome"] == "error"
-    assert line["error"] == "AmigableCobroAuthError"
+    assert line["error_kind"] == "AmigableCobroAuthError"
     assert line["http_status"] == 401
     assert "Credenciales" not in json.dumps(line, ensure_ascii=False)
 
@@ -250,7 +250,7 @@ async def test_a_cancelled_call_is_not_logged_as_ok(tenant_ctx: Any) -> None:
     line = _line(logs)
     assert line["outcome"] == "cancelled"
     assert line["log_level"] == "warning"
-    assert line["error"] == "CancelledError"
+    assert line["error_kind"] == "CancelledError"
     assert line["requests"] == {"resumen": 1}
     assert line["host"] == "amigable.test"
 

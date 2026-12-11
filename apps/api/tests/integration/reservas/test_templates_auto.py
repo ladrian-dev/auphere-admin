@@ -249,8 +249,8 @@ async def test_meta_words_never_reach_the_log(client_a) -> None:
 
     failed = [e for e in logs if e["event"] == "reservation_templates.create_failed"]
     assert len(failed) == 1
-    assert failed[0]["error_type"] == "MetaAPIError"
-    assert failed[0]["code"] == 100
+    assert failed[0]["error_kind"] == "MetaAPIError"
+    assert failed[0]["error_code"] == 100
     assert failed[0]["template"] == "reserva_cancelada"
     assert secret not in repr(logs)
 

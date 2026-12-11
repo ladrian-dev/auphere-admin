@@ -324,7 +324,7 @@ class EvalPipelineDriver:
                 "evals.driver.cleanup_failed",
                 tenant_id=str(self.tenant_id),
                 conversation_id=str(conversation_id) if conversation_id else None,
-                error=str(exc),
+                error=exc,
             )
 
 

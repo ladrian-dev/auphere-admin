@@ -10,13 +10,15 @@
 #               política sin métrica que la alimente es la que dejó ciego
 #               al runner (ver metric_declarations en taskdefs.tf).
 #
-# Las métricas custom viven en CloudWatch namespace ``Nexus`` vía el sidecar
-# ADOT. ``queue_oldest_pending_seconds`` la publica el claimer del runner
-# (dimensión ``stream``, una serie por tier WP-10); ``outbound_pending_messages``
-# la publica el sweep del dispatcher de egress cada 30 s, SIN dimensiones
-# (el collector corre con ``NoDimensionRollup``: una etiqueta ahí y esta
-# política dejaría de encontrar datos). Cada réplica de egress publica la
-# misma cuenta global, de ahí el ``Maximum``.
+# Las dos métricas las publica la app en ``Nexus/Scaling`` con
+# ``PutMetricData`` (spec 099, T024; ``nexus_api.core.scaling_metrics``).
+# ``queue_oldest_pending_seconds`` la publica el claimer del runner
+# (dimensiones ``environment`` y ``stream``, una serie por tier WP-10);
+# ``outbound_pending_messages`` la publica el despachador de egress, solo con
+# ``environment``: otra etiqueta ahí y esta política dejaría de encontrar datos.
+# Cada réplica de egress publica la misma cuenta global, de ahí el ``Maximum``.
+# El entorno es obligatorio: staging y prod comparten cuenta y región, y sin él
+# cada autoescalado leía también la cola del otro (con ADOT pasaba).
 
 locals {
   scaling = {
@@ -105,8 +107,13 @@ resource "aws_appautoscaling_policy" "runner_queue_age" {
             stat = "Maximum"
 
             metric {
-              namespace   = "Nexus"
+              namespace   = "Nexus/Scaling"
               metric_name = "queue_oldest_pending_seconds"
+
+              dimensions {
+                name  = "environment"
+                value = local.nexus_environment
+              }
 
               dimensions {
                 name  = "stream"
@@ -148,8 +155,13 @@ resource "aws_appautoscaling_policy" "egress_pending_depth" {
 
     customized_metric_specification {
       metric_name = "outbound_pending_messages"
-      namespace   = "Nexus"
+      namespace   = "Nexus/Scaling"
       statistic   = "Maximum"
+
+      dimensions {
+        name  = "environment"
+        value = local.nexus_environment
+      }
     }
 
     scale_in_cooldown  = 300

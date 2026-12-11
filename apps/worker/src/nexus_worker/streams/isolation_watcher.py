@@ -17,12 +17,12 @@ tenants, inner ``tenant_scoped_session`` runs the dedup query against
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
@@ -47,30 +47,27 @@ async def run_isolation_watcher(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     """Background task. One pass per ``tick_seconds``."""
-    log.info("isolation_watcher.start", tick_seconds=tick_seconds)
     sm = get_sessionmaker()
-    while not stop.is_set():
-        try:
-            await _process(sm)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            log.error("isolation_watcher.tick_failed", error=str(exc))
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-    log.info("isolation_watcher.stopped")
+    await run_periodic("isolation-watcher", tick_seconds, stop, lambda: _process(sm, stop))
 
 
-async def _process(sm: sa.orm.sessionmaker) -> None:  # type: ignore[type-arg]
+async def _process(
+    sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
+    stop: asyncio.Event | None = None,
+) -> dict[str, int]:
     async with sm() as session:
         rows = await session.execute(
             sa.select(Tenant.id).where(Tenant.status == TenantStatus.ACTIVE)
         )
         tenant_ids = [r[0] for r in rows]
 
-    for tid in tenant_ids:
+    async def one(tid: uuid.UUID) -> None:
         async with sm() as session, tenant_scoped_session(session, tid):
             await _process_tenant(session, tid)
+
+    # Spec 096 (2.3): un negocio que falla ya no corta la pasada de los demás.
+    swept: dict[str, int] = await each_tenant("isolation-watcher", tenant_ids, one, stop=stop)
+    return swept
 
 
 async def _process_tenant(session: AsyncSession, tenant_id: uuid.UUID) -> None:

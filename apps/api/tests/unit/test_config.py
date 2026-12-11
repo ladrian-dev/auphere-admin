@@ -1,6 +1,9 @@
 import pytest
 
-from nexus_api.config import _DEV_FERNET_KEY, Settings, get_settings
+from nexus_api.config import _DEV_FERNET_KEY, DEV_LOG_PSEUDONYM_KEY, Settings, get_settings
+
+#: Una clave de la forma de la de staging y prod (``openssl rand -hex 32``).
+REAL_PSEUDONYM_KEY = "9f" * 32
 
 
 def _set_prod_secrets(monkeypatch):
@@ -29,6 +32,9 @@ def _set_prod_secrets(monkeypatch):
     # contraseña cambió sin haberlo pedido. Esta lista **es** la especificación
     # de lo que un despliegue necesita, así que entra aquí.
     monkeypatch.setenv("NEXUS_SECURITY_CONTACT_EMAIL", "seguridad@auphere.com")
+    # Spec 096 (criterio 1.6): el seudónimo de los logs. Esta lista **es** la
+    # especificación de lo que un despliegue necesita.
+    monkeypatch.setenv("NEXUS_LOG_PSEUDONYM_KEY", REAL_PSEUDONYM_KEY)
 
 
 def test_settings_loads_from_env(monkeypatch):
@@ -214,3 +220,45 @@ def test_a_blank_security_contact_is_the_same_as_none(monkeypatch):
     with pytest.raises(ValueError) as exc:
         Settings()
     assert "NEXUS_SECURITY_CONTACT_EMAIL" in str(exc.value)
+
+
+# ── Spec 096, T021: la clave del seudónimo de los logs (criterio 1.6) ───────
+
+
+def test_096_the_prod_secrets_carry_the_pseudonym_key(monkeypatch):
+    _set_prod_secrets(monkeypatch)
+    monkeypatch.setenv("NEXUS_ENVIRONMENT", "production")
+    assert Settings().log_pseudonym_key == REAL_PSEUDONYM_KEY
+
+
+@pytest.mark.parametrize("environment", ["staging", "production", "prod"])
+@pytest.mark.parametrize("key", ["", "   ", DEV_LOG_PSEUDONYM_KEY], ids=["vacia", "blancos", "dev"])
+def test_096_staging_and_prod_do_not_boot_without_a_real_key(monkeypatch, environment, key):
+    """Sin clave, o con la de desarrollo que está en este repositorio, el
+    seudónimo se invierte calculando el de cada teléfono posible."""
+    monkeypatch.setenv("NEXUS_ENVIRONMENT", environment)
+    _set_prod_secrets(monkeypatch)
+    monkeypatch.setenv("NEXUS_LOG_PSEUDONYM_KEY", key)
+    with pytest.raises(ValueError) as exc:
+        Settings()
+    assert "NEXUS_LOG_PSEUDONYM_KEY" in str(exc.value)
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+def test_096_staging_and_prod_do_not_boot_when_the_key_variable_is_missing(
+    monkeypatch, environment
+):
+    monkeypatch.setenv("NEXUS_ENVIRONMENT", environment)
+    _set_prod_secrets(monkeypatch)
+    monkeypatch.delenv("NEXUS_LOG_PSEUDONYM_KEY")
+    with pytest.raises(ValueError) as exc:
+        Settings()
+    assert "NEXUS_LOG_PSEUDONYM_KEY" in str(exc.value)
+
+
+@pytest.mark.parametrize("environment", ["dev", "ci"])
+def test_096_dev_and_ci_boot_with_the_dev_key(monkeypatch, environment):
+    """La tubería arranca con ``NEXUS_ENVIRONMENT=ci`` (research R3)."""
+    monkeypatch.setenv("NEXUS_ENVIRONMENT", environment)
+    monkeypatch.delenv("NEXUS_LOG_PSEUDONYM_KEY", raising=False)
+    assert Settings().log_pseudonym_key == DEV_LOG_PSEUDONYM_KEY

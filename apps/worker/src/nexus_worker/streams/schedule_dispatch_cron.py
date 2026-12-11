@@ -32,6 +32,8 @@ from datetime import UTC, datetime
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
+from nexus_api.core.periodic import run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Agent, Schedule
@@ -136,7 +138,7 @@ async def _tell_paused(tenant_id: uuid.UUID, schedule_id: str, name: str, reason
             dedupe_key=f"schedule.paused:{schedule_id}:{reason}",
         )
     except Exception as exc:  # pragma: no cover - defensivo
-        log.warning("schedule_dispatch.notice_failed", error=type(exc).__name__)
+        log.warning("schedule_dispatch.notice_failed", error_kind=type(exc).__name__)
 
 
 async def _recompute(
@@ -161,18 +163,20 @@ async def dispatch_due(*, limit: int = BATCH) -> int:
     """Una pasada. Devuelve cuántas ejecuciones se abrieron."""
     fired = 0
     for tenant_id, schedule_id, slot in await _due(limit):
-        try:
-            if await _fire(tenant_id, schedule_id, slot):
-                fired += 1
-        except Exception as exc:  # pragma: no cover - defensivo
-            # Una rutina que revienta no puede llevarse el tic entero: las demás
-            # tienen su hora igual.
-            log.warning(
-                "schedule_dispatch.failed",
-                tenant_id=str(tenant_id),
-                schedule_id=str(schedule_id),
-                error=type(exc).__name__,
-            )
+        # Spec 096 (2.3): cada fila, con su negocio en los logs.
+        with tenant_log_scope(tenant_id):
+            try:
+                if await _fire(tenant_id, schedule_id, slot):
+                    fired += 1
+            except Exception as exc:  # pragma: no cover - defensivo
+                # Una rutina que revienta no puede llevarse el tic entero: las
+                # demás tienen su hora igual.
+                log.warning(
+                    "schedule_dispatch.failed",
+                    tenant_id=str(tenant_id),
+                    schedule_id=str(schedule_id),
+                    error_kind=type(exc).__name__,
+                )
     return fired
 
 
@@ -182,20 +186,11 @@ async def run_schedule_dispatch_cron(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     """Tarea de fondo: una pasada por tic."""
-    log.info("schedule_dispatch_cron.start", tick_seconds=tick_seconds)
-    while not stop.is_set():
-        try:
-            fired = await dispatch_due()
-            if fired:
-                log.info("schedule_dispatch_cron.fired", count=fired)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # pragma: no cover - defensivo
-            log.warning("schedule_dispatch_cron.tick_failed", error=type(exc).__name__)
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
-        except TimeoutError:
-            continue
+
+    async def one_pass() -> dict[str, int]:
+        return {"fired": await dispatch_due()}
+
+    await run_periodic("schedule-dispatch-cron", tick_seconds, stop, one_pass)
 
 
 __all__ = ["BATCH", "DEFAULT_TICK_SECONDS", "dispatch_due", "run_schedule_dispatch_cron"]

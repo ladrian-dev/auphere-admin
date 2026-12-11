@@ -77,7 +77,7 @@ describe("el copiloto (19.1, 19.2)", () => {
     const sources = container.querySelector("[data-slot=copilot-citations]") as HTMLElement;
     expect(within(sources).getByRole("link", { name: "Abrir Ficha · Horario" })).toHaveAttribute("href", `/clients/${REF}/business#business-hours`);
     expect(within(sources).getByRole("link", { name: "Abrir Instrucción · Qué haces" })).toHaveAttribute("href", "#bloque-instructions");
-    expect(within(sources).getByRole("link", { name: "Abrir Herramienta · Crear cita" })).toHaveAttribute("href", `/clients/${REF}/capabilities`);
+    expect(within(sources).getByRole("link", { name: "Abrir Herramienta · Crear cita" })).toHaveAttribute("href", "#agente-conectores");
     expect(within(sources).getByText("«Domingo: cerrado»")).toBeVisible();
     expect(await axeViolations(container)).toEqual([]);
   });
@@ -141,7 +141,7 @@ describe("el copiloto (19.1, 19.2)", () => {
     expect(citationHref(REF, { target: "business/special_dates" })).toBe(`/clients/${REF}/business#business-special-dates`);
     expect(citationHref(REF, { target: "business/policies" })).toBe(`/clients/${REF}/business`);
     expect(citationHref(REF, { target: "agent", pointer: "/services/faqs/0" })).toBe("#bloque-services");
-    expect(citationHref(REF, { target: "knowledge" })).toBe(`/clients/${REF}/knowledge`);
+    expect(citationHref(REF, { target: "knowledge" })).toBe(`/clients/${REF}/business#business-sources`);
     expect(citationHref(REF, null)).toBeNull();
   });
 });

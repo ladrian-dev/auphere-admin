@@ -22,7 +22,7 @@ Así se vio el corte del 2026-12-03: desde las IP de AWS no se completaba la con
 | `duration_ms` | Lo que tardó la llamada entera, reintentos incluidos. |
 | `host` | El host de Amigable al que fue, sin credenciales. `null` si no llegó a hacer ninguna petición. |
 | `requests` | Peticiones por recurso: `listing`, `resumen`, `kpis`, `account`, `account_write`, `create`, `abono_global`. Cada una cuenta una vez, aunque el cliente HTTP la reintente. |
-| `error` | Si la herramienta falló: la clase del error (`HTTPConnectorUnavailable`, `AmigableCobroAuthError`, `ToolError`…). Nunca el texto. |
+| `error.kind` | Si la herramienta falló: la clase del error (`HTTPConnectorUnavailable`, `AmigableCobroAuthError`, `ToolError`…). Nunca el texto. Hasta la spec 096 era el campo `error`. |
 | `network_error` | Si una petición no obtuvo respuesta: `ConnectTimeout` (no conecta), `ConnectError` (conexión rechazada, DNS), `ReadTimeout` (conecta pero no contesta)… |
 | `http_status` | Si Amigable contestó con error: el estado (401, 404, 422, 503…). |
 | `walk_pages`, `walk_last_page`, `walk_reached_end`, `walk_repeats`, `walk_unique` | El recorrido del listado: las páginas leídas, la última que dice Amigable, si llegó al final, cuántas cuentas vinieron repetidas y cuántas distintas. |
@@ -76,7 +76,7 @@ filter event = "amigable_cobro.call" and outcome = "ok"
 
 ```
 filter event = "amigable_cobro.call" and level = "warning"
-| stats count() as n by tenant_id, tool, outcome, error, network_error, http_status
+| stats count() as n by tenant_id, tool, outcome, error.kind, network_error, http_status
 | sort n desc
 ```
 

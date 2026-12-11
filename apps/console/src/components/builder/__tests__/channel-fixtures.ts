@@ -34,7 +34,7 @@ export function page(over: Partial<ChannelPage> = {}): ChannelPage {
       audience: { mode: "team_only", test_numbers: ["+34611204893"], exceptions: [] },
       escalation: { recipients: [{ name: "Marta", via: "whatsapp", phone_e164: "+34600000009", email: null, client_user_id: null }], summary: true },
       wait_message: null,
-      notify_from: "auphere",
+      notify_from: "none",
     },
     admin_only_template: false,
     triggers: ["asks_for_human", { custom: "Si pide factura" }],

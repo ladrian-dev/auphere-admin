@@ -14,6 +14,9 @@ import type { ActionResult } from "@/lib/actions";
 import type { MetaSocialAccount, MetaSocialConnectResult, MetaSocialKind, MetaSocialOffer } from "@/lib/backend/channels";
 import { SignupError, loginForCode, type SignupErrorCode } from "@/lib/meta-fb-sdk";
 
+import { BrandLogo } from "@/components/brand-logo";
+import { settleAction } from "@/lib/settle-action";
+
 import { MetaWindowVeil } from "./whatsapp-connect";
 
 /** The API's refusals, in words (principle III). Unknown codes fall back. */
@@ -33,7 +36,8 @@ export const META_SOCIAL_REASONS: Record<string, MessageKey> = {
 /** Spec 081: how the business signs in — `page` is Instagram with its
  *  linked Facebook Page (Facebook only); `default` is the channel's usual
  *  configuration. */
-type Via = "default" | "page";
+export type MetaSocialVia = "default" | "page";
+type Via = MetaSocialVia;
 
 /**
  * Spec 085 (R9): who hands Meta's code to the server. The console's, bound to
@@ -48,8 +52,8 @@ export type MetaSocialConnectActions = {
 
 export function consoleMetaSocialActions(refId: string): MetaSocialConnectActions {
   return {
-    connect: (kind, code) => metaSocialConnectAction({ ref: refId, kind, code }),
-    complete: (kind, nonce, accountId) => metaSocialCompleteAction({ ref: refId, kind, nonce, accountId }),
+    connect: (kind, code) => settleAction(metaSocialConnectAction({ ref: refId, kind, code })),
+    complete: (kind, nonce, accountId) => settleAction(metaSocialCompleteAction({ ref: refId, kind, nonce, accountId })),
   };
 }
 
@@ -68,8 +72,9 @@ const LOGIN_ERRORS = {
  * Login for Business with the channel's configuration, hands the single-use
  * code to the server and, when the business granted several accounts or
  * Pages, asks which one (`dialog`). The old Channels page wraps it in a
- * button; the new console's channel wizard calls `start` from its card; the
- * owner's link page (spec 085) calls it with the link's `actions`.
+ * button and calls `start`, which asks Instagram's way in itself; the agent's
+ * «Conectar Instagram» asks it in its own step and calls `connect(kind, via)`
+ * (AU-1); the owner's link page (spec 085) calls it with the link's `actions`.
  */
 export function useMetaSocialConnect({
   refId = "",
@@ -100,7 +105,9 @@ export function useMetaSocialConnect({
   // A failure stays on screen with «Intentar de nuevo», as WhatsApp's veil
   // does, instead of a toast that goes away (QA 2026-10-30). It keeps the way
   // in, so the retry opens the same window (spec 081, 1.6).
-  const [failure, setFailure] = React.useState<{ kind: MetaSocialKind; via: Via; key: MessageKey } | null>(null);
+  // `closed`: the person closed Meta's window. Said as WhatsApp's veil says it
+  // («Se cerró la ventana de Meta»), not as a failure (049 7.2; AU-6, 2026-12-04).
+  const [failure, setFailure] = React.useState<{ kind: MetaSocialKind; via: Via; key: MessageKey; closed?: boolean } | null>(null);
   // Spec 081, 1.2: Instagram with both configurations asks how to sign in.
   const [asking, setAsking] = React.useState(false);
   // Spec 049, 7.2: mientras la ventana de Meta está abierta se puede cancelar.
@@ -163,7 +170,8 @@ export function useMetaSocialConnect({
       await done(res.data);
     } catch (err) {
       if (attempt.current !== mine) return;
-      setFailure({ kind, via, key: LOGIN_ERRORS[err instanceof SignupError ? err.code : "meta_error"] });
+      const code = err instanceof SignupError ? err.code : "meta_error";
+      setFailure({ kind, via, key: LOGIN_ERRORS[code], closed: code === "cancelled" });
     } finally {
       if (attempt.current === mine) {
         setWorking(false);
@@ -198,13 +206,17 @@ export function useMetaSocialConnect({
     <>
       <MetaWindowVeil open={working && !choice} note="ch.social.veil.access" onCancel={waitingMeta ? cancelWait : undefined} />
       <Dialog open={failure !== null} onOpenChange={(o) => !o && setFailure(null)}>
-        <DialogContent showCloseButton={false} className="justify-items-center gap-4 p-8 text-center sm:max-w-120" data-slot="meta-social-failure">
-          <CircleAlert aria-hidden="true" className="size-8 text-destructive" />
+        <DialogContent className="justify-items-center gap-4 p-8 text-center sm:max-w-120" data-slot="meta-social-failure">
+          {failure?.closed ? <BrandLogo brand={failure.kind} size="xl" /> : <CircleAlert aria-hidden="true" className="size-8 text-destructive" />}
           <DialogHeader className="items-center">
-            <DialogTitle className="text-xl leading-tight font-semibold text-balance">{t("channels.proto.veil.failed")}</DialogTitle>
-            <DialogDescription className="max-w-prose text-pretty">{failure ? t(failure.key) : null}</DialogDescription>
+            <DialogTitle className="text-xl leading-tight font-semibold text-balance">
+              {t(failure?.closed ? "channels.proto.veil.closed" : "channels.proto.veil.failed")}
+            </DialogTitle>
+            <DialogDescription className="max-w-prose text-pretty">
+              {failure ? t(failure.closed ? "channels.proto.veil.closed.body" : failure.key) : null}
+            </DialogDescription>
           </DialogHeader>
-          {failureHint ? <p className="max-w-prose text-sm text-pretty text-muted-foreground">{t(failureHint)}</p> : null}
+          {failureHint && !failure?.closed ? <p className="max-w-prose text-sm text-pretty text-muted-foreground">{t(failureHint)}</p> : null}
           <div className="flex flex-wrap justify-center gap-2">
             <Button variant="ghost" onClick={() => setFailure(null)}>
               {t("common.close")}
@@ -286,7 +298,7 @@ export function useMetaSocialConnect({
       </Dialog>
     </>
   );
-  return { start, working, dialog };
+  return { start, connect: open, working, dialog };
 }
 
 /**

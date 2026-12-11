@@ -7,6 +7,7 @@ import { useLocale, useT } from "@/i18n/client";
 import type { InboxThreadItem } from "@/lib/backend/inbox";
 
 import { escalatedText, eventText } from "./event-text";
+import { noReplyText } from "./formats";
 import { clock, dayLabel, withDaySeparators } from "./inbox-model";
 import { useInboxZone } from "./inbox-zone";
 import type { LoadCommentPost } from "./comment-post";
@@ -55,7 +56,13 @@ export function Thread({
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [lastId]);
 
-  const rows = withDaySeparators(items, zone);
+  // Spec 103 (D3): a reaction sits on its message. Its own row only paints the
+  // reason the agent did not answer — without one it is nothing, and leaves no
+  // date header behind.
+  const rows = withDaySeparators(
+    items.filter((i) => !(i.type === "message" && i.format === "reaction" && !noReplyText(i.no_reply_reason, t))),
+    zone,
+  );
   return (
     <div
       ref={ref}

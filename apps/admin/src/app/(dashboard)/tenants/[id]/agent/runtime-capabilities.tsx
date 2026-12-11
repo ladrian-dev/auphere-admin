@@ -11,6 +11,7 @@ import type {
   RuntimeCapabilitiesInput,
   SkillRef,
 } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 // Mirror of ``ChannelType`` (apps/api/.../db/models/channel.py). Kept
 // hard-coded here because the admin app doesn't currently codegen the
@@ -188,7 +189,8 @@ export function RuntimeCapabilities({
       runtime_mcp_servers: mcpServers,
     };
     startTransition(async () => {
-      const result = await updateAction(tenantId, config.version, body);
+      // An action handed over as a prop: the lint rule cannot see it.
+      const result = await settleAction(updateAction(tenantId, config.version, body));
       if (result.ok) {
         toast.success("Capacidades de runtime guardadas");
       } else {

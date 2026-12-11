@@ -35,14 +35,16 @@ import type {
   InstagramComments,
   Recipient,
 } from "@/lib/backend/channel-config-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { AdMeasurementSection, type ReconnectOutcome } from "./ad-measurement-section";
 import { triggerText } from "./block-view";
 import type { Result } from "./builder-model";
 import { ChannelAccount, hasAccountFacts } from "./channel-account";
 import { ChannelCatalogSection } from "./channel-catalog";
-import { ChannelTemplates } from "./channel-templates";
+import { ChannelTemplates, useTemplateList } from "./channel-templates";
 import { InstagramCommentsSection } from "./channel-comments";
+import { EscalationNotice } from "./escalation-notice";
 import { ChannelMenu, UnlinkPending, type ChannelMenuActions } from "./channel-menu";
 import {
   MAX_RECIPIENTS,
@@ -84,12 +86,12 @@ export type ChannelPageActions = {
 };
 
 export const CHANNEL_PAGE_ACTIONS: ChannelPageActions = {
-  save: (body) => saveChannelConfigAction(body),
-  undo: (body) => undoChannelConfigAction(body),
-  reload: (body) => channelPageAction(body),
-  history: (body) => channelHistoryAction(body),
-  comments: (body) => instagramCommentsAction(body),
-  adMeasurement: (body) => adMeasurementAction(body),
+  save: (body) => settleAction(saveChannelConfigAction(body)),
+  undo: (body) => settleAction(undoChannelConfigAction(body)),
+  reload: (body) => settleAction(channelPageAction(body)),
+  history: (body) => settleAction(channelHistoryAction(body)),
+  comments: (body) => settleAction(instagramCommentsAction(body)),
+  adMeasurement: (body) => settleAction(adMeasurementAction(body)),
   reconnect: (body) => runWhatsAppSignup(body),
 };
 
@@ -192,8 +194,10 @@ export function ChannelConfigPage({
   // «Solo mi equipo» y «Excepciones» son teléfonos: solo casan en WhatsApp.
   const phones = page.type === "whatsapp";
   // Spec 049: Instagram y Messenger dicen lo que de verdad hacen (sin modo de
-  // prueba, avisos siempre de Auphere, borrado a los 30 días al desconectar).
+  // prueba, avisos por correo y Bandeja, borrado a los 30 días al desconectar).
   const social = page.type === "instagram" || page.type === "messenger";
+  // Spec 095 (2.4): la tabla de plantillas y la alerta de la de aviso, de una sola lista.
+  const templates = useTemplateList(refId, page.type === "whatsapp" && page.status !== "disconnected");
   const targets: FixTargets = {
     agent: agentHref(refId, owner),
     tests: `${agentHref(refId, owner)}#agente-pruebas`,
@@ -503,14 +507,18 @@ export function ChannelConfigPage({
               </PageSection>
             ) : null}
 
-            {page.type === "whatsapp" && !disconnected ? <ChannelTemplates refId={refId} manage={canWrite} /> : null}
+            {page.type === "whatsapp" && !disconnected ? <ChannelTemplates refId={refId} manage={canWrite} templates={templates} /> : null}
 
             <PageSection id="canal-escalado" title={t("builder.channel.escalation.title")} intro={t("builder.channel.escalation.intro")}>
               <EscalationSection
                 draft={draft}
                 writable={writable}
-                notifyFrom={page.config.notify_from}
                 social={social}
+                notice={
+                  page.type === "whatsapp" && draft.escalation.recipients.some((r) => r.via === "whatsapp") ? (
+                    <EscalationNotice refId={refId} templates={templates} notifyFrom={page.config.notify_from} canCreate={canWrite && !disconnected} />
+                  ) : null
+                }
                 onRecipients={(recipients) => set((d) => ({ ...d, escalation: { ...d.escalation, recipients } }))}
                 onSummary={(summary) => set((d) => ({ ...d, escalation: { ...d.escalation, summary } }))}
               />
@@ -818,13 +826,6 @@ function AudienceSection({
   );
 }
 
-/** De dónde salen los avisos por WhatsApp (047, 33.3). `none` (049, 7.1): no pueden salir. */
-function notifyKey(from: string, social: boolean): MessageKey {
-  if (from === "channel") return "builder.channel.notify.channel";
-  if (from === "none") return social ? "builder.channel.notify.none.social" : "builder.channel.notify.none";
-  return social ? "builder.channel.notify.auphere.social" : "builder.channel.notify.auphere";
-}
-
 /** La explicación de cada modo; en Instagram y Messenger «A todos» no tiene excepciones. */
 function hintKey(mode: AudienceMode, social: boolean): MessageKey {
   if (mode === "everyone" && social) return "builder.channel.mode.everyone.hint.social";
@@ -924,16 +925,17 @@ function NumberList({
 function EscalationSection({
   draft,
   writable,
-  notifyFrom,
   social = false,
+  notice,
   onRecipients,
   onSummary,
 }: {
   draft: ChannelConfigIn;
   writable: boolean;
-  notifyFrom: string;
-  /** Instagram y Messenger no tienen plantilla de aviso: no hay «porque» que contar. */
+  /** Spec 095 (5): Instagram y Messenger no tienen número desde el que avisar por WhatsApp. */
   social?: boolean;
+  /** La plantilla de aviso (spec 095, 2): solo en WhatsApp y con alguien a quien avisar por ahí. */
+  notice?: React.ReactNode;
   onRecipients: (list: Recipient[]) => void;
   onSummary: (summary: boolean) => void;
 }) {
@@ -944,9 +946,12 @@ function EscalationSection({
 
   return (
     <div className="grid min-w-0 gap-4">
-      <p className="text-sm text-pretty" data-slot="notify-from">
-        {t(notifyKey(notifyFrom, social))}
-      </p>
+      {social ? (
+        <p className="text-sm text-pretty" data-slot="notify-from">
+          {t("builder.channel.notify.social")}
+        </p>
+      ) : null}
+      {notice}
       {recipients.length ? (
         writable ? (
           <ol aria-label={t("builder.channel.recipients")} className="grid min-w-0 gap-3">
@@ -966,13 +971,24 @@ function EscalationSection({
                     <div className="grid min-w-0 gap-1">
                       <Label htmlFor={`${base}-via-${i}`}>{t("builder.channel.recipient.via")}</Label>
                       <NativeSelect id={`${base}-via-${i}`} value={r.via} wrapperClassName="w-full" onChange={(e) => update(i, { via: e.target.value })}>
-                        <option value="whatsapp">{t("builder.channel.via.whatsapp")}</option>
+                        {/* 5.1, 5.2 · Sin número en Instagram y Messenger: el de antes se ve, pero no se elige. */}
+                        {!social ? (
+                          <option value="whatsapp">{t("builder.channel.via.whatsapp")}</option>
+                        ) : r.via === "whatsapp" ? (
+                          <option value="whatsapp" disabled>
+                            {t("builder.channel.via.whatsapp.unavailable")}
+                          </option>
+                        ) : null}
                         <option value="email">{t("builder.channel.via.email")}</option>
                         <option value="inbox">{t("builder.channel.via.inbox")}</option>
                       </NativeSelect>
                     </div>
                     <div className="min-w-0">
-                      {r.via === "whatsapp" ? (
+                      {social && r.via === "whatsapp" ? (
+                        <p className="text-xs text-pretty text-status-warning-text min-[700px]:pb-2" data-slot="whatsapp-social">
+                          {t("builder.channel.recipient.whatsappSocial")}
+                        </p>
+                      ) : r.via === "whatsapp" ? (
                         <Field label={t("builder.channel.recipient.phone")}>
                           {(a11y) => (
                             <Input
@@ -1028,6 +1044,11 @@ function EscalationSection({
                 {" · "}
                 {t(`builder.channel.via.${r.via === "email" || r.via === "inbox" ? r.via : "whatsapp"}` as MessageKey)}
                 {r.via === "whatsapp" && r.phone_e164 ? ` · ${r.phone_e164}` : r.via === "email" && r.email ? ` · ${r.email}` : ""}
+                {social && r.via === "whatsapp" ? (
+                  <span className="block text-xs text-pretty text-status-warning-text" data-slot="whatsapp-social">
+                    {t("builder.channel.recipient.whatsappSocial")}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -1037,7 +1058,7 @@ function EscalationSection({
       )}
       {writable && recipients.length < MAX_RECIPIENTS ? (
         <div>
-          <Button type="button" size="sm" variant="outline" onClick={() => onRecipients([...recipients, emptyRecipient()])}>
+          <Button type="button" size="sm" variant="outline" onClick={() => onRecipients([...recipients, emptyRecipient(social)])}>
             <Plus aria-hidden="true" />
             {t("builder.channel.recipient.add")}
           </Button>

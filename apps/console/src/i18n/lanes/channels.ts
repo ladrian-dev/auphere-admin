@@ -577,6 +577,28 @@ export const channelsMessages = {
   },
   "tpl.system.missing": { es: "Falta {list}.", en: "Missing {list}." },
   "tpl.system.extra": { es: "Auphere no manda {list}.", en: "Auphere does not send {list}." },
+  // Spec 095: la plantilla de aviso de escalado, en la lista y en el editor.
+  "tpl.escalation.badge": { es: "Aviso de escalado", en: "Hand-over notice" },
+  "tpl.escalation.badge.hint": {
+    es: "Con ella se avisa por WhatsApp a tu equipo cuando el agente pasa una conversación a una persona.",
+    en: "It is how your team is notified on WhatsApp when the agent hands a conversation to a person.",
+  },
+  "tpl.escalation.delete": {
+    es: "Los avisos de escalado por WhatsApp dejarán de salir de este número. Si estaba aprobada, Meta no deja crear otra con este nombre durante 30 días.",
+    en: "Hand-over notices on WhatsApp will stop coming from this number. If it was approved, Meta does not allow another one with this name for 30 days.",
+  },
+  "tpl.escalation.system": {
+    es: "El aviso de escalado la manda con estas variables: {{1}} es el cliente y {{2}}, el motivo. Tiene que llevar las dos y ninguna más.",
+    en: "The hand-over notice sends it with these variables: {{1}} is the customer and {{2}}, the reason. It has to carry both and no others.",
+  },
+  "tpl.escalation.bodyHelp": {
+    es: "Lo que va entre llaves dobles se rellena al enviar. Aquí solo valen {{1}} y {{2}}.",
+    en: "What goes between double braces is filled in when sending. Only {{1}} and {{2}} work here.",
+  },
+  "tpl.escalation.shape": {
+    es: "El aviso de escalado solo rellena el texto del mensaje: quita la variable de la cabecera o del botón.",
+    en: "The hand-over notice only fills in the message text: remove the variable from the header or the button.",
+  },
 
   // ── diagnostics ──────────────────────────────────────────────────
   "diag.title": { es: "Diagnóstico del canal", en: "Channel diagnostics" },

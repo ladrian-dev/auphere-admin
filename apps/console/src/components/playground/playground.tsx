@@ -29,7 +29,9 @@ import {
   startRunAction,
 } from "@/app/(console)/clients/[ref]/playground/actions";
 import { useLocale, useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { PlaygroundBudget, PlaygroundThread } from "@/lib/backend/playground";
+import { settleAction } from "@/lib/settle-action";
 
 import { BudgetBar } from "./budget-bar";
 import { SseParser } from "./sse";
@@ -101,7 +103,7 @@ export function Playground({ refId, initialThreads, initialBudget, budgetFailed,
   React.useEffect(() => () => abortRef.current?.abort(), []);
 
   const refreshBudget = React.useCallback(async () => {
-    const res = await getBudgetAction();
+    const res = await settleAction(getBudgetAction());
     if (res.ok) {
       dispatch({ type: "budget", budget: res.data });
       setBudgetError(false);
@@ -112,13 +114,13 @@ export function Playground({ refId, initialThreads, initialBudget, budgetFailed,
     setBusy(true);
     // Named at birth so the list never reads "Untitled": the date is what a
     // partner uses to tell one test apart from another.
-    const res = await createThreadAction({
+    const res = await settleAction(createThreadAction({
       ref: refId,
       title: t("playground.threads.autoTitle", { date: formatDateTime(new Date().toISOString(), locale) }),
       agent: agentId,
-    });
+    }));
     setBusy(false);
-    if (!res.ok) return void toast.error(res.message);
+    if (!res.ok) return void toast.error(actionErrorText(res, t));
     setThreads((prev) => [res.data, ...prev]);
     setSelectedId(res.data.id);
     toast.success(t("playground.threads.created"));
@@ -131,14 +133,14 @@ export function Playground({ refId, initialThreads, initialBudget, budgetFailed,
     const id = renaming.id;
     setRenaming(null);
     if (!title) return;
-    const res = await patchThreadAction({ ref: refId, thread_id: id, title });
-    if (!res.ok) return void toast.error(res.message);
+    const res = await settleAction(patchThreadAction({ ref: refId, thread_id: id, title }));
+    if (!res.ok) return void toast.error(actionErrorText(res, t));
     setThreads((prev) => prev.map((th) => (th.id === id ? res.data : th)));
   }
 
   async function archive(id: string) {
-    const res = await patchThreadAction({ ref: refId, thread_id: id, archived: true });
-    if (!res.ok) return void toast.error(res.message);
+    const res = await settleAction(patchThreadAction({ ref: refId, thread_id: id, archived: true }));
+    if (!res.ok) return void toast.error(actionErrorText(res, t));
     setThreads((prev) => {
       const next = prev.filter((th) => th.id !== id);
       if (selectedId === id) setSelectedId(next[0]?.id ?? null);
@@ -199,14 +201,14 @@ export function Playground({ refId, initialThreads, initialBudget, budgetFailed,
     if (!prompt || prompt.length > MAX_PROMPT) return;
     const threadId = selectedId;
     setBusy(true);
-    const res = await startRunAction({ ref: refId, thread_id: threadId, prompt });
+    const res = await settleAction(startRunAction({ ref: refId, thread_id: threadId, prompt }));
     setBusy(false);
     if (!res.ok) {
       if (res.status === 429) {
         await refreshBudget();
         dispatch({ type: "budget", budget: budget ? { ...budget, exhausted: true, remaining: 0, percent: 100 } : null });
       }
-      toast.error(res.message);
+      toast.error(actionErrorText(res, t));
       return;
     }
     const runId = res.data.run_id;
@@ -223,8 +225,8 @@ export function Playground({ refId, initialThreads, initialBudget, budgetFailed,
 
   async function stop() {
     if (!activeRun) return;
-    const res = await cancelRunAction({ ref: refId, run_id: activeRun });
-    if (!res.ok) toast.error(res.message);
+    const res = await settleAction(cancelRunAction({ ref: refId, run_id: activeRun }));
+    if (!res.ok) toast.error(actionErrorText(res, t));
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {

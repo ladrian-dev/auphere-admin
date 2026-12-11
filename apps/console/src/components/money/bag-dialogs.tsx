@@ -9,6 +9,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 import { bagChoicesAction, eurUsdAction, moveBalanceAction, setBagCurrencyAction, setRefillAction } from "@/app/(console)/usage/money-actions";
 import { useT } from "@/i18n/client";
 import type { BagChoice, BagOut, Currency, Fx, Money } from "@/lib/backend/money-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { amountInputValue, convertMicros, eurUsdOf, fxLine, money, moneyErrorText, moneyText, newIdempotencyKey, parseAmount, type Failed } from "./money-model";
 
@@ -22,11 +23,11 @@ export type BagActions = {
   currency: (body: { ref: string; currency: Currency; confirm: boolean }) => Promise<Result<BagOut>>;
 };
 const SERVER: BagActions = {
-  choices: () => bagChoicesAction(),
-  fx: () => eurUsdAction(),
-  move: (b) => moveBalanceAction(b),
-  refill: (b) => setRefillAction(b),
-  currency: (b) => setBagCurrencyAction(b),
+  choices: () => settleAction(bagChoicesAction()),
+  fx: () => settleAction(eurUsdAction()),
+  move: (b) => settleAction(moveBalanceAction(b)),
+  refill: (b) => settleAction(setRefillAction(b)),
+  currency: (b) => settleAction(setBagCurrencyAction(b)),
 };
 
 /** Lo que estas ventanas saben de la bolsa de origen. */

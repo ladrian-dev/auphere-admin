@@ -59,6 +59,8 @@ def get_engine() -> AsyncEngine:
     return create_async_engine(
         settings.database_url,
         echo=False,
+        # Spec 096 (4.3): un error de SQL no lleva los valores de la consulta.
+        hide_parameters=True,
         pool_pre_ping=True,
         pool_recycle=280,
         pool_size=settings.db_pool_size,
@@ -94,6 +96,8 @@ def get_direct_engine() -> AsyncEngine:
     return create_async_engine(
         url,
         echo=False,
+        # Spec 096 (4.3): un error de SQL no lleva los valores de la consulta.
+        hide_parameters=True,
         pool_pre_ping=True,
         pool_recycle=280,
         pool_size=1,
@@ -114,6 +118,8 @@ def get_ro_engine() -> AsyncEngine:
     return create_async_engine(
         url,
         echo=False,
+        # Spec 096 (4.3): un error de SQL no lleva los valores de la consulta.
+        hide_parameters=True,
         pool_pre_ping=True,
         pool_recycle=280,
         pool_size=settings.db_pool_size,

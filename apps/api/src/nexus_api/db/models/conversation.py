@@ -97,6 +97,38 @@ MESSAGE_ORIGINS: tuple[str, ...] = (
     "history_import",
     "system",
 )
+#: Spec 102 (0254, ``ck_messages_kind``): el tipo de un entrante. Es la lista
+#: de ``nexus_channels.message_kinds.STORED_KINDS``; una prueba compara las dos
+#: con la restricción.
+MESSAGE_KINDS: tuple[str, ...] = (
+    "text",
+    "image",
+    "sticker",
+    "audio",
+    "video",
+    "document",
+    "location",
+    "contacts",
+    "reaction",
+    "interactive_reply",
+    "edit",
+    "delete",
+    "order",
+    "shared",
+    "story",
+    "unsupported",
+)
+#: Spec 102 (0254, ``ck_messages_no_reply_reason``, requisito 9.1): por qué un
+#: entrante no tuvo respuesta del agente. ``skipped_reason`` no cambia.
+NO_REPLY_REASONS: tuple[str, ...] = (
+    "reaction",
+    "edit",
+    "delete",
+    "closing",
+    "unreadable_repeat",
+    "human_takeover",
+    "paused",
+)
 
 
 class Customer(UUIDPrimaryKey, TimestampMixin, TenantScopedMixin, Base):
@@ -243,6 +275,11 @@ class Conversation(UUIDPrimaryKey, TimestampMixin, TenantScopedMixin, Base):
     reception_hops: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, default=0, server_default="0"
     )
+    #: Spec 102 (0254, requisito 5.3): borradores descartados seguidos. Vuelve
+    #: a 0 al guardar una respuesta o al callar (CHECK ≥ 0).
+    discard_streak: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
 
 
 class Message(UUIDPrimaryKey, TimestampMixin, TenantScopedMixin, Base):
@@ -376,6 +413,21 @@ class Message(UUIDPrimaryKey, TimestampMixin, TenantScopedMixin, Base):
     # that took it. An inbound message has no turn until one takes it.
     origin: Mapped[str | None] = mapped_column(String(24), nullable=True)
     turn_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+    # ── Spec 102 (migración 0254) ─────────────────────────────────────────
+    #: El tipo del entrante (``MESSAGE_KINDS``). NULL en las filas antiguas y en
+    #: las salientes, que se describen por sus payloads y ``media_kind``.
+    kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    #: Sus datos estructurados (``specs/102-cuando-responder/data-model.md``).
+    #: Son del cliente final: nunca van a los registros.
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    #: La última edición aplicada y el texto que había antes.
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    previous_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: El cliente lo borró: contenido, datos y archivo vaciados.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: Por qué no tuvo respuesta del agente (``NO_REPLY_REASONS``).
+    no_reply_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class WhatsAppOptOut(UUIDPrimaryKey, TimestampMixin, TenantScopedMixin, Base):

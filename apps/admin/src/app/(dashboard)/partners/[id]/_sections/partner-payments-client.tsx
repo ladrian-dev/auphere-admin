@@ -8,6 +8,7 @@ import { Badge, Button, Input, Table, TableBody, TableCell, TableHead, TableHead
 
 import type { PartnerPaymentOut, TenantPaymentMethod } from "@/lib/backend";
 import { formatCents } from "@/lib/format";
+import { settleAction } from "@/lib/settle-action";
 
 import { creditPartnerPaymentAction, recordPartnerPaymentAction, voidPartnerPaymentAction } from "../../actions";
 
@@ -92,7 +93,7 @@ export function PartnerPaymentsClient({
     if (!paidOn) return void toast.error("Indica el día en que llegó el pago");
     setSaving(true);
     try {
-      const result = await recordPartnerPaymentAction(partnerId, {
+      const result = await settleAction(recordPartnerPaymentAction(partnerId, {
         tenant_id: tenantId,
         period_year: Number(year),
         period_month: Number(month),
@@ -101,7 +102,7 @@ export function PartnerPaymentsClient({
         reference: reference.trim() || null,
         paid_on: paidOn,
         note: note.trim() || null,
-      });
+      }));
       if (!result.ok) return void toast.error("No se pudo anotar el pago", { description: result.error });
       const credited = result.data.credited_cents;
       toast.success(
@@ -120,7 +121,7 @@ export function PartnerPaymentsClient({
   async function onVoid(paymentId: string) {
     setBusy(paymentId);
     try {
-      const result = await voidPartnerPaymentAction(partnerId, paymentId);
+      const result = await settleAction(voidPartnerPaymentAction(partnerId, paymentId));
       if (!result.ok) return void toast.error("No se pudo anular", { description: result.error });
       toast.success("Pago anulado y descontado del saldo");
       setConfirmVoid(null);
@@ -133,7 +134,7 @@ export function PartnerPaymentsClient({
   async function onCredit(paymentId: string) {
     setBusy(paymentId);
     try {
-      const result = await creditPartnerPaymentAction(partnerId, paymentId);
+      const result = await settleAction(creditPartnerPaymentAction(partnerId, paymentId));
       if (!result.ok) return void toast.error("No se pudo abonar", { description: result.error });
       toast.success("Saldo abonado");
       router.refresh();

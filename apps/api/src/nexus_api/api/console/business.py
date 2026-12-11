@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import Any, TypeVar, cast
+from typing import Any, Literal, TypeVar, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pydantic import BaseModel
@@ -749,6 +749,14 @@ async def services_view(
     created: uuid.UUID | None = None,
 ) -> ServicesOut:
     """Los servicios con su precio y su duración (también la lite)."""
+    # Spec 097 (3.2): los avisos de Reservas, con las palabras de la consola del cliente.
+    # Import tardío: Reservas lee el horario de la ficha desde este módulo.
+    from datetime import UTC, datetime
+
+    from nexus_api.services.reservations.core import load_ctx, service_warnings
+
+    ctx = await load_ctx(session, tenant_id)
+    reservas = ctx if ctx is not None and ctx.mode == "services" else None
     agents = await services_catalog.client_agents(session)
     rows = await services_catalog.agent_rows(session)
     order = {a.id: i for i, a in enumerate(agents)}
@@ -775,6 +783,14 @@ async def services_view(
                     for a in services_catalog.used_by(svc.id, agents, rows)
                 ],
                 archived=svc.archived_at is not None,
+                warnings=cast(
+                    "list[Literal['no_staff', 'does_not_fit']]",
+                    await service_warnings(
+                        session, reservas, svc, today=reservas.today(datetime.now(UTC))
+                    )
+                    if reservas is not None and svc.archived_at is None and svc.bookable
+                    else [],
+                ),
             )
         )
     currency = await services_catalog.known_currency(session, tenant_id)

@@ -24,6 +24,7 @@ import {
   FormMessage,
   Input,
 } from "@nexus/ui";
+import { settleAction } from "@/lib/settle-action";
 
 import { connectWooCommerceSetupAction } from "./setup-actions";
 
@@ -80,7 +81,7 @@ export function WooCommerceSetupDialog({
   async function onSubmit(values: WooCommerceFormValues) {
     setSubmitting(true);
     try {
-      const result = await connectWooCommerceSetupAction(tenantId, values);
+      const result = await settleAction(connectWooCommerceSetupAction(tenantId, values));
       if (!result.ok) {
         toast.error("No se pudo conectar WooCommerce", {
           description: result.error,

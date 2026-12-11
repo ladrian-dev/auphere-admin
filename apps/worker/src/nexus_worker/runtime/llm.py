@@ -57,6 +57,7 @@ from typing import Any, Final, Generic, Protocol, TypeVar, cast
 
 import structlog
 from nexus_api.core.errors import IsolationViolation
+from nexus_api.core.llm_call import current_llm_call, llm_call
 from nexus_api.core.llm_proxy import (
     apply_litellm_proxy_kwargs,
     proxy_required,
@@ -517,6 +518,9 @@ CLASSIFY_ON_ANTHROPIC: Final[dict[str, Any]] = {
 #: A forced label comes back as a tool call, whose JSON and wrapper cost more output
 #: than a bare word: with 32 a cut-off call would fall to ``fallback`` again.
 FORCED_LABEL_MAX_TOKENS: Final = 64
+#: Spec 102 (D2): ``{"label": …, "silent": …}`` is some ten tokens more than the bare
+#: label. Only when the silence is asked: with the mode ``off`` the cap is the one above.
+FORCED_SILENT_LABEL_MAX_TOKENS: Final = 96
 
 
 class EmptyClassification(RuntimeError):
@@ -550,6 +554,56 @@ def label_format(labels: Sequence[str]) -> dict[str, Any]:
             },
         },
     }
+
+
+def forces_label(model: str) -> bool:
+    """Whether the label classifier forces this model's answer (``label_format``)."""
+    return model.startswith(_FORCED_LABEL_PREFIXES)
+
+
+def silent_label_format(labels: Sequence[str]) -> dict[str, Any]:
+    """Spec 102 (D2): :func:`label_format` with ``silent`` next to the label. Both
+    required: OpenAI's strict output rejects an optional property."""
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "label",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "label": {"type": "string", "enum": list(labels)},
+                    "silent": {"type": "boolean"},
+                },
+                "required": ["label", "silent"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def silent_in(raw: str | None) -> bool:
+    """Spec 102 (4.4): ``True`` only when the forced JSON says exactly ``"silent": true``.
+    A bare word, broken JSON or any other value is ``False``: in doubt, answer."""
+    text = (raw or "").strip()
+    if not text.startswith(("{", "```")):
+        return False
+    try:
+        data = json.loads(_strip_fence(text))
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("silent") is True
+
+
+@dataclass(frozen=True)
+class Classification:
+    """Spec 102 (D2): what the label classifier gave. ``asked`` says whether the model
+    that answered was asked for ``silent`` (a forced wire, with the silence on); when it
+    was not, ``silent`` is always ``False``."""
+
+    label: str
+    silent: bool = False
+    asked: bool = False
 
 
 def label_in(raw: str | None) -> str:
@@ -847,7 +901,7 @@ class InMemoryProvider:
         the graph asks for it). No partner dimension (WP-15).
         """
         usage = {k: int(v) for k, v in dict(self.stream_usage).items()}
-        record_llm_call(model=model, role=role, duration_ms=0.0, usage=usage)
+        record_llm_call(model=model, duration_ms=0.0, usage=usage)
         return usage
 
     async def acomplete(
@@ -1849,46 +1903,52 @@ class LiteLLMProvider:
         for key, value in (extra or {}).items():
             kwargs[key] = value
 
-        started = time.perf_counter()
-        usage_counts: dict[str, int] = {}
-        try:
-            stream = await _proxied_acompletion(litellm, kwargs)
-            async for chunk in stream:
-                chunk_usage = usage_fields(chunk)
-                if any(chunk_usage.values()):
-                    usage_counts = chunk_usage
-                for choice in getattr(chunk, "choices", None) or []:
-                    delta = getattr(choice, "delta", None)
-                    if delta is None:
-                        continue
-                    thinking = getattr(delta, "thinking_blocks", None) or getattr(
-                        delta, "reasoning_content", None
-                    )
-                    if isinstance(thinking, str) and thinking:
-                        yield ("thinking", thinking)
-                    elif isinstance(thinking, list):
-                        for block in thinking:
-                            piece = (
-                                block.get("thinking") or block.get("text") or ""
-                                if isinstance(block, dict)
-                                else ""
-                            )
-                            if piece:
-                                yield ("thinking", str(piece))
-                    content = getattr(delta, "content", None)
-                    if isinstance(content, str) and content:
-                        yield ("text", content)
-        finally:
-            elapsed_ms = round((time.perf_counter() - started) * 1000)
-            await self._record_call(
-                tenant_id=tenant_id,
-                role=role,
-                model=model,
-                elapsed_ms=elapsed_ms,
-                has_tools=False,
-                usage_counts=usage_counts,
-                task=task,
-            )
+        # Spec 096: el flujo entero, en una zona sin texto (4.4).
+        with llm_call(
+            tenant_id=tenant_id, role=role, model=model, task=task, has_tools=False
+        ) as this_call:
+            started = time.perf_counter()
+            usage_counts: dict[str, int] = {}
+            this_call.attempt(model)
+            try:
+                stream = await _proxied_acompletion(litellm, kwargs)
+                async for chunk in stream:
+                    chunk_usage = usage_fields(chunk)
+                    if any(chunk_usage.values()):
+                        usage_counts = chunk_usage
+                    for choice in getattr(chunk, "choices", None) or []:
+                        delta = getattr(choice, "delta", None)
+                        if delta is None:
+                            continue
+                        thinking = getattr(delta, "thinking_blocks", None) or getattr(
+                            delta, "reasoning_content", None
+                        )
+                        if isinstance(thinking, str) and thinking:
+                            yield ("thinking", thinking)
+                        elif isinstance(thinking, list):
+                            for block in thinking:
+                                piece = (
+                                    block.get("thinking") or block.get("text") or ""
+                                    if isinstance(block, dict)
+                                    else ""
+                                )
+                                if piece:
+                                    yield ("thinking", str(piece))
+                        content = getattr(delta, "content", None)
+                        if isinstance(content, str) and content:
+                            yield ("text", content)
+                this_call.answered(model=model, usage=usage_counts)
+            finally:
+                elapsed_ms = round((time.perf_counter() - started) * 1000)
+                await self._record_call(
+                    tenant_id=tenant_id,
+                    role=role,
+                    model=model,
+                    elapsed_ms=elapsed_ms,
+                    has_tools=False,
+                    usage_counts=usage_counts,
+                    task=task,
+                )
         yield ("usage", json.dumps(usage_counts))
 
     async def astream_with_tools(
@@ -1941,46 +2001,52 @@ class LiteLLMProvider:
         for key, value in (extra or {}).items():
             kwargs[key] = value
 
-        started = time.perf_counter()
-        usage_counts: dict[str, int] = {}
-        text_parts: list[str] = []
-        thinking_blocks: list[dict[str, Any]] = []
-        # índice del proveedor → llamada a medio montar. El índice es el
-        # único identificador estable entre fragmentos: el ``id`` llega solo
-        # en el primero y el nombre puede llegar troceado.
-        pending: dict[int, dict[str, Any]] = {}
-        try:
-            stream = await _proxied_acompletion(litellm, kwargs)
-            async for chunk in stream:
-                chunk_usage = usage_fields(chunk)
-                if any(chunk_usage.values()):
-                    usage_counts = chunk_usage
-                for choice in getattr(chunk, "choices", None) or []:
-                    delta = getattr(choice, "delta", None)
-                    if delta is None:
-                        continue
-                    for piece, block in _thinking_pieces(delta):
-                        if block is not None:
-                            thinking_blocks.append(block)
-                        if piece:
-                            yield ("thinking", piece)
-                    content = getattr(delta, "content", None)
-                    if isinstance(content, str) and content:
-                        text_parts.append(content)
-                        yield ("text", content)
-                    for raw in getattr(delta, "tool_calls", None) or []:
-                        _accumulate_tool_call(pending, raw)
-        finally:
-            elapsed_ms = round((time.perf_counter() - started) * 1000)
-            await self._record_call(
-                tenant_id=tenant_id,
-                role=role,
-                model=model,
-                elapsed_ms=elapsed_ms,
-                has_tools=True,
-                usage_counts=usage_counts,
-                task=task,
-            )
+        # Spec 096: el flujo entero, en una zona sin texto (4.4).
+        with llm_call(
+            tenant_id=tenant_id, role=role, model=model, task=task, has_tools=True
+        ) as this_call:
+            started = time.perf_counter()
+            usage_counts: dict[str, int] = {}
+            text_parts: list[str] = []
+            thinking_blocks: list[dict[str, Any]] = []
+            # índice del proveedor → llamada a medio montar. El índice es el
+            # único identificador estable entre fragmentos: el ``id`` llega solo
+            # en el primero y el nombre puede llegar troceado.
+            pending: dict[int, dict[str, Any]] = {}
+            this_call.attempt(model)
+            try:
+                stream = await _proxied_acompletion(litellm, kwargs)
+                async for chunk in stream:
+                    chunk_usage = usage_fields(chunk)
+                    if any(chunk_usage.values()):
+                        usage_counts = chunk_usage
+                    for choice in getattr(chunk, "choices", None) or []:
+                        delta = getattr(choice, "delta", None)
+                        if delta is None:
+                            continue
+                        for piece, block in _thinking_pieces(delta):
+                            if block is not None:
+                                thinking_blocks.append(block)
+                            if piece:
+                                yield ("thinking", piece)
+                        content = getattr(delta, "content", None)
+                        if isinstance(content, str) and content:
+                            text_parts.append(content)
+                            yield ("text", content)
+                        for raw in getattr(delta, "tool_calls", None) or []:
+                            _accumulate_tool_call(pending, raw)
+                this_call.answered(model=model, usage=usage_counts)
+            finally:
+                elapsed_ms = round((time.perf_counter() - started) * 1000)
+                await self._record_call(
+                    tenant_id=tenant_id,
+                    role=role,
+                    model=model,
+                    elapsed_ms=elapsed_ms,
+                    has_tools=True,
+                    usage_counts=usage_counts,
+                    task=task,
+                )
 
         emitted = [_finish_tool_call(c) for _idx, c in sorted(pending.items())]
         for call in emitted:
@@ -2014,27 +2080,26 @@ class LiteLLMProvider:
     ) -> None:
         """Telemetry + metering of one provider invocation.
 
-        Shared by the buffered and the streaming path. One INFO event here
-        gives the whole latency picture — where turn time goes and whether
-        the Anthropic prompt cache is actually hitting (``cache_read`` > 0;
-        if it is always zero, caching is not working and that alone
-        explains slow turns).
+        Shared by the buffered and the streaming path. The closing event
+        ``llm.call_complete`` is no longer written here, once per attempt:
+        spec 096 writes it once per logical call, from ``llm_call``. What
+        this attempt reported (the real provider, its tokens — ``cache_read``
+        > 0 says the prompt cache hit — and whether it carried tools) goes to
+        that open call.
         """
         hop = current_hop()
         deployment = hop.deployment if hop is not None else None
-        log.info(
-            "llm.call_complete",
-            tenant_id=str(tenant_id),
-            role=role,
-            task=task,
-            model=model,
-            elapsed_ms=elapsed_ms,
-            has_tools=has_tools,
-            **usage_counts,
-        )
+        call = current_llm_call()
+        if call is not None:
+            call.served(
+                provider=deployment.provider if deployment is not None else provider_of(model),
+                usage=usage_counts,
+                has_tools=has_tools,
+                task=task,
+            )
         # WP-05: llm_call_ms + llm_tokens_total (the cache-read ratio panel
         # derives from these counters). Never raises.
-        record_llm_call(model=model, role=role, duration_ms=elapsed_ms, usage=usage_counts)
+        record_llm_call(model=model, duration_ms=elapsed_ms, usage=usage_counts)
         # WP-17: los mismos tokens, pero para FACTURAR. Las métricas de
         # arriba son agregados de observabilidad; esto es el hecho contable
         # por tenant. Mismo sitio porque es el único por el que pasan todas
@@ -2137,64 +2202,64 @@ class LLMRouter:
         Returns the first success; raises the last exception only when
         every model and retry has failed.
         """
-        last_exc: Exception | None = None
-        #: El último error del modelo anterior: por qué la cadena siguió (T042).
-        left_because: Exception | None = None
-        for model in models:
-            if last_exc is not None:
-                left_because = last_exc
-            for attempt in range(_MAX_ATTEMPTS_PER_MODEL):
-                # Spec 047 (40.10): every attempt is a call against the turn's
-                # ceiling, when C3 has set one. Outside the ``try``: reaching the
-                # limit is not a model failure to fall back from.
-                budget = current_turn_budget()
-                if budget is not None:
-                    budget.before_call()
-                try:
-                    value = await invoke(model)
-                except Exception as exc:
-                    last_exc = exc
-                    fast_retry = _is_fast_retry_error(exc)
-                    log.warning(
-                        "llm.attempt_failed",
-                        tenant_id=str(tenant_id),
-                        role=role,
-                        model=model,
-                        attempt=attempt,
-                        error=str(exc),
-                        fast_retry=fast_retry,
-                        **_error_classes(exc),
-                    )
-                    if isinstance(exc, ProviderRefused):
-                        # Spec 065 (requisito 4.4): a refusal is not retried on the same
-                        # model; the chain goes on to the reserve.
-                        break
-                    # A dead pooled socket fails in ~1ms; retry it on a fresh
-                    # connection immediately instead of paying the backoff.
-                    # Everything else (rate limits, …) still backs off.
-                    if attempt + 1 < _MAX_ATTEMPTS_PER_MODEL and not fast_retry:
-                        await asyncio.sleep(_RETRY_BACKOFF_S * (attempt + 1))
-                    continue
-                if isinstance(value, LLMResponse):
-                    # Spec 065 (T042): the model that answered, not the one that was asked,
-                    # and why the chain moved past the first one.
-                    fell_back = model != models[0]
-                    served = dataclasses.replace(
-                        value,
-                        model=model,
-                        fell_back=fell_back,
-                        fallback_reason=fallback_reason(left_because) if fell_back else None,
-                    )
-                    return cast(_T, served)
-                return value
-        assert last_exc is not None  # the loop ran at least once
-        log.error(
-            "llm.all_attempts_exhausted",
-            tenant_id=str(tenant_id),
-            role=role,
-            models=list(models),
-        )
-        raise last_exc
+        # Spec 096: la llamada lógica entera, en una zona sin texto (4.4).
+        with llm_call(tenant_id=tenant_id, role=role, model=models[0], chain=True) as call:
+            last_exc: Exception | None = None
+            #: El último error del modelo anterior: por qué la cadena siguió (T042).
+            left_because: Exception | None = None
+            for model in models:
+                if last_exc is not None:
+                    left_because = last_exc
+                for attempt in range(_MAX_ATTEMPTS_PER_MODEL):
+                    # Spec 047 (40.10): every attempt is a call against the turn's
+                    # ceiling, when C3 has set one. Outside the ``try``: reaching the
+                    # limit is not a model failure to fall back from.
+                    budget = current_turn_budget()
+                    if budget is not None:
+                        budget.before_call()
+                    call.attempt(model)
+                    try:
+                        value = await invoke(model)
+                    except Exception as exc:
+                        last_exc = exc
+                        fast_retry = _is_fast_retry_error(exc)
+                        log.warning(
+                            "llm.attempt_failed",
+                            tenant_id=str(tenant_id),
+                            role=role,
+                            model=model,
+                            attempt=attempt,
+                            error=exc,
+                            fast_retry=fast_retry,
+                            **_error_classes(exc),
+                        )
+                        if isinstance(exc, ProviderRefused):
+                            # Spec 065 (requisito 4.4): a refusal is not retried on the same
+                            # model; the chain goes on to the reserve.
+                            break
+                        # A dead pooled socket fails in ~1ms; retry it on a fresh
+                        # connection immediately instead of paying the backoff.
+                        # Everything else (rate limits, …) still backs off.
+                        if attempt + 1 < _MAX_ATTEMPTS_PER_MODEL and not fast_retry:
+                            await asyncio.sleep(_RETRY_BACKOFF_S * (attempt + 1))
+                        continue
+                    if isinstance(value, LLMResponse):
+                        # Spec 065 (T042): the model that answered, not the one that was asked,
+                        # and why the chain moved past the first one.
+                        fell_back = model != models[0]
+                        served = dataclasses.replace(
+                            value,
+                            model=model,
+                            fell_back=fell_back,
+                            fallback_reason=fallback_reason(left_because) if fell_back else None,
+                        )
+                        call.answered(model=model)
+                        return cast(_T, served)
+                    call.answered(model=model)
+                    return value
+            assert last_exc is not None  # the loop ran at least once
+            # Spec 096: ``llm_call`` cierra la llamada como ``exhausted``.
+            raise last_exc
 
     def _model_chain(self, primary: str, extra: Sequence[str] = ()) -> tuple[str, ...]:
         """Primary model, then the tenant's own fallbacks (WP-19), then the
@@ -2221,29 +2286,55 @@ class LLMRouter:
         carries one comes back as that bare label, spelt as in ``labels``. Anything else
         comes back as the model wrote it, for the caller to fall back on: the chain is not
         walked again for it (an empty reply still is, :class:`EmptyClassification`)."""
+        classified = await self.classify_turn(
+            tenant_id=tenant_id, messages=messages, models=models, labels=labels
+        )
+        return classified.label
 
-        async def invoke(model: str) -> str:
+    async def classify_turn(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        messages: list[dict[str, str]],
+        models: Sequence[str] = (),
+        labels: Sequence[str] = (),
+        silence: bool = False,
+        silence_messages: list[dict[str, str]] | None = None,
+    ) -> Classification:
+        """:meth:`classify`, and spec 102 (D2): with ``silence``, a forced wire is asked
+        for ``{"label", "silent"}`` in the same call, with ``silence_messages`` (the
+        prompt with the closing rule) when given. Without it, the request is the one of
+        :meth:`classify` byte for byte. A model that cannot be forced is never asked and
+        never silent, and gets ``messages``, today's request, also in a mixed chain."""
+
+        async def invoke(model: str) -> Classification:
             extra: dict[str, Any] = {}
             # Requisito 69: una palabra. Solo aquí, en la etiqueta suelta: el tipado y el
             # sector usan el mismo rol y necesitan más salida.
             if model.startswith("anthropic/"):
                 extra.update(CLASSIFY_ON_ANTHROPIC)
+            asked = bool(silence and labels and forces_label(model))
             if labels and model.startswith(_FORCED_LABEL_PREFIXES):
-                extra["response_format"] = label_format(labels)
+                extra["response_format"] = (
+                    silent_label_format(labels) if asked else label_format(labels)
+                )
                 if "max_tokens" in extra:
-                    extra["max_tokens"] = FORCED_LABEL_MAX_TOKENS
+                    extra["max_tokens"] = (
+                        FORCED_SILENT_LABEL_MAX_TOKENS if asked else FORCED_LABEL_MAX_TOKENS
+                    )
             options: dict[str, Any] = {"extra": extra} if extra else {}
             text = await self.provider.acomplete(
                 tenant_id=tenant_id,
                 role="classify",
                 model=model,
-                messages=messages,
+                messages=silence_messages if asked and silence_messages is not None else messages,
                 **options,
             )
             if not text.strip():
                 raise EmptyClassification(model)
             label = label_in(text)
-            return next((known for known in labels if known.lower() == label), text)
+            known = next((k for k in labels if k.lower() == label), text)
+            return Classification(label=known, silent=asked and silent_in(text), asked=asked)
 
         chain = [self.classify_model, self.classify_fallback]
         return await self._call_with_resilience(
@@ -2451,93 +2542,103 @@ class LLMRouter:
         ledger_token = _current_ledger.set(ledger)
         cooled: list[str] = []
         backoff = _RETRY_BACKOFF_S if self.retry_backoff_s is None else self.retry_backoff_s
-        try:
-            if not decision.chain:
-                raise NoModelAvailable(decision)
-            for deployment in decision.chain:
-                if self.cooldowns.is_cool(deployment.key):
-                    continue
-                hop = RouteHop(
-                    task=decision.task,
-                    deployment=deployment,
-                    decision_id=decision.id,
-                    reasoning=decision.reasoning,
-                    cache_key=decision.cache_key,
-                    response_schema=response_schema,
-                    schema_name=schema_name,
-                )
-                failure: Exception | None = None
-                for attempt in range(_MAX_ATTEMPTS_PER_MODEL):
-                    budget = current_turn_budget()
-                    if budget is not None:
-                        budget.before_call()
-                    try:
-                        with routed(hop):
-                            value = await invoke(deployment.key)
-                    except (UnknownRetention, RetentionNotGuaranteed) as exc:
-                        # A catalog error, not a provider one: never retried,
-                        # never cooled, and the next alternative has its own rule.
-                        log.error(
-                            "llm.retention_refused",
+        # Spec 096: la llamada lógica entera, en una zona sin texto (4.4).
+        with llm_call(
+            tenant_id=tenant_id,
+            role=decision.task,
+            model=decision.chosen or "",
+            task=decision.task,
+            chain=True,
+        ) as call:
+            try:
+                if not decision.chain:
+                    raise NoModelAvailable(decision)
+                for deployment in decision.chain:
+                    if self.cooldowns.is_cool(deployment.key):
+                        continue
+                    hop = RouteHop(
+                        task=decision.task,
+                        deployment=deployment,
+                        decision_id=decision.id,
+                        reasoning=decision.reasoning,
+                        cache_key=decision.cache_key,
+                        response_schema=response_schema,
+                        schema_name=schema_name,
+                    )
+                    failure: Exception | None = None
+                    for attempt in range(_MAX_ATTEMPTS_PER_MODEL):
+                        budget = current_turn_budget()
+                        if budget is not None:
+                            budget.before_call()
+                        call.attempt(deployment.key)
+                        try:
+                            with routed(hop):
+                                value = await invoke(deployment.key)
+                        except (UnknownRetention, RetentionNotGuaranteed) as exc:
+                            # A catalog error, not a provider one: never retried,
+                            # never cooled, and the next alternative has its own rule.
+                            log.error(
+                                "llm.retention_refused",
+                                tenant_id=str(tenant_id),
+                                deployment=deployment.key,
+                                error=exc,
+                            )
+                            failure = exc
+                            break
+                        except Exception as exc:
+                            failure = exc
+                            fast = _is_fast_retry_error(exc)
+                            log.warning(
+                                "llm.attempt_failed",
+                                tenant_id=str(tenant_id),
+                                role=decision.task,
+                                model=deployment.key,
+                                attempt=attempt,
+                                error=exc,
+                                fast_retry=fast,
+                                **_error_classes(exc),
+                            )
+                            if attempt + 1 < _MAX_ATTEMPTS_PER_MODEL and not fast:
+                                await asyncio.sleep(backoff * (attempt + 1))
+                        else:
+                            latency_ms = round((time.perf_counter() - started) * 1000)
+                            self._log_decision(
+                                decision,
+                                served=deployment.key,
+                                latency_ms=latency_ms,
+                                cost_micros=ledger.cost_micros,
+                            )
+                            call.answered(model=deployment.key)
+                            return RoutedCall(
+                                value=value,
+                                decision=decision,
+                                served=deployment.key,
+                                fallback_used=deployment.key != decision.chosen,
+                                cooled=tuple(cooled),
+                                latency_ms=latency_ms,
+                                cost_micros=ledger.cost_micros,
+                            )
+                    if failure is not None and _is_provider_failure(failure):
+                        seconds = deployment.capabilities.cooldown_s
+                        self.cooldowns.cool(deployment.key, seconds)
+                        cooled.append(deployment.key)
+                        log.warning(
+                            "llm.cooldown",
                             tenant_id=str(tenant_id),
                             deployment=deployment.key,
-                            error=str(exc),
+                            seconds=seconds,
                         )
-                        failure = exc
-                        break
-                    except Exception as exc:
-                        failure = exc
-                        fast = _is_fast_retry_error(exc)
-                        log.warning(
-                            "llm.attempt_failed",
-                            tenant_id=str(tenant_id),
-                            role=decision.task,
-                            model=deployment.key,
-                            attempt=attempt,
-                            error=str(exc),
-                            fast_retry=fast,
-                            **_error_classes(exc),
-                        )
-                        if attempt + 1 < _MAX_ATTEMPTS_PER_MODEL and not fast:
-                            await asyncio.sleep(backoff * (attempt + 1))
-                    else:
-                        latency_ms = round((time.perf_counter() - started) * 1000)
-                        self._log_decision(
-                            decision,
-                            served=deployment.key,
-                            latency_ms=latency_ms,
-                            cost_micros=ledger.cost_micros,
-                        )
-                        return RoutedCall(
-                            value=value,
-                            decision=decision,
-                            served=deployment.key,
-                            fallback_used=deployment.key != decision.chosen,
-                            cooled=tuple(cooled),
-                            latency_ms=latency_ms,
-                            cost_micros=ledger.cost_micros,
-                        )
-                if failure is not None and _is_provider_failure(failure):
-                    seconds = deployment.capabilities.cooldown_s
-                    self.cooldowns.cool(deployment.key, seconds)
-                    cooled.append(deployment.key)
-                    log.warning(
-                        "llm.cooldown",
-                        tenant_id=str(tenant_id),
-                        deployment=deployment.key,
-                        seconds=seconds,
-                    )
-            raise ProviderChainExhausted(decision)
-        except BaseException:
-            self._log_decision(
-                decision,
-                served=None,
-                latency_ms=round((time.perf_counter() - started) * 1000),
-                cost_micros=ledger.cost_micros,
-            )
-            raise
-        finally:
-            _current_ledger.reset(ledger_token)
+                raise ProviderChainExhausted(decision)
+            except BaseException:
+                self._log_decision(
+                    decision,
+                    served=None,
+                    latency_ms=round((time.perf_counter() - started) * 1000),
+                    cost_micros=ledger.cost_micros,
+                )
+                raise
+            finally:
+                _current_ledger.reset(ledger_token)
 
     @staticmethod
     def _log_decision(
@@ -2591,7 +2692,7 @@ class LLMRouter:
                 role=role,
                 primary_model=primary_model,
                 fallback_model=self.fallback_model,
-                error=str(exc),
+                error=exc,
             )
             text = await self.provider.acomplete(
                 tenant_id=tenant_id,
@@ -2636,6 +2737,7 @@ __all__ = [
     "ROUTE_DECISION_EVENT",
     "SERVED_BY_KEY",
     "TASK_BY_ROLE",
+    "Classification",
     "Completion",
     "CooldownBook",
     "InMemoryProvider",
@@ -2660,12 +2762,15 @@ __all__ = [
     "current_hop",
     "default_context_management_from_env",
     "fallback_reason",
+    "forces_label",
     "label_format",
     "label_in",
     "litellm_kwargs_contract",
     "messages_for",
     "respond_hop_extra",
     "routed",
+    "silent_in",
+    "silent_label_format",
     "supports_json_object",
     "task_for_call",
 ]

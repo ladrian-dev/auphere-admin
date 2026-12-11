@@ -8,6 +8,7 @@ import { Button, Checkbox, Dialog, DialogContent, DialogDescription, DialogFoote
 import { createBookingAction, moveBookingAction, serviceSlotsAction } from "@/app/(console)/reservas/actions";
 import { useDiscardGuard } from "@/components/use-discard-guard";
 import type { Booking } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { ContactField, useContactChoice } from "../contact-field";
 import { useReservas, useWords, type NewPrefill } from "../context";
@@ -64,7 +65,7 @@ export function ServicesBookingDialog({
 
   const slots = useActionLoad(
     serviceId && date ? `${serviceId}|${staffId}|${date}|${booking?.id ?? ""}|${reload}` : null,
-    () => serviceSlotsAction({ date, service_id: serviceId, staff_id: staffId || undefined, exclude: booking?.id }),
+    () => settleAction(serviceSlotsAction({ date, service_id: serviceId, staff_id: staffId || undefined, exclude: booking?.id })),
   );
 
   const times = slots.kind === "ok" ? slots.data.slots : [];
@@ -98,14 +99,14 @@ export function ServicesBookingDialog({
     setBusy(true);
     try {
       const res = booking
-        ? await moveBookingAction({
+        ? await settleAction(moveBookingAction({
             id: booking.id,
             version: booking.version,
             date,
             time,
             staff_id: staffFor,
             notify: !!booking.contact.phone && notify,
-          })
+          }))
         : await (() => {
             const payload = {
               date,
@@ -117,7 +118,7 @@ export function ServicesBookingDialog({
               join_waitlist: settings.waitlist.enabled && joinWaitlist,
               notify: true,
             };
-            return createBookingAction({ ...payload, idempotencyKey: key.take(payload) });
+            return settleAction(createBookingAction({ ...payload, idempotencyKey: key.take(payload) }));
           })();
       if (res.ok) {
         key.done();

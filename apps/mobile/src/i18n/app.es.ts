@@ -15,6 +15,7 @@ import { v13ReservasEs } from "./v13-reservas.es";
 import { v13ConsumoEs } from "./v13-consumo.es";
 import { v13EntrarEs } from "./v13-entrar.es";
 import { demoEs } from "./demo.es";
+import { formatosEs } from "./formatos.es";
 
 export const appEs = {
   ...reservasEs,
@@ -26,6 +27,7 @@ export const appEs = {
   ...v13InicioEs,
   ...v13BandejaEs,
   ...demoEs,
+  ...formatosEs,
   ...v13ReservasEs,
   ...v13ConsumoEs,
   ...v13EntrarEs,

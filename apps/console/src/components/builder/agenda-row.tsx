@@ -27,6 +27,7 @@ import type { ConnectorTools } from "@/lib/backend/agent-connectors-types";
 import type { AgendaBody, AgentAgenda, ReservasChoice } from "@/lib/backend/agenda-types";
 import type { CapabilityUpdated } from "@/lib/backend/capabilities";
 import type { CapacityKind, ReservasMode } from "@/lib/backend/client-access";
+import { settleAction } from "@/lib/settle-action";
 
 import { completedByClient, notReady, notReadyReasons, proposalFailed, proposalRunning, reasonKey, reasonLink, rowStatus } from "./agenda-model";
 import { POLL_FIRST_MS, nextDelay, sleep, type Result } from "./builder-model";
@@ -41,10 +42,10 @@ export type AgendaActions = {
 };
 
 const SERVER_ACTIONS: AgendaActions = {
-  load: (body) => agentAgendaAction(body),
-  set: (body) => setAgentAgendaAction(body),
-  tools: (body) => agendaToolsAction(body),
-  setTool: (body) => setConnectorToolAction(body),
+  load: (body) => settleAction(agentAgendaAction(body)),
+  set: (body) => settleAction(setAgentAgendaAction(body)),
+  tools: (body) => settleAction(agendaToolsAction(body)),
+  setTool: (body) => settleAction(setConnectorToolAction(body)),
 };
 
 /** Los códigos que la API da al cambiar la agenda (`console-api.md` §4), dichos con palabras. */

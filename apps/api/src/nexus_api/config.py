@@ -3,13 +3,22 @@ from datetime import date
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The dev/test default Fernet key (see ``fernet_key`` below). Hoisted to a
 # module constant so the production secret guard can compare against it
 # without duplicating the literal.
 _DEV_FERNET_KEY = "RQ8j4zYQ3W3ofSt7pUJoKxTYwhZ8JkRdJ-T_Wc1G3xs="
+#: Spec 096 (criterio 1.6): la clave del seudónimo de los logs fuera de staging
+#: y producción. Está en este repositorio, así que con ella el seudónimo se
+#: invierte calculando el de cada teléfono posible: staging y prod no arrancan
+#: con ella.
+DEV_LOG_PSEUDONYM_KEY = "dev-log-pseudonym-key-change-me"
+#: Los entornos que no arrancan sin una clave propia. Lista explícita, no
+#: ``is_prod`` ni ``is_dev``: staging es ``is_dev``, y la tubería arranca con
+#: ``ci`` y la clave de desarrollo (research R3).
+_PSEUDONYM_KEY_ENVIRONMENTS = frozenset({"staging", "production", "prod"})
 
 
 #: Spec 050 (3.6): when Meta stops serving each Graph version
@@ -44,6 +53,10 @@ class Settings(BaseSettings):
 
     environment: str = "dev"
     log_level: str = "INFO"
+    # Spec 096: la clave del HMAC que sustituye el identificador del cliente
+    # final en los logs (``NEXUS_LOG_PSEUDONYM_KEY``, secreto
+    # ``nexus/<ws>/log-pseudonym``). Ver ``_require_log_pseudonym_key``.
+    log_pseudonym_key: str = DEV_LOG_PSEUDONYM_KEY
 
     # ── WP-01 (plataforma v2, Fase 0): OTLP export ──────────────────────────
     # Master switch for shipping traces/metrics out of the process. Endpoint,
@@ -52,6 +65,20 @@ class Settings(BaseSettings):
     # OTEL_TRACES_SAMPLER=parentbased_traceidratio, OTEL_TRACES_SAMPLER_ARG).
     # Default OFF per execution rule 5 — flipped per environment.
     otel_enabled: bool = False
+
+    # ── Spec 099 (criterios 5.4 y 10.1): métricas de la app a Datadog ───────
+    # Con ``datadog_metrics`` el exportador OTLP apunta a la entrada de Datadog
+    # EU1 en vez de al sidecar. La clave llega por un secreto de ECS
+    # (``nexus/<ws>/datadog``, campo ``DD_API_KEY``) y es un ``SecretStr``: ni
+    # ``repr`` ni un log la escriben. Apagado por defecto: staging solo lo
+    # enciende durante la verificación de 7 días.
+    datadog_metrics: bool = False
+    datadog_api_key: SecretStr | None = None
+
+    # Spec 099 (historia 4): las métricas del autoescalado, directas a
+    # CloudWatch (``Nexus/Scaling``). Solo lo encienden las tareas de ``runner``
+    # y ``egress`` en AWS; en desarrollo y en las pruebas no sale nada.
+    scaling_metrics: bool = False
 
     database_url: str = "postgresql+asyncpg://nexus:nexus@localhost:5433/nexus"
 
@@ -879,11 +906,35 @@ class Settings(BaseSettings):
         # sin recibos ni avisos sin que nada lo dijera.
         if self.email_delivery in {"log", "access"}:
             offenders.append("NEXUS_EMAIL_DELIVERY")
+        # Spec 096 (criterio 1.6). También lo mira ``_require_log_pseudonym_key``,
+        # que cubre staging; aquí entra en la lista para que el error la nombre
+        # junto a las demás.
+        if self._log_pseudonym_key_missing:
+            offenders.append("NEXUS_LOG_PSEUDONYM_KEY")
         if offenders:
             raise ValueError(
                 "Refusing to boot in production with dev placeholder secrets: "
                 + ", ".join(offenders)
                 + ". Set them via Doppler/env before deploying."
+            )
+        return self
+
+    @property
+    def _log_pseudonym_key_missing(self) -> bool:
+        key = self.log_pseudonym_key.strip()
+        return not key or key == DEV_LOG_PSEUDONYM_KEY
+
+    @model_validator(mode="after")
+    def _require_log_pseudonym_key(self) -> "Settings":
+        """Spec 096, criterio 1.6: staging y producción no arrancan sin su clave
+        del seudónimo, ni con la de desarrollo. Con la de este repositorio, el
+        seudónimo de un teléfono se deshace probando todos los números."""
+        if self.environment.strip().lower() not in _PSEUDONYM_KEY_ENVIRONMENTS:
+            return self
+        if self._log_pseudonym_key_missing:
+            raise ValueError(
+                f"Refusing to boot in {self.environment} without its own log pseudonym key: "
+                "set NEXUS_LOG_PSEUDONYM_KEY (secret nexus/<ws>/log-pseudonym)."
             )
         return self
 

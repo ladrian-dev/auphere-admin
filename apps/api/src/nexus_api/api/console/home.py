@@ -157,9 +157,9 @@ async def home(
                         session, principal.partner, used=units, now=now
                     )
                 except Exception as exc:
-                    log.warning("console_home.alerts_eval_failed", error=str(exc))
+                    log.warning("console_home.alerts_eval_failed", error=exc)
         except Exception as exc:
-            log.warning("console_home.usage_failed", error=str(exc))
+            log.warning("console_home.usage_failed", error=exc)
             errors.append("usage_units")
 
     # ── per-tenant snapshots: conversations + incidents ────────────────
@@ -241,7 +241,7 @@ async def home(
             to_review = HomeToReviewOut.model_validate(asdict(review_block(client_rows, snapshots)))
             trend = HomeTrendOut.model_validate(asdict(trend_block(client_rows, snapshots, today)))
         except Exception as exc:
-            log.warning("console_home.blocks_failed", error=str(exc))
+            log.warning("console_home.blocks_failed", error=exc)
             errors.append("attention")
     if "usage:read" in perms:
         burn: dict[uuid.UUID | None, int] = {}
@@ -268,7 +268,7 @@ async def home(
                     clients_ok=attention.clients_ok,
                 )
         except Exception as exc:
-            log.warning("console_home.credit_failed", error=str(exc))
+            log.warning("console_home.credit_failed", error=exc)
             errors.append("credit")
         try:
             # The same days of last month, so the change compares like with like.
@@ -289,7 +289,7 @@ async def home(
                 )
             )
         except Exception as exc:
-            log.warning("console_home.spend_failed", error=str(exc))
+            log.warning("console_home.spend_failed", error=exc)
             errors.append("spend")
 
     # ── pending actions (platform tables) ──────────────────────────────
@@ -349,7 +349,7 @@ async def home(
                     )
         pending = HomePendingOut(count=sum(i.count for i in items), items=items)
     except Exception as exc:
-        log.warning("console_home.pending_failed", error=str(exc))
+        log.warning("console_home.pending_failed", error=exc)
         errors.append("pending_actions")
 
     # ── spec 047: el Panel de la consola nueva (requisito 48) ───────────

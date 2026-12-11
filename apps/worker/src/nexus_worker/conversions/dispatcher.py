@@ -21,6 +21,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.services import ad_conversion_dispatch as dispatch
@@ -72,7 +73,7 @@ async def deliver(out: Outgoing, client: MetaClient) -> Outcome:
         log.warning(
             "ad_conversion.deliver_unexpected",
             tenant_id=str(out.tenant_id),
-            error=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         return Outcome("retry", "unexpected")
     return Outcome("sent")
@@ -80,6 +81,12 @@ async def deliver(out: Outgoing, client: MetaClient) -> Outcome:
 
 async def drain_tenant(tenant_id: uuid.UUID, *, send: Send | None = None) -> int:
     """Un tenant: reservar, enviar, anotar. Devuelve cuántos eventos intentó."""
+    # Spec 096 (2.1): toda línea de la tanda de un negocio lleva su negocio.
+    with tenant_log_scope(tenant_id):
+        return await _drain(tenant_id, send=send)
+
+
+async def _drain(tenant_id: uuid.UUID, *, send: Send | None) -> int:
     sm = get_sessionmaker()
     async with sm() as session, tenant_scoped_session(session, tenant_id):
         outgoing = await dispatch.claim(session)
@@ -126,7 +133,7 @@ async def run_conversion_dispatcher(
                 log.error(
                     "ad_conversion.dispatcher.drain_failed",
                     tenant_id=str(tid),
-                    error=type(exc).__name__,
+                    error_kind=type(exc).__name__,
                 )
 
     while not stop.is_set():
@@ -138,7 +145,7 @@ async def run_conversion_dispatcher(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("ad_conversion.dispatcher.tick_failed", error=type(exc).__name__)
+            log.error("ad_conversion.dispatcher.tick_failed", error_kind=type(exc).__name__)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick)
     log.info("ad_conversion.dispatcher.stopped")

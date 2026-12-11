@@ -224,7 +224,7 @@ def _pdf_to_text(data: bytes) -> str:
         reader = PdfReader(io.BytesIO(data))
         pages = [page.extract_text() or "" for page in reader.pages]
     except Exception as exc:
-        log.info("knowledge.pdf_parse_failed", error=type(exc).__name__)
+        log.info("knowledge.pdf_parse_failed", error_kind=type(exc).__name__)
         raise IndexingError(KnowledgeErrorCode.UNSUPPORTED_TYPE) from exc
     return clean_text("\n\n".join(pages))
 
@@ -314,7 +314,7 @@ async def fetch_url(
             else:
                 raise IndexingError(KnowledgeErrorCode.FETCH_FAILED)
         except httpx.HTTPError as exc:
-            log.info("knowledge.fetch_failed", error=type(exc).__name__)
+            log.info("knowledge.fetch_failed", error_kind=type(exc).__name__)
             raise IndexingError(KnowledgeErrorCode.FETCH_FAILED) from exc
         assert resp is not None
         url = current

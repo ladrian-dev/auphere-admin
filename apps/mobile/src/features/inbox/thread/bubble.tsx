@@ -1,5 +1,4 @@
-import { Image } from "expo-image";
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 
@@ -13,14 +12,20 @@ import { Icon, icons, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 
 import { eventText, isMe, whoOf } from "../model";
-import { mediaHeaders, mediaUrl } from "./media";
-
-const MEDIA_ICON: Record<string, IconName> = {
-  image: icons.image,
-  document: icons.document,
-  audio: icons.audio,
-  video: icons.video,
-};
+import {
+  bodyWords,
+  BubbleActionsProvider,
+  ChangeLine,
+  InsetProvider,
+  isDeleted,
+  MessageBody,
+  NoReplyLine,
+  QuoteBlock,
+  quoteWords,
+  ReactionPills,
+  reactionWords,
+  useBubbleActions,
+} from "./formats";
 
 const DELIVERY: Record<string, MessageKey> = {
   pending: "inbox.delivery.pending",
@@ -50,14 +55,16 @@ export type Pending = {
  * Spec 069 (design §4.4): the agent's answer in its mint bubble under its
  * name, from the data; this person's in the primary green; the contact's on
  * the card. A failed one keeps a light ground so its reason reads.
+ * `inset` is the ground of a card or a file's box inside it (spec 103).
  */
-type Look = { bg: keyof Palette; border: keyof Palette; text: keyof Palette; meta: keyof Palette };
-const LOOK: Record<"contact" | "agent" | "mine" | "team" | "failed", Look> = {
-  contact: { bg: "card", border: "border", text: "foreground", meta: "mutedForeground" },
-  agent: { bg: "bubbleAgent", border: "highlightSoft", text: "foreground", meta: "mutedForeground" },
-  mine: { bg: "primary", border: "primary", text: "primaryForeground", meta: "primaryForeground" },
-  team: { bg: "secondary", border: "secondary", text: "foreground", meta: "mutedForeground" },
-  failed: { bg: "dangerBg", border: "danger", text: "foreground", meta: "dangerText" },
+type Look = { bg: keyof Palette; border: keyof Palette; text: keyof Palette; meta: keyof Palette; inset: keyof Palette };
+export const LOOK: Record<"contact" | "agent" | "mine" | "team" | "failed", Look> = {
+  contact: { bg: "card", border: "border", text: "foreground", meta: "mutedForeground", inset: "borderSoft" },
+  // T037: on the agent's mint the quiet ground left a card's quiet line at 3.96:1 in dark; the card keeps it at 6.5:1.
+  agent: { bg: "bubbleAgent", border: "highlightSoft", text: "foreground", meta: "mutedForeground", inset: "card" },
+  mine: { bg: "primary", border: "primary", text: "primaryForeground", meta: "primaryForeground", inset: "borderSoft" },
+  team: { bg: "secondary", border: "secondary", text: "foreground", meta: "mutedForeground", inset: "borderSoft" },
+  failed: { bg: "dangerBg", border: "danger", text: "foreground", meta: "dangerText", inset: "borderSoft" },
 };
 export const MessageBubble = memo(function MessageBubble({
   item,
@@ -77,9 +84,30 @@ export const MessageBubble = memo(function MessageBubble({
   onCorrect?: (messageId: string) => void;
 }) {
   const { colors, radius } = useTheme();
+  // Spec 103 (7.2): what the formats inside let you do, as the bubble's accessibility actions.
+  const { actions, register } = useBubbleActions();
   const out = item.direction === "outbound";
+  const time = instantTime(item.at, biz, locale);
+
+  // Spec 103 (D3): the rows of a change are not bubbles. A reaction sits on its message and its row
+  // only says why the agent did not answer; an edit or a deletion of WhatsApp is a quiet line.
+  if (item.format === "reaction") {
+    return (
+      <View style={[styles.line, out ? styles.right : styles.left]}>
+        <NoReplyLine reason={item.no_reply_reason} side={out ? "end" : "start"} t={t} />
+      </View>
+    );
+  }
+  if (item.format === "edit" || item.format === "delete") {
+    return (
+      <View style={[styles.line, styles.left, styles.change]}>
+        <ChangeLine text={`${item.format === "edit" ? t("inbox.format.edit") : t("inbox.format.delete")} · ${time}`} />
+        <NoReplyLine reason={item.no_reply_reason} side="start" t={t} />
+      </View>
+    );
+  }
+
   const who = out ? whoOf(item.author, t) : null;
-  const media = item.media ?? null;
   const delivery = item.delivery ?? null;
   const status =
     delivery === "failed"
@@ -91,10 +119,22 @@ export const MessageBubble = memo(function MessageBubble({
       : delivery && DELIVERY[delivery]
         ? t(DELIVERY[delivery])
         : null;
-  const time = instantTime(item.at, biz, locale);
+  // Decision 2: emptied, and it says so once — not with the API's sentence as well, nor what it answered.
+  const deleted = isDeleted(item);
+  const edited = Boolean(item.edited) && !deleted;
+  const reactions = item.reactions ?? [];
   // «9:15 p. m.» before the next part keeps one stop (spec 091).
   const spoken = oneFullStop(
-    [who ?? t("inbox.who.contact"), item.text, media ? t(`inbox.media.${media.kind ?? "document"}` as "inbox.media.document") : null, time, status]
+    [
+      who ?? t("inbox.who.contact"),
+      item.quote && !deleted ? t("app.inbox.quote.said", { text: quoteWords(item.quote, t) }) : null,
+      ...(deleted ? [t("inbox.message.unsent")] : bodyWords(item, t, locale)),
+      item.opted_out ? t("inbox.message.opted_out") : null,
+      reactionWords(reactions, t),
+      time,
+      edited ? t("inbox.message.edited") : null,
+      status,
+    ]
       .filter(Boolean)
       .join(". "),
   );
@@ -108,6 +148,9 @@ export const MessageBubble = memo(function MessageBubble({
       <View
         accessible
         accessibilityLabel={spoken}
+        accessibilityActions={actions.length ? actions.map(({ name, label }) => ({ name, label })) : undefined}
+        onAccessibilityAction={actions.length ? (e) => actions.find((a) => a.name === e.nativeEvent.actionName)?.run() : undefined}
+        testID="message-bubble"
         style={[
           styles.bubble,
           styles.inColumn,
@@ -119,6 +162,8 @@ export const MessageBubble = memo(function MessageBubble({
           out ? { borderBottomRightRadius: radius.sm } : { borderBottomLeftRadius: radius.sm },
         ]}
       >
+        <BubbleActionsProvider value={register}>
+        <InsetProvider value={look.inset}>
         {who && !mine ? (
           <View style={styles.who}>
             {agent ? <Icon name={icons.bot} size={14} tone="highlightInk" /> : null}
@@ -127,30 +172,23 @@ export const MessageBubble = memo(function MessageBubble({
             </Text>
           </View>
         ) : null}
-        {item.unsent ? (
-          <Text variant="body" tone="muted">
+        {item.quote && !deleted ? <QuoteBlock quote={item.quote} tone={look.text} quiet={look.meta} t={t} /> : null}
+        {deleted ? (
+          <Text variant="body" tone={look.meta} style={styles.italic}>
             {t("inbox.message.unsent")}
           </Text>
-        ) : null}
+        ) : (
+          <MessageBody item={item} inks={{ tone: look.text, quiet: look.meta }} t={t} locale={locale} onOpen={onOpen} />
+        )}
         {item.opted_out ? (
-          <Text variant="body" tone="muted">
+          <Text variant="body" tone={look.meta}>
             {t("inbox.message.opted_out")}
           </Text>
         ) : null}
-        {media ? <MediaChip id={item.id} kind={media.kind ?? null} name={media.filename ?? null} t={t} onOpen={onOpen} /> : null}
-        {media?.transcript ? (
-          <Text variant="footnote" tone="mutedForeground">
-            {t("inbox.media.transcript", { text: media.transcript })}
-          </Text>
-        ) : null}
-        {item.text ? (
-          <Text variant="body" tone={look.text} selectable>
-            {item.text}
-          </Text>
-        ) : null}
+        <ReactionPills reactions={reactions} align={out ? "end" : "start"} />
         <View style={styles.meta}>
           <Text variant="caption" tone={look.meta}>
-            {time}
+            {edited ? `${time} · ${t("inbox.message.edited")}` : time}
           </Text>
           {out && status ? (
             <Text variant="caption" tone={delivery === "failed" ? "dangerText" : look.meta}>
@@ -158,8 +196,12 @@ export const MessageBubble = memo(function MessageBubble({
             </Text>
           ) : null}
         </View>
+        </InsetProvider>
+        </BubbleActionsProvider>
       </View>
       {correctable ? <CorrectLink label={t("corregir.action")} spoken={t("corregir.action.label")} onPress={() => onCorrect!(item.id)} /> : null}
+      {/* Spec 103 (4.1): why the agent did not answer this one, under it and in words. */}
+      <NoReplyLine reason={item.no_reply_reason} side={out ? "end" : "start"} t={t} />
       </View>
     </View>
   );
@@ -187,64 +229,6 @@ function CorrectLink({ label, spoken, onPress }: { label: string; spoken: string
       <Text variant="footnote" tone="primaryText">
         {label}
       </Text>
-    </Pressable>
-  );
-}
-
-function MediaChip({
-  id,
-  kind,
-  name,
-  t,
-  onOpen,
-}: {
-  id: string;
-  kind: string | null;
-  name: string | null;
-  t: T;
-  onOpen: (messageId: string, mime: string | null) => void;
-}) {
-  const { colors, radius } = useTheme();
-  const label = name ?? t(`inbox.media.${kind ?? "document"}` as "inbox.media.document");
-  const [headers, setHeaders] = useState<Record<string, string> | null>(null);
-  // An image that can't be loaded falls back to its file tile, which still opens (R3.1).
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (kind === "image") void mediaHeaders().then(setHeaders);
-  }, [kind]);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t("inbox.media.open", { name: label })}
-      onPress={() => onOpen(id, kind === "document" ? "application/pdf" : null)}
-      android_ripple={{ color: colors.ripple, foreground: true }}
-      style={{ borderRadius: radius.md, overflow: "hidden" }}
-    >
-      {({ pressed }) => (
-        <>
-          {kind === "image" && headers && !failed ? (
-            <Image
-              source={{ uri: mediaUrl(id), headers }}
-              onError={() => setFailed(true)}
-              style={[styles.image, { borderRadius: radius.md, backgroundColor: colors.muted }]}
-              contentFit="cover"
-              transition={120}
-              // A customer's picture lives in memory only, never on disk (031).
-              cachePolicy="memory"
-              accessible={false}
-            />
-          ) : (
-            <View style={[styles.file, { backgroundColor: colors.muted, borderRadius: radius.md }]}>
-              <Icon name={MEDIA_ICON[kind ?? ""] ?? icons.document} size={20} tone="primaryText" />
-              <Text variant="subhead" numberOfLines={2} style={styles.fileName}>
-                {label}
-              </Text>
-            </View>
-          )}
-          {/* The press is a scrim over the attachment, never a drop in opacity (spec 042, R7.2). */}
-          {pressed ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} /> : null}
-        </>
-      )}
     </Pressable>
   );
 }
@@ -352,9 +336,8 @@ const styles = StyleSheet.create({
   right: { justifyContent: "flex-end" },
   bubble: { maxWidth: "82%", paddingHorizontal: 12, paddingVertical: 8, gap: 4, borderWidth: StyleSheet.hairlineWidth * 2 },
   meta: { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap", alignSelf: "flex-end" },
-  image: { width: 220, height: 220, maxWidth: "100%" },
-  file: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, minHeight: 48, minWidth: 180 },
-  fileName: { flex: 1, minWidth: 0 },
+  italic: { fontStyle: "italic" },
+  change: { flexDirection: "column", alignItems: "flex-start" },
   event: { alignItems: "center", paddingVertical: 8, paddingHorizontal: 24 },
   eventPill: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderWidth: StyleSheet.hairlineWidth, maxWidth: 320 },
   eventText: { textAlign: "center", flexShrink: 1 },

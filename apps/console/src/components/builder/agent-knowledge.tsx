@@ -23,6 +23,7 @@ import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { AgentKnowledge, KnowledgeSource, TeachScope } from "@/lib/backend/agent-knowledge-types";
 import { KNOWLEDGE_MAX_UPLOAD_BYTES } from "@/lib/backend/agent-tools-types";
+import { settleAction } from "@/lib/settle-action";
 
 import type { Result } from "./builder-model";
 import { businessKnowledgeHref, businessLineKey, formatClock, isWebAddress, sourceKindKey, visibleSources } from "./knowledge-model";
@@ -42,13 +43,13 @@ export type AgentKnowledgeActions = {
 };
 
 export const KNOWLEDGE_ACTIONS: AgentKnowledgeActions = {
-  reload: (body) => agentKnowledgeAction(body),
-  upload: (form) => uploadAgentKnowledgeAction(form),
-  addUrl: (body) => addAgentKnowledgeUrlAction(body),
-  remove: (body) => removeAgentKnowledgeAction(body),
-  restore: (body) => restoreAgentKnowledgeAction(body),
-  teach: (body) => teachAction(body),
-  forget: (body) => forgetTaughtAction(body),
+  reload: (body) => settleAction(agentKnowledgeAction(body)),
+  upload: (form) => settleAction(uploadAgentKnowledgeAction(form)),
+  addUrl: (body) => settleAction(addAgentKnowledgeUrlAction(body)),
+  remove: (body) => settleAction(removeAgentKnowledgeAction(body)),
+  restore: (body) => settleAction(restoreAgentKnowledgeAction(body)),
+  teach: (body) => settleAction(teachAction(body)),
+  forget: (body) => settleAction(forgetTaughtAction(body)),
 };
 
 const ACCEPT = ".pdf,.txt,.md,.html,.htm,application/pdf,text/plain,text/markdown,text/html";

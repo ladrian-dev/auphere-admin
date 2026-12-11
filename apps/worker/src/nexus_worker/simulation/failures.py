@@ -94,7 +94,7 @@ async def note_model_failure(tenant_id: uuid.UUID, failure: ModelFailure) -> Non
         reason=failure.reason,
         detail=(failure.detail or "")[:200] or None,
     )
-    record_turn_error(tenant_id=str(tenant_id), stage="simulation")
+    record_turn_error(stage="simulation")
     with contextlib.suppress(Exception):
         key = f"{COUNTER_PREFIX}:{tenant_id}:{int(time.time()) // WINDOW_S}"
         redis = redis_client.get_redis()

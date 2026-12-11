@@ -6,6 +6,7 @@ import { Button, EmptyState, cn } from "@nexus/ui";
 
 import { offerWaitlistAction, removeBlockAction } from "@/app/(console)/reservas/actions";
 import type { Booking, BookingTransition } from "@/lib/backend/reservas";
+import { settleAction } from "@/lib/settle-action";
 
 import { useTransitionAction } from "../booking-detail";
 import { useReservas, useWords } from "../context";
@@ -246,7 +247,7 @@ function PeriodWaitlist({ from, to }: { from: string; to: string }) {
               </span>
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="text-xs text-muted-foreground">{words.people(w.party_size)}</span>
-                <WaitlistStatus entry={w} onOffer={() => void write(() => offerWaitlistAction({ id: w.id }), { success: t("reservas.wl.offer.done") })} />
+                <WaitlistStatus entry={w} onOffer={() => void write(() => settleAction(offerWaitlistAction({ id: w.id })), { success: t("reservas.wl.offer.done") })} />
               </span>
             </li>
           ))}
@@ -283,7 +284,7 @@ function DayBlocks() {
                 size="xs"
                 variant="ghost"
                 aria-label={t("reservas.blocks.remove.aria", { label: b.label })}
-                onClick={() => void write(() => removeBlockAction({ id: b.id }), { success: t("reservas.blocks.removed") })}
+                onClick={() => void write(() => settleAction(removeBlockAction({ id: b.id })), { success: t("reservas.blocks.removed") })}
               >
                 {t("reservas.blocks.remove")}
               </Button>

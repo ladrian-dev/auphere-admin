@@ -17,6 +17,7 @@ import {
   NativeSelect,
 } from "@nexus/ui";
 import type { DeploymentStatus } from "@/lib/backend-models";
+import { settleAction } from "@/lib/settle-action";
 
 import { STATUS_LABEL } from "../../models/labels";
 import { calibrateJudgeAction } from "../actions";
@@ -44,7 +45,7 @@ export function RunCalibration({ deployments }: { deployments: JudgeDeployment[]
     }
     setPending(true);
     try {
-      const result = await calibrateJudgeAction(deployment);
+      const result = await settleAction(calibrateJudgeAction(deployment));
       if (!result.ok) {
         setFailure(result.error);
         return;

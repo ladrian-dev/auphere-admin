@@ -500,6 +500,22 @@ def _minimal_body(route: APIRoute) -> dict[str, Any] | None:
             "enabled": True,
             "reservas": {"mode": "services"},
         },
+        # Spec 097 (T010): el equipo del cliente desde la consola del partner.
+        ("POST", "/console/clients/{ref}/reservas/staff"): {"name": "x"},
+        ("PATCH", "/console/clients/{ref}/reservas/staff/{staff_id}"): {"name": "x"},
+        ("POST", "/console/clients/{ref}/reservas/staff/{staff_id}/archive"): {},
+        # Spec 097 (T020): los ajustes y los bloqueos.
+        ("PATCH", "/console/clients/{ref}/reservas/settings"): {},
+        ("POST", "/console/clients/{ref}/reservas/blocks"): {
+            "date": "2030-01-01",
+            "from": "12:00",
+            "until": "13:00",
+            "label": "x",
+        },
+        ("POST", "/console/clients/{ref}/reservas/blocks/{block_id}/remove"): {},
+        # Spec 097 (T031): el calendario de un profesional, sin elegirlo.
+        ("POST", "/console/clients/{ref}/reservas/staff/{staff_id}/calendar/link"): {},
+        ("POST", "/console/clients/{ref}/reservas/staff/{staff_id}/calendar/refresh"): {},
     }
     return bodies.get((sorted(route.methods)[0], route.path))
 
@@ -697,3 +713,51 @@ def test_fill_never_leaves_a_parameter_unfilled() -> None:
     filled = _fill("/console/clients/{ref}/agents/{agent_id}/thing/{brand_new}", ref="r")
     assert "{" not in filled and filled.startswith("/console/clients/r/agents/")
     assert _fill("/console/jobs/{job_id}", ref="r", ids={"job_id": "J"}) == "/console/jobs/J"
+
+
+# Spec 103 (T009): what the Inbox now says about each message — its format, the
+# data it can show, the quoted message, the reactions — is a message body too.
+# It lives in these schemas and these properties, and only the Inbox serves them.
+INBOX_MESSAGE_SCHEMAS = {"ThreadItemOut", "ThreadMediaOut", "QuoteOut", "ReactionOut"}
+INBOX_MESSAGE_FIELDS = {"quote", "reactions", "previous_content", "no_reply_reason"}
+
+
+def test_the_inbox_message_reads_stay_in_the_inbox(openapi: dict[str, Any]) -> None:
+    components = openapi["components"]["schemas"]
+    thread_fields: set[tuple[str, str]] = set()
+    leaks: dict[str, set[str]] = {}
+    for route in _console_routes():
+        for method in route.methods:
+            op = openapi["paths"][route.path][method.lower()]
+            fields = _route_response_fields(op, components)
+            if route.path.startswith(BODY_ROUTES_PREFIX):
+                if route.path.endswith("/messages") and method == "GET":
+                    thread_fields |= fields
+                continue
+            found = {
+                f"{owner}.{prop}"
+                for owner, prop in fields
+                if owner in INBOX_MESSAGE_SCHEMAS or prop in INBOX_MESSAGE_FIELDS
+            }
+            if found:
+                leaks[f"{method} {route.path}"] = found
+    assert not leaks, f"Inbox message reads outside the Inbox: {leaks}"
+    # Control: the thread does serve them (otherwise the walk proves nothing).
+    assert {
+        ("ThreadItemOut", "details"),
+        ("ThreadItemOut", "quote"),
+        ("ThreadItemOut", "reactions"),
+        ("QuoteOut", "text"),
+        ("ReactionOut", "emoji"),
+    } <= thread_fields
+
+
+def test_the_no_reply_reasons_match_the_database() -> None:
+    """``NoReplyReason`` of the thread is the database's list (spec 102): a reason
+    the schema does not know would turn the whole thread into a 500."""
+    from typing import get_args
+
+    from nexus_api.api.console.lite.inbox import NoReplyReason
+    from nexus_api.db.models.conversation import NO_REPLY_REASONS
+
+    assert set(get_args(NoReplyReason)) == set(NO_REPLY_REASONS)

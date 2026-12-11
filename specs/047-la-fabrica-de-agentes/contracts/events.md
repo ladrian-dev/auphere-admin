@@ -187,7 +187,7 @@ garantía 6 (`test_49`) lo rechaza.
 
 | Evento | Campos |
 |---|---|
-| `inbound.persisted` | `conversation_id`, `channel_id`, `message_id`, `gate` (`open` o el código de motivo) |
+| `inbound.persisted` | `conversation_id`, `channel_id`, `message_id`, `gate` (`open` o el código de motivo) (ya no se emite: lo sustituye inbound.outcome, spec 096) |
 | `turn.coalesced` | `turn_id`, `conversation_id`, `message_count`, `window_ms` |
 | `turn.effect` | `turn_id`, `effect` (`reserve`, `charge`, `send_link`, `reply`), `idempotency_key`, `replayed` |
 | `llm.route_decision` | `decision_id` (el que enlaza `usage_records.route_decision_id`), `turn_id` o `job_id`, `conversation_id`, `agent_version`, `task`, `profile`, `policy_version`, `candidates_rejected` (lista de `{deployment, reason}`), `chosen`, `fallback_used`, `escalated`, `latency_ms`, `cost_micros`, `price_micros` |

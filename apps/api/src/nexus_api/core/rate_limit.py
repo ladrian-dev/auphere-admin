@@ -170,7 +170,7 @@ async def allow(
             "rate_limit.redis_unavailable_degraded",
             key=key,
             surface=surface,
-            error=str(exc),
+            error=exc,
             configured_per_minute=per_minute,
             per_replica_per_minute=share,
             allowed=allowed,

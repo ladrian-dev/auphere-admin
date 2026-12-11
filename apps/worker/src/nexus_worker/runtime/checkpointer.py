@@ -214,7 +214,7 @@ async def _harden_checkpoint_tables() -> None:
     except Exception as exc:
         log.warning(
             "checkpointer.harden_skipped",
-            error=str(exc),
+            error=exc,
             hint="run alembic migrations (0065) — checkpoint tables are unprotected until then",
         )
 

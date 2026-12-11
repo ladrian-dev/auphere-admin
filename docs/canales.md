@@ -78,23 +78,36 @@ conecta, cómo se configura y qué pasa cuando el negocio sigue usando su app.
   «A todos» exige saldo en la bolsa del cliente (`bag_empty`).
 - **Escalada**: cuándo se pasa a una persona (pide hablar con alguien, intentos
   fallidos, una queja o un motivo propio), a quién se avisa (campana, correo o
-  WhatsApp) y el mensaje de espera. El aviso por WhatsApp sale del propio número
-  si su WABA tiene la plantilla `alert_escalation_v1` aprobada, en el idioma en
-  que está aprobada (el español primero si hay varios); si no, del número de
-  avisos de Auphere (el predeterminado de `auphere_owner_channels`, en el admin
-  «Números de Auphere») en el idioma `NEXUS_AUPHERE_ALERT_TEMPLATE_LANGUAGE`
-  (`es_CL` por defecto). Si no hay ninguno de los dos, el aviso por WhatsApp no
-  sale ni se da por enviado (`escalation_whatsapp_unavailable` en
-  `operator_notifications.last_error` y un evento
-  `operator_alerter.whatsapp_unavailable` al día por cliente), el correo y la
-  Bandeja siguen igual y la página lo enseña con la comprobación
-  `escalation_template_missing`. Además, la página no dice que los avisos salgan
-  del número de Auphere cuando Auphere no tiene ninguno que pueda enviar
-  (`auphere_can_notify`): `notify_from` vale `none` y la página dice que no
-  pueden salir (spec 049, requisito 7.1, que enmienda el 33.3 de la 047). El
-  envío no cambia. Lo mismo vale para los avisos de siempre al
-  dueño (canal sin destinatarios propios): del número del cliente solo con la
-  plantilla aprobada en su WABA, si no del de Auphere.
+  WhatsApp) y el mensaje de espera. **El aviso de escalado por WhatsApp sale solo
+  del propio número** (spec 095, que enmienda el 33.3 de la 047 y el 7.1 de la
+  049): si su WABA tiene la plantilla `alert_escalation_v1` aprobada, en el
+  idioma en que está aprobada (el español primero si hay varios). Si no la
+  tiene, **no sale de ningún otro número**, tampoco del de avisos de Auphere:
+  `notify_from` vale `none`, el aviso no se da por enviado
+  (`escalation_whatsapp_unavailable` en `operator_notifications.last_error` y un
+  evento `operator_alerter.whatsapp_unavailable` al día por cliente) y el correo
+  y la Bandeja siguen igual. Vale también para el canal sin destinatarios
+  propios (avisa al dueño y a los revisores).
+  - **La plantilla se crea desde la página del canal.** Con alguien a quien
+    avisar por WhatsApp y sin la plantilla aprobada, la sección de escalado
+    enseña una alerta en línea (`escalation-notice.tsx`) que la nombra, dice su
+    estado (no existe, en revisión, rechazada con el motivo de Meta, pausada o
+    con otra forma) y ofrece «Crear la plantilla de aviso»: el editor de la 075
+    con el nombre y las variables fijos y un texto propuesto. La alerta y la
+    tabla de plantillas leen la misma lista (`useTemplateList`). La comprobación
+    `escalation_template_missing` lleva a esa alerta
+    (`fix: create_escalation_template`).
+  - **La forma del aviso:** en el cuerpo `{{1}}` (el cliente) y `{{2}}` (el
+    motivo), y nada más que rellenar al enviar (ni cabecera con imagen o
+    variable, ni botones con variable). Crear o editar `alert_escalation_v1`
+    con otra forma da `422 system_variables` o `escalation_shape`, en la consola,
+    en el panel y por la API (`check_system_shape`). Con el resumen apagado, las
+    variables valen «un cliente» y «lo verás en la Bandeja».
+  - Los demás avisos al dueño (`alert_needs_reauth_v1`, coste, etc.) no
+    cambian: del número del cliente con la plantilla aprobada en su WABA y, si
+    no, del número de avisos de Auphere (el predeterminado de
+    `auphere_owner_channels`, en el idioma
+    `NEXUS_AUPHERE_ALERT_TEMPLATE_LANGUAGE`, `es_CL` por defecto).
 - Cada cambio lleva `If-Match` (`412` con lo que cambió), queda en el historial
   y se puede **deshacer**. **Mover** el número a otro agente, **pausar** y
   **reanudar** avisan al partner y quedan en la auditoría.
@@ -107,8 +120,10 @@ conecta, cómo se configura y qué pasa cuando el negocio sigue usando su app.
   - **Sin modo de prueba ni excepciones:** escriben con un IGSID o un PSID, no
     con un teléfono, así que solo hay «A todos». El texto manda probar el agente
     en sus pruebas antes de elegirlo.
-  - **Avisos siempre del número de Auphere:** no tienen plantillas. Si Auphere
-    no tiene número de avisos, la página dice que no pueden salir.
+  - **Avisos por correo y por la Bandeja:** no tienen número desde el que
+    avisar por WhatsApp (spec 095, requisito 5). «Por dónde» no ofrece WhatsApp,
+    y un destinatario por WhatsApp de antes lleva una nota para cambiar su vía.
+    El worker no intenta avisarle por WhatsApp.
   - **Desconectar borra:** el token se borra al momento y lo recibido por el
     canal se anonimiza a los 30 días (`meta_social_retention`, requisito 5.3).
     Volver a conectarlo antes lo cancela. El diálogo de «Desconectar» y el
@@ -173,7 +188,11 @@ El mismo enlace, no un flujo aparte. La tabla `channel_signup_links` lleva
     Sale también en la app de escritorio.
   - En el agente, con `POST …/agents/{id}/channels/owner-links` y `channel`.
     `AgentChannelsOut` trae `pending_links` (uno por canal) y conserva
-    `pending_link` (el de WhatsApp).
+    `pending_link` (el de WhatsApp). Se llega igual que en WhatsApp (AU-1,
+    2026-12-07): «Conectar» en la tarjeta de Instagram o Messenger abre el
+    diálogo del canal (`ConnectSocial`, sobre el `ConnectMethodDialog` que
+    también usa WhatsApp), y «Compartir un enlace» lleva al enlace del dueño.
+    Con un enlace pendiente de ese canal, la tarjeta avisa y no abre nada.
   - Pide `channels:write` y que el partner tenga el canal (`enabled_kinds`).
     Sin el canal, la ruta da 404 y la consola no ofrece el botón.
   - El panel de operador sigue solo con WhatsApp: su lista filtra
@@ -210,6 +229,15 @@ El mismo enlace, no un flujo aparte. La tabla `channel_signup_links` lleva
   coincide. Así, una elección iniciada en la consola no se completa desde un
   enlace, ni la de un enlace desde otro. Un valor sin `origin` cuenta como
   `console`.
+
+### Un destino más: el calendario de un profesional (spec 097)
+
+El mismo enlace sirve para que un profesional del cliente conecte su Google Calendar:
+`channel = 'calendar'`, `mode = 'google_calendar'` y `staff_id` (FK compuesta, nunca de otro
+cliente). No es un canal: no sale en la lista de enlaces de WhatsApp del partner, su `DELETE
+signup-links/{id}` da 404, y crear uno de canal no toca los de calendario ni al revés. Su página es
+`/connect/calendar` y sus rutas, `…/{token}/calendar/*`. Lo cuenta
+[reservas.md](reservas.md#el-enlace-para-mandar-al-profesional-spec-097).
 
 ## 5. Instagram y Messenger: quién los ve y por dónde llegan
 
@@ -269,6 +297,14 @@ Spec 049. Meta aprobó los permisos el 2026-11-19 (solicitud del 2026-11-03).
   `feed`). Instagram, 8 (`comments`, `mentions`, `message_reactions`, `messages`,
   `messaging_handover`, `messaging_postbacks`, `messaging_referral`,
   `messaging_seen`).
+  - **Las ediciones se piden aparte** (spec 102, T011a): Instagram
+    `message_edit` y Messenger `message_edits` van en
+    `INSTAGRAM_OPTIONAL_FIELDS` y `MESSENGER_OPTIONAL_FIELDS`. Al conectar se
+    pide todo; si Meta rechaza un campo opcional, se reintenta sin él
+    (`meta_social.subscribe.optional_refused`) y el canal se conecta igual.
+    La revisión de salud vuelve a pedirlos a los canales que no los tienen, y
+    un rechazo nunca marca el canal como enfermo. **Falta que Luis los marque
+    en el panel de la app de Meta**: sin eso, Meta no manda las ediciones.
 
 ## 6. De qué anuncio viene cada persona (spec 076)
 
@@ -430,6 +466,19 @@ igual:
   y sus diferencias se ven en el admin (`GET /admin/reconciliations`).
 - Los consumidores de coexistencia mandan lo que falla a su buzón de descarte con
   el error.
+- **Una marca interna nunca sale hacia el cliente** (bug `ubicacion-sale-como-texto`,
+  2026-12-10). Las marcas son `[location:…]`, `[image]`, `[media:…]`, `[template:…]`…:
+  texto para el modelo y el panel. La gramática vive en `nexus_channels/markers.py`.
+  - Si el texto de una fila saliente es una marca, el despachador no la envía: queda
+    `failed` con `internal_marker` y `outbound.outcome` = `internal_marker`.
+  - Un pie que es una marca se envía como «sin pie».
+  - Un `internal_marker` en los registros es siempre un fallo de quien escribió la
+    fila, nunca del canal.
+- **La ubicación va en texto**: el agente da la dirección de la sede de la ficha
+  (nota `_LOCATION_NOTE` del runtime).
+  - `notification.send_location` está retirada (0253) y el runtime no la ofrece
+    aunque una lista blanca la nombre.
+  - No hay pin nativo: las sedes no guardan coordenadas.
 
 ## 10. Quién es cada persona y a qué teléfono se le escribe (spec 086)
 
@@ -487,3 +536,100 @@ solo BSUID, por el BSUID (spec 050); con un identificador sin punto, solo si
 `whatsapp_phone` lo da por teléfono. Si no (el id de Meta de un contacto de
 Instagram o Messenger), el mensaje queda `failed` con `no_whatsapp_phone`, sin
 reintento.
+
+## 11. Qué tipo de mensaje llegó (spec 102)
+
+Cada entrante se guarda con su tipo (`messages.kind`) y sus datos
+(`messages.details`). La forma de cada tipo está en
+`specs/102-cuando-responder/data-model.md`. **El texto que lee el modelo
+(`content`) no cambia:** lo fija `tests/unit/test_102_render_content_golden.py`.
+
+- **Una sola conversión:** el adaptador dice qué llegó con `InboundMessageKind`
+  (el tipo «del cable»). `nexus_channels.message_kinds.stored_kind` lo pasa al
+  de la base: `interactive` se guarda como `interactive_reply`. Un tipo que la
+  base no conoce deja la columna vacía, y el mensaje se guarda igual.
+- **Por el stream:** `kind` como siempre, y `details` como un único campo JSON.
+  Si falta o está roto, el worker lo deja en `NULL` y sigue.
+- **Los datos son del cliente final.** Una ubicación, unos teléfonos o el JSON
+  de lo no soportado (`details.raw`, 8 KB como mucho) **nunca van a los
+  registros**. Borrar a una persona (`erase_customer_in_channel`) vacía
+  `details`, `previous_content` y `edited_at`. `kind` se queda: dice qué era,
+  no qué decía.
+- **Nada se abre.** Una URL compartida o una ubicación se guardan tal como
+  llegaron, sin pedir nada a esa dirección. Solo se guardan URL `http(s)`.
+  **Una excepción: el archivo de una historia** (spec 103, D8). Meta lo borra a
+  las 24 h, así que la mención y la respuesta a una historia guardan una copia
+  por la descarga de siempre (`url:…`), solo si la URL es `https` de un host de
+  Meta (`ATTACHMENT_HOST_SUFFIXES` de `graph.py`). El webhook no manda
+  `media_kind`: el worker lo fija por el mime (`image`, `video`, y `document` si
+  no es ninguno). Si la descarga falla, la historia queda sin copia y la Bandeja
+  lo dice («No se pudo descargar el archivo», con `stored=false`). La copia no
+  va a visión ni a ningún modelo, y el turno lee la historia como antes.
+- **Las descargas de medios no salen de Meta** (spec 102 D13, `/cso` del
+  2026-12-11). Se cumplen tres reglas, que fijan
+  `apps/channels/tests/test_103_attachment_redirects.py` y
+  `apps/api/tests/unit/test_103_download_transport.py`:
+  - **Instagram y Messenger** (adjuntos, historias y la foto de perfil:
+    `MetaSocialClient.download_attachment`):
+    - las redirecciones se siguen a mano, como mucho tres;
+    - cada salto pasa la misma regla que la primera URL
+      (`graph.attachment_url_allowed`): `https`, un host de
+      `ATTACHMENT_HOST_SUFFIXES`, sin usuario y en el puerto por defecto;
+    - una redirección a la IP de metadatos, a un host interno o a otro esquema
+      se corta sin pedirla, y la descarga cuenta como fallida.
+  - **Por debajo**, el cliente se construye solo en
+    `meta_social_service.new_client`, tanto en la API como en el worker (el
+    arranque y el cron). Descarga por `PublicTransport`, que solo conecta a
+    direcciones públicas en los puertos 80 y 443, así que un nombre de Meta
+    que resuelva a una dirección privada también se rechaza.
+  - **WhatsApp** (`MetaClient.download_media`):
+    - el token solo viaja por `https`;
+    - un 3xx es un error: ni se sigue ni se guarda su cuerpo como archivo.
+- **Lo que cambió de tipo** (el texto para el modelo es el mismo):
+  - WhatsApp:
+    - el carrito del catálogo es `order`;
+    - una edición del cliente es `edit`, porque Meta manda `unsupported` con
+      `type=edit`, sin el mensaje original ni el texto nuevo;
+    - unas coordenadas fuera de rango son `unsupported`, y el modelo lee
+      `[unsupported:location]`.
+  - Instagram y Messenger:
+    - lo compartido (`share`, `ig_reel`, `fallback`) es `shared`, con su URL,
+      y ya no pierde el texto que lo acompaña;
+    - la mención en una historia y la respuesta a una historia son `story`.
+- **El borrado de WhatsApp no se conoce todavía.** Todo `unsupported` que no
+  sea una edición se guarda con `details.subtype` y `details.raw`, que es de
+  donde se leerá cuando se capture uno (spec 102, T001).
+
+### Ediciones y borrados (spec 102, D9)
+
+- **Un solo sitio los aplica: el worker** (`runtime/message_changes.py`, desde
+  `accept_inbound`). La API los encola como un entrante más, con quien los
+  manda: la edición con `edit:{mid}:{n}` y el borrado con `delete:{mid}`. La
+  API ya no toca filas (`_mark_unsent` desapareció).
+- **El original tiene que ser un entrante del mismo cliente, del mismo canal y
+  de la misma conversación**, y no una edición, un borrado ni una reacción. Si
+  no aparece, la edición o el borrado se guardan igual, sin origen
+  (`details.has_target = false`).
+- **Siempre queda una fila del cambio**: `kind` `edit` o `delete`, contenido
+  vacío, `no_reply_reason` con el mismo nombre y `details.target_provider_id`.
+  No abre turno, no manda los ticks azules, no mueve la ventana de 24 h ni el
+  orden de la Bandeja y no reabre una conversación cerrada. Una edición o un
+  borrado de alguien sin conversación no crea nada.
+- **Edición:** el original guarda el texto nuevo, `previous_content` (el
+  anterior) y `edited_at`. Si el original aún espera su turno, el turno lee el
+  texto nuevo.
+- **Borrado:** el original se vacía (texto, `details`, `previous_content` y el
+  archivo, que también se borra de S3 tras el commit), queda con `deleted_at`
+  y sale del turno que lo esperaba. La Bandeja lo enseña como eliminado
+  (`deleted_at` o el `unsent` antiguo). El archivo solo sale de S3 si ninguna
+  otra fila del negocio usa su clave: la copia «[comprobante]» que una revisión
+  de pago reenvía al revisor la comparte y sigue viéndose.
+- **WhatsApp:** la edición llega sin origen ni texto, así que solo queda la
+  fila del cambio. El borrado, cuando se capture uno (T001), irá por el mismo
+  camino.
+- **La Bandeja se entera:** cada cambio publica `conversation.updated`. Una
+  reacción que no abre turno, también (spec 103, 1.5): tras guardarse, sin el
+  emoji, y una sola vez aunque llegue repetida.
+- **Lo que lee el modelo:** el historial deja fuera reacciones, ediciones,
+  borrados y lo no soportado, y no repite los mensajes del turno en curso. Un
+  sticker suelto no se manda a describir: el modelo lee `[sticker]`.

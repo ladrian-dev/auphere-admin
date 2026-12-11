@@ -113,7 +113,7 @@ async def paraphrase(
             raw = await fn(text)
     except Exception as exc:
         log.warning(
-            "correction.paraphrase_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+            "correction.paraphrase_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
         )
         return None
     return clean(raw, names=names)

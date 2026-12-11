@@ -33,6 +33,7 @@ import uuid
 from typing import Any, cast
 
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Channel, Conversation, Customer, OwnerConsultation
@@ -93,6 +94,19 @@ async def process_owner_fanout(
 ) -> dict[str, Any]:
     """Re-enter the pipeline for a single consultation. Exposed so unit
     tests can drive a fanout without spinning a Redis consumer."""
+    # Spec 096 (2.1): el negocio de la consulta, en toda línea del reingreso.
+    with tenant_log_scope(tenant_id):
+        return await _fanout(
+            pipeline=pipeline, tenant_id=tenant_id, consultation_id=consultation_id
+        )
+
+
+async def _fanout(
+    *,
+    pipeline: Any,
+    tenant_id: uuid.UUID,
+    consultation_id: uuid.UUID,
+) -> dict[str, Any]:
     sm = get_sessionmaker()
     async with sm() as session, tenant_scoped_session(session, tenant_id):
         row = await session.get(OwnerConsultation, consultation_id)
@@ -227,7 +241,7 @@ async def run_owner_fanout_consumer(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("owner_fanout.consumer.xreadgroup_failed", error=str(exc))
+            log.error("owner_fanout.consumer.xreadgroup_failed", error=exc)
             await asyncio.sleep(1.0)
             continue
 
@@ -246,7 +260,7 @@ async def run_owner_fanout_consumer(
                     log.warning(
                         "owner_fanout.consumer.malformed_entry",
                         entry_id=entry_id_str,
-                        error=str(exc),
+                        error=exc,
                     )
                     await redis.xack(OWNER_FANOUT_STREAM, OWNER_FANOUT_GROUP, entry_id_str)
                     continue
@@ -262,7 +276,7 @@ async def run_owner_fanout_consumer(
                         entry_id=entry_id_str,
                         tenant_id=str(tenant_id),
                         consultation_id=str(consultation_id),
-                        error=str(exc),
+                        error=exc,
                     )
                     continue
                 await redis.xack(OWNER_FANOUT_STREAM, OWNER_FANOUT_GROUP, entry_id_str)

@@ -470,7 +470,7 @@ async def _send(issued: Issued, accept_url: str) -> bool:
             "owner_invitation.send_error",
             partner_id=str(issued.partner_id),
             invitation_id=str(invitation.id),
-            error_type=type(exc).__name__,
+            error_kind=type(exc).__name__,
         )
         return False
 
@@ -508,7 +508,7 @@ async def deliver(issued: Issued) -> Delivered:
                 "owner_invitation.sent_at_not_recorded",
                 partner_id=str(issued.partner_id),
                 invitation_id=str(invitation.id),
-                error_type=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
     return Delivered(
         id=invitation.id,

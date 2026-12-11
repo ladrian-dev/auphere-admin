@@ -19,6 +19,7 @@ import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { Notification } from "@/lib/backend/onboarding";
 import type { ClientModule } from "@/lib/principal-access";
+import { settleAction } from "@/lib/settle-action";
 
 import {
   liteListNotificationsAction,
@@ -85,7 +86,7 @@ export function LiteNotificationsBell({ modules }: Props) {
     async function tick() {
       if (document.visibilityState === "hidden") return;
       try {
-        const res = await liteUnreadCountAction();
+        const res = await settleAction(liteUnreadCountAction());
         if (alive && res.ok) setUnread(res.data.unread);
       } catch {
         /* keep the last value */
@@ -103,7 +104,7 @@ export function LiteNotificationsBell({ modules }: Props) {
 
   async function load() {
     setFailed(false);
-    const res = await liteListNotificationsAction();
+    const res = await settleAction(liteListNotificationsAction());
     if (res.ok) {
       setItems(res.data.items);
       setUnread(res.data.unread);
@@ -114,7 +115,7 @@ export function LiteNotificationsBell({ modules }: Props) {
 
   async function open(n: Notification) {
     if (!n.read) {
-      void liteMarkNotificationReadAction({ id: n.id });
+      void settleAction(liteMarkNotificationReadAction({ id: n.id }));
       setUnread((u) => (u ? u - 1 : u));
     }
     const href = hrefFor(n, modules);
@@ -122,7 +123,7 @@ export function LiteNotificationsBell({ modules }: Props) {
   }
 
   async function readAll() {
-    const res = await liteReadAllNotificationsAction();
+    const res = await settleAction(liteReadAllNotificationsAction());
     if (res.ok) {
       setUnread(0);
       setItems((list) => list?.map((n) => ({ ...n, read: true })) ?? list);

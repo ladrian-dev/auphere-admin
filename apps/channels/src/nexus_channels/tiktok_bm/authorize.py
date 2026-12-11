@@ -255,8 +255,8 @@ class TikTokAuthorizationOrchestrator:
                 "tiktok.disconnect.webhook_delete_failed",
                 tenant_id=str(tenant_id),
                 business_id=creds.business_id,
-                code=exc.code,
-                detail=exc.message,
+                error_code=exc.code,
+                error=exc,
             )
 
         await self._credentials.delete()
@@ -328,8 +328,8 @@ class TikTokAuthorizationOrchestrator:
                 "tiktok.authorize.webhook_setup_failed",
                 tenant_id=str(tenant_id),
                 business_id=business_id,
-                code=exc.code,
-                detail=exc.message,
+                error_code=exc.code,
+                error=exc,
             )
             raise TikTokWebhookSetupError(
                 f"could not register the Business Messaging webhook for "

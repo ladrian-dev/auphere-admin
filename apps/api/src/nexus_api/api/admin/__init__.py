@@ -86,6 +86,8 @@ router.include_router(agent_configs.router)
 router.include_router(agent_models.router)
 # Spec 065 (requisito 13): el modelo por defecto de Auphere.
 router.include_router(platform_settings.router)
+# Spec 102 (requisito 4.6): el modo de la decisión de callar.
+router.include_router(platform_settings.silence_router)
 router.include_router(agents.router)
 # Spec 049: erase one person's Instagram / Messenger data.
 router.include_router(meta_social.router)

@@ -33,10 +33,12 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.otel_metrics import record_turn, record_turn_error
 from nexus_api.core.streams import INBOUND_DLQ_STREAM, xadd_capped
 from nexus_api.services.ad_referrals import STREAM_FIELD as REFERRAL_STREAM_FIELD
 from nexus_api.services.ad_referrals import parse_referral_field
+from nexus_channels.message_kinds import DETAILS_STREAM_FIELD, details_from_stream
 from opentelemetry import trace as otel_trace
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
@@ -130,6 +132,8 @@ def _to_event(fields: dict[str, str]) -> InboundEvent:
         mark_read=fields.get("mark_read") == "1",
         opted_out=fields.get("opted_out") == "true",
         referral=_referral(fields),
+        # Spec 102: ausente o roto da ``None``; el mensaje sigue.
+        details=details_from_stream(fields.get(DETAILS_STREAM_FIELD)),
     )
 
 
@@ -210,6 +214,34 @@ async def execute_due_turn(
     Nunca lanza: el poller no puede caerse por un turno.
     """
     tenant_id, conversation_id = turns.parse_member(member)
+    # Spec 096 (2.1): toda línea del turno lleva su negocio, la escriba quien
+    # la escriba; el canal lo añade ``run_turn`` en cuanto carga el turno.
+    with tenant_log_scope(tenant_id):
+        return await _execute_due_turn(
+            redis,
+            queue=queue,
+            member=member,
+            token=token,
+            pipeline=pipeline,
+            window_ms=window_ms,
+            now_ms=now_ms,
+            tenant_id=tenant_id,
+            conversation_id=conversation_id,
+        )
+
+
+async def _execute_due_turn(
+    redis: Redis,
+    *,
+    queue: str,
+    member: str,
+    token: int,
+    pipeline: Any,
+    window_ms: int,
+    now_ms: int | None,
+    tenant_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+) -> dict[str, Any] | None:
     now = int(time.time() * 1000) if now_ms is None else now_ms
     started = time.perf_counter()
     with get_tracer().start_as_current_span(
@@ -222,7 +254,7 @@ async def execute_due_turn(
                 tenant_id=tenant_id, conversation_id=conversation_id, pipeline=pipeline
             )
         except turns.TurnRetry as exc:
-            record_turn_error(tenant_id=str(tenant_id), stage="turn")
+            record_turn_error(stage="turn")
             await _bump_turn_errors(redis, tenant_id)
             span.set_status(otel_trace.Status(otel_trace.StatusCode.ERROR, exc.error))
             backoff_ms = min(2**exc.attempt, MAX_RETRY_BACKOFF_S) * 1000
@@ -238,30 +270,28 @@ async def execute_due_turn(
             return None
         except Exception as exc:
             # Could not even claim (the base is down): try again shortly.
-            record_turn_error(tenant_id=str(tenant_id), stage="claim")
+            record_turn_error(stage="claim")
             span.set_status(otel_trace.Status(otel_trace.StatusCode.ERROR, str(exc)))
             await turns.reschedule(redis, queue=queue, member=member, at_ms=now + window_ms)
             log.error(
                 "consumer.turn_claim_failed",
                 tenant_id=str(tenant_id),
                 conversation_id=str(conversation_id),
-                error=str(exc),
+                error=exc,
             )
             return None
-    if result.get("turn") == "busy":
+    if result.get("turn") in ("busy", "discarded"):
         # Requisito 1.2: one turn at a time. This message waits for the turn
-        # that is running and goes into the next one.
+        # that is running and goes into the next one. Spec 102 (D7): a
+        # discarded draft schedules the next turn explicitly, even when the
+        # new message already had its entry (it may have fired while busy).
         await turns.reschedule(redis, queue=queue, member=member, at_ms=now + window_ms)
         return result
     await turns.settle(redis, queue=queue, member=member, token=token)
     if result.get("turn") != "none":
-        # WP-05: the turn SLI, labelled with the routed intent.
-        record_turn(
-            duration_ms=(time.perf_counter() - started) * 1000,
-            tenant_id=str(tenant_id),
-            intent=result.get("intent"),
-            channel="meta",
-        )
+        # WP-05: the turn SLI. Spec 099: by channel only; the business and the
+        # intent go in the logs, not in a metric label.
+        record_turn(duration_ms=(time.perf_counter() - started) * 1000, channel="meta")
     return result
 
 
@@ -351,7 +381,7 @@ class _TurnRunner:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("consumer.turn_poll_failed", error=str(exc))
+                log.error("consumer.turn_poll_failed", error=exc)
             await asyncio.sleep(TURN_POLL_S)
 
     async def drain(self) -> None:
@@ -439,7 +469,7 @@ async def run_inbound_consumer(
                         coalesce_window_ms=coalesce_window_ms,
                     )
             except Exception as exc:  # handle_entry never raises; belt+braces
-                log.error("consumer.slot_worker_failed", error=str(exc))
+                log.error("consumer.slot_worker_failed", error=exc)
 
     workers = [
         asyncio.create_task(_slot_worker(queue), name=f"slot-{i}") for i, queue in enumerate(queues)
@@ -470,7 +500,7 @@ async def run_inbound_consumer(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("consumer.xreadgroup_failed", error=str(exc))
+                log.error("consumer.xreadgroup_failed", error=exc)
                 await asyncio.sleep(1.0)
                 continue
 
@@ -512,7 +542,7 @@ async def _delivery_count(redis: Redis, stream: str, group: str, entry_id: str) 
     try:
         pending = await redis.xpending_range(stream, group, min=entry_id, max=entry_id, count=1)
     except Exception as exc:
-        log.warning("consumer.xpending_failed", entry_id=entry_id, error=str(exc))
+        log.warning("consumer.xpending_failed", entry_id=entry_id, error=exc)
         return 1
     if not pending:
         return 1
@@ -611,10 +641,40 @@ async def handle_entry(
         log.warning(
             "consumer.malformed_entry",
             entry_id=entry_id_str,
-            missing=str(exc),
+            error=exc,
         )
         await redis.xack(stream, group, entry_id_str)
         return True
+    # Spec 096 (2.1): el negocio y el canal de la entrada, en toda línea que se
+    # escriba al guardarla y, sin ventana, durante su turno.
+    with tenant_log_scope(event.tenant_id, event.channel_id):
+        return await _handle_event(
+            redis,
+            event,
+            fields,
+            pipeline=pipeline,
+            stream=stream,
+            group=group,
+            entry_id_str=entry_id_str,
+            on_processed=on_processed,
+            max_attempts=max_attempts,
+            coalesce_window_ms=coalesce_window_ms,
+        )
+
+
+async def _handle_event(
+    redis: Redis,
+    event: InboundEvent,
+    fields: dict[str, str],
+    *,
+    pipeline: Any,
+    stream: str,
+    group: str,
+    entry_id_str: str,
+    on_processed: Callable[[InboundEvent], Awaitable[None]] | None,
+    max_attempts: int,
+    coalesce_window_ms: int,
+) -> bool:
     # WP-01: the ``turn`` span is the worker half of the end-to-end trace.
     # ``extract_trace_context`` rebuilds the webhook's context from the entry
     # fields so this span joins that trace; entries without ``traceparent``
@@ -639,7 +699,7 @@ async def handle_entry(
             else:
                 result = await process_inbound(event, pipeline=pipeline)
         except Exception as exc:
-            record_turn_error(tenant_id=str(event.tenant_id), stage="dispatch")
+            record_turn_error(stage="dispatch")
             # WP-06: windowed error counter consumed by the platform watcher
             # (alert when a tenant crosses the burst threshold). Best-effort.
             await _bump_turn_errors(redis, event.tenant_id)
@@ -651,7 +711,7 @@ async def handle_entry(
                 entry_id=entry_id_str,
                 tenant_id=str(event.tenant_id),
                 attempts=attempts,
-                error=str(exc),
+                error=exc,
             )
             if attempts >= max_attempts:
                 # Poison entry: retrying forever blocks the PEL and hides
@@ -670,9 +730,10 @@ async def handle_entry(
             # Below the cap: don't ack — leave it pending for retry.
             return False
         result = result if isinstance(result, dict) else {}
-        if result.get("turn") == "busy" and result.get("conversation_id"):
+        if result.get("turn") in ("busy", "discarded") and result.get("conversation_id"):
             # Inline turn, conversation busy: the message is saved without a
-            # turn and goes into the next one, from the deferred queue.
+            # turn and goes into the next one, from the deferred queue. Spec
+            # 102 (D7): a discarded draft too.
             with contextlib.suppress(Exception):
                 await turns.schedule_turn(
                     redis,
@@ -682,14 +743,9 @@ async def handle_entry(
                     window_ms=max(_window_from_settings(), 1000),
                 )
         if not result.get("scheduled"):
-            # WP-05: the turn SLI, labelled with the routed intent so the panel
-            # can split p95 by conversation type.
-            record_turn(
-                duration_ms=(time.perf_counter() - started) * 1000,
-                tenant_id=str(event.tenant_id),
-                intent=result.get("intent"),
-                channel=event.provider,
-            )
+            # WP-05: the turn SLI. Spec 099: by channel only; the business and
+            # the intent go in the logs, not in a metric label.
+            record_turn(duration_ms=(time.perf_counter() - started) * 1000, channel=event.provider)
     await redis.xack(stream, group, entry_id_str)
     if on_processed is not None:
         with contextlib.suppress(Exception):

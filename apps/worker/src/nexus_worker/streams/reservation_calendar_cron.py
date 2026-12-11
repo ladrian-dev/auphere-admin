@@ -91,7 +91,7 @@ async def run_reservation_calendar_cron(
     factory: GatewayFactory = live_gateway,
 ) -> None:
     await run_for_reservation_tenants(
-        name="reservation_calendar_cron",
+        name="reservation-calendar-cron",
         stop=stop,
         tick_seconds=tick_seconds,
         process=make_process(factory),

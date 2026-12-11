@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 import structlog
+from nexus_api.core.logging_context import tenant_log_scope
 from nexus_api.core.otel_metrics import (
     ensure_outbound_gauges,
     record_meta_send_failure,
@@ -60,9 +61,11 @@ from nexus_api.core.otel_metrics import (
     set_outbound_backlog,
 )
 from nexus_api.core.redis_client import get_redis
+from nexus_api.core.scaling_metrics import start_scaling_publisher, stop_scaling_publisher
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import (
+    Agent,
     Channel,
     ChannelType,
     Conversation,
@@ -83,6 +86,7 @@ from nexus_api.services.membership_gate import MEMBERSHIP_INACTIVE, blocks_sendi
 from nexus_api.services.meta_social_service import PROBLEM_REASON_OF
 from nexus_api.services.meta_window import PERSON_ACTORS, decide, private_reply_allowed
 from nexus_channels.base import ChannelCapabilityError
+from nexus_channels.markers import caption_or_none, is_internal_marker
 from nexus_channels.meta_social import COMMENT_PREFIX, META_SOCIAL_PROVIDERS, PROVIDER_INSTAGRAM
 from nexus_channels.meta_social.exceptions import (
     is_messages_disabled,
@@ -94,6 +98,7 @@ from nexus_channels.whatsapp_meta.exceptions import TokenInvalidatedError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nexus_worker.metering.collector import record_channel_message, record_media_unit
+from nexus_worker.runtime.turns import hold_reason
 
 if TYPE_CHECKING:
     from nexus_channels.base import SendResult
@@ -117,6 +122,90 @@ _META_SOCIAL_TYPES = frozenset({ChannelType.INSTAGRAM, ChannelType.MESSENGER})
 NO_WHATSAPP_PHONE = "no_whatsapp_phone"  # failure_code is varchar(20)
 
 log = structlog.get_logger(__name__)
+
+#: Spec 096 (requisito 7.2): los finales de ``outbound.outcome`` que son una
+#: regla que se cumple (no un fallo) van en ``info``; el resto, en ``warning``.
+_POLICY_OUTCOMES = frozenset(
+    {
+        "blocked_membership",
+        "code_expired",
+        "window_closed",
+        "opted_out",
+        # Spec 102 (6.2): una respuesta del agente que ya no debe salir.
+        "human_takeover",
+        "paused",
+    }
+)
+
+
+def _kind_of(msg: Message) -> str:
+    if msg.template_payload:
+        return "template"
+    if msg.media_kind:
+        return "media"
+    return "reaction" if msg.reaction_emoji else "text"
+
+
+def _write_outcome(
+    msg: Message,
+    tenant_id: uuid.UUID,
+    outcome: str,
+    *,
+    channel_id: uuid.UUID | None = None,
+    provider: str | None = None,
+    failure: BaseException | None = None,
+    error_code: str | None = None,
+) -> None:
+    """Spec 096 (requisito 7.2): ``outbound.outcome``, uno por mensaje cuando
+    queda enviado o falla para siempre (contrato ``events.md`` §2). Sin
+    destinatario: un teléfono no sale nunca en claro."""
+    template = (msg.template_payload or {}).get("name")
+    if outcome == "sent":
+        log.info(
+            "outbound.outcome",
+            tenant_id=str(tenant_id),
+            message_id=str(msg.id),
+            channel_id=str(channel_id) if channel_id else None,
+            provider=provider,
+            kind=_kind_of(msg),
+            template=template,
+            attempts=msg.attempts,
+            latency_ms=msg.latency_ms,
+            provider_message_id=msg.provider_message_id,
+            outcome=outcome,
+        )
+        return
+    if failure is not None:
+        log.warning(
+            "outbound.outcome",
+            tenant_id=str(tenant_id),
+            message_id=str(msg.id),
+            channel_id=str(channel_id) if channel_id else None,
+            provider=provider,
+            kind=_kind_of(msg),
+            template=template,
+            attempts=msg.attempts,
+            outcome=outcome,
+            error=failure,
+            error_code=error_code,
+            # Lo que Meta da para diagnosticar un rechazo y abrirle un caso.
+            meta_subcode=getattr(failure, "subcode", None),
+            fbtrace_id=getattr(failure, "fbtrace_id", None),
+        )
+        return
+    write = log.info if outcome in _POLICY_OUTCOMES else log.warning
+    write(
+        "outbound.outcome",
+        tenant_id=str(tenant_id),
+        message_id=str(msg.id),
+        channel_id=str(channel_id) if channel_id else None,
+        provider=provider,
+        kind=_kind_of(msg),
+        template=template,
+        attempts=msg.attempts,
+        outcome=outcome,
+    )
+
 
 # Tunables — outbound is bursty (think reminder fan-out at the same minute)
 # but most ticks see zero pending rows. 500ms tick + 50 rows per tenant per
@@ -254,7 +343,7 @@ async def _run_listener(work: OutboundWorkSet, stop: asyncio.Event) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("outbound.listener.reconnecting", error=str(exc))
+            log.warning("outbound.listener.reconnecting", error=exc)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=2.0)
         finally:
@@ -305,6 +394,9 @@ async def run_outbound_dispatcher(
             await _drain_tenant(sm, tid, adapters, batch_size)
 
     last_sweep = float("-inf")  # first iteration always sweeps
+    # Spec 099 (historia 4): la cola de salida que mide el barrido, a
+    # CloudWatch, para el autoescalado de egress (solo si la tarea lo pide).
+    publisher = start_scaling_publisher("outbound")
     try:
         while not stop.is_set():
             try:
@@ -326,7 +418,7 @@ async def run_outbound_dispatcher(
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                log.error("outbound.dispatcher.tick_failed", error=str(exc))
+                log.error("outbound.dispatcher.tick_failed", error=exc)
             # Wake on the next notification, or in time for the sweep.
             remaining = max(0.1, sweep_seconds - (asyncio.get_running_loop().time() - last_sweep))
             wait_task = asyncio.create_task(work.wait(remaining))
@@ -339,6 +431,7 @@ async def run_outbound_dispatcher(
             with contextlib.suppress(Exception):
                 await asyncio.gather(*pending, return_exceptions=True)
     finally:
+        await stop_scaling_publisher(publisher)
         if listener_task is not None:
             listener_task.cancel()
             with contextlib.suppress(Exception):
@@ -440,7 +533,7 @@ async def _expire_codes_of_undrained_tenants(
                         _redact_code(msg)
                         wiped += 1
     except Exception as exc:  # pragma: no cover - defensive
-        log.warning("outbound.dispatcher.code_sweep_failed", error=str(exc)[:200])
+        log.warning("outbound.dispatcher.code_sweep_failed", error=exc)
     return wiped
 
 
@@ -485,7 +578,7 @@ async def _publish_outbound_backlog(
                 )
             ).one()
     except Exception as exc:  # pragma: no cover - defensive
-        log.warning("outbound.dispatcher.backlog_gauge_failed", error=str(exc))
+        log.warning("outbound.dispatcher.backlog_gauge_failed", error=exc)
         return
     pending, oldest_s = int(row[0]), max(0.0, float(row[1]))
     set_outbound_backlog(pending=pending, oldest_pending_s=oldest_s)
@@ -496,6 +589,18 @@ async def _publish_outbound_backlog(
 
 
 async def _drain_tenant(
+    sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
+    tenant_id: uuid.UUID,
+    adapters: AdapterRegistry,
+    batch_size: int,
+) -> None:
+    # Spec 096 (2.1): toda línea de la tanda lleva su negocio; el canal, por
+    # mensaje, en ``_send_one``.
+    with tenant_log_scope(tenant_id):
+        await _drain_tenant_rows(sm, tenant_id, adapters, batch_size)
+
+
+async def _drain_tenant_rows(
     sm: sa.orm.sessionmaker,  # type: ignore[type-arg]
     tenant_id: uuid.UUID,
     adapters: AdapterRegistry,
@@ -569,12 +674,7 @@ def _fail_for_membership(msg: Message, tenant_id: uuid.UUID) -> None:
     msg.failed_at = datetime.now(UTC)
     msg.failure_code = MEMBERSHIP_INACTIVE
     msg.last_error = "the client's monthly membership is not active"
-    log.info(
-        "outbound.dispatcher.blocked_membership",
-        tenant_id=str(tenant_id),
-        message_id=str(msg.id),
-        template=(msg.template_payload or {}).get("name"),
-    )
+    _write_outcome(msg, tenant_id, "blocked_membership")
 
 
 #: Spec 077: a one-time code older than this is not sent. After an outage the
@@ -598,7 +698,28 @@ def _fail_stale_code(msg: Message, tenant_id: uuid.UUID) -> None:
     msg.failed_at = datetime.now(UTC)
     msg.failure_code = "code_expired"
     msg.last_error = "the one-time code waited longer than its validity in the queue"
-    log.info("outbound.dispatcher.code_expired", tenant_id=str(tenant_id), message_id=str(msg.id))
+    _write_outcome(msg, tenant_id, "code_expired")
+
+
+class InternalMarkerError(Exception):
+    """The row's text is an internal marker, not a message for a person."""
+
+
+def _fail_internal_marker(
+    msg: Message,
+    tenant_id: uuid.UUID,
+    *,
+    channel_id: uuid.UUID | None = None,
+    provider: str | None = None,
+) -> None:
+    """Bug ``ubicacion-sale-como-texto``: park a row whose text is an internal
+    marker. Terminal: the marker is not a message, so retrying cannot help. It
+    logs at ``warning``: whoever wrote the row has a bug, the channel does not."""
+    msg.status = MessageStatus.FAILED
+    msg.failed_at = datetime.now(UTC)
+    msg.failure_code = "internal_marker"
+    msg.last_error = "the row's text is an internal marker, not a message"
+    _write_outcome(msg, tenant_id, "internal_marker", channel_id=channel_id, provider=provider)
 
 
 def _redact_code(msg: Message) -> None:
@@ -625,6 +746,15 @@ def _redact_code(msg: Message) -> None:
     msg.template_payload = {**tp, "params": params}
 
 
+def _agent_lifecycle(msg: Message) -> Any:
+    """The lifecycle of the agent that wrote ``msg`` (or of the channel's agent),
+    as a scalar subquery of the send's select."""
+    agent_ref = msg.agent_id if msg.agent_id is not None else Channel.agent_id
+    return (
+        sa.select(Agent.lifecycle).where(Agent.id == agent_ref).correlate(Channel).scalar_subquery()
+    )
+
+
 async def _send_one(
     session: AsyncSession,
     msg: Message,
@@ -649,9 +779,17 @@ async def _send_one(
             Channel.config,
             Customer.phone,
             Customer.id,
+            # Spec 102 (D8): who is in control, read in this same select.
+            Conversation.agent_active,
+            Conversation.takeover_until,
+            Conversation.takeover_context,
+            Tenant.status,
+            Channel.status,
+            _agent_lifecycle(msg),
         )
         .join(Conversation, Conversation.channel_id == Channel.id)
         .join(Customer, Customer.id == Conversation.customer_id)
+        .join(Tenant, Tenant.id == Channel.tenant_id)
         .where(Conversation.id == msg.conversation_id)
         .limit(1)
     )
@@ -677,12 +815,47 @@ async def _send_one(
         msg.failed_at = datetime.now(UTC)
         msg.failure_code = "no_channel"
         msg.last_error = "channel/customer not found for conversation"
-        log.warning(
-            "outbound.dispatcher.no_channel_for_conversation",
-            tenant_id=str(tenant_id),
-            message_id=str(msg.id),
-        )
+        _write_outcome(msg, tenant_id, "no_channel")
         return
+    # Spec 096 (2.1): desde aquí, el canal del mensaje en toda línea.
+    with tenant_log_scope(tenant_id, row[0]):
+        # Spec 102 (6.2, D8): only the agent's own rows. What a person, the
+        # system or a template writes goes out whoever is in control.
+        hold = (
+            hold_reason(
+                agent_active=bool(row[8]),
+                takeover_until=row[9],
+                takeover_context=row[10],
+                tenant_status=row[11],
+                channel_status=row[12],
+                agent_lifecycle=row[13],
+            )
+            if msg.actor_kind == "agent"
+            else None
+        )
+        if hold is not None:
+            msg.status = MessageStatus.FAILED
+            msg.attempts += 1
+            msg.failed_at = datetime.now(UTC)
+            msg.failure_code = hold
+            msg.last_error = (
+                "a person took the conversation before the agent's reply went out"
+                if hold == "human_takeover"
+                else "the agent, the channel or the client is paused"
+            )
+            _write_outcome(msg, tenant_id, hold, channel_id=row[0], provider=row[3])
+            return
+        await _send_resolved(session, msg, adapters, tenant_id, tuple(row[:8]))
+
+
+async def _send_resolved(
+    session: AsyncSession,
+    msg: Message,
+    adapters: AdapterRegistry,
+    tenant_id: uuid.UUID,
+    row: Any,
+) -> None:
+    """El envío de ``_send_one`` con el canal y el destinatario ya resueltos."""
     (
         channel_id,
         business_phone,
@@ -707,10 +880,8 @@ async def _send_one(
             msg.failed_at = datetime.now(UTC)
             msg.failure_code = NO_WHATSAPP_PHONE
             msg.last_error = "the contact has no WhatsApp phone: its identifier is not one"
-            log.warning(
-                "outbound.dispatcher.no_whatsapp_phone",
-                tenant_id=str(tenant_id),
-                message_id=str(msg.id),
+            _write_outcome(
+                msg, tenant_id, "no_whatsapp_phone", channel_id=channel_id, provider=provider
             )
             return
     # Meta Commerce catalog linked to this WABA — used to resolve native
@@ -725,6 +896,9 @@ async def _send_one(
         msg.failed_at = datetime.now(UTC)
         msg.failure_code = "unsupported_channel"
         msg.last_error = f"unsupported channel type: {channel_type}"
+        _write_outcome(
+            msg, tenant_id, "unsupported_channel", channel_id=channel_id, provider=provider
+        )
         return
 
     # Resolve the adapter for this channel's provider. A channel whose
@@ -737,11 +911,8 @@ async def _send_one(
         msg.failed_at = datetime.now(UTC)
         msg.failure_code = "unsupported_provider"
         msg.last_error = f"no adapter registered for provider: {provider}"
-        log.warning(
-            "outbound.dispatcher.unsupported_provider",
-            tenant_id=str(tenant_id),
-            message_id=str(msg.id),
-            provider=provider,
+        _write_outcome(
+            msg, tenant_id, "unsupported_provider", channel_id=channel_id, provider=provider
         )
         return
 
@@ -761,11 +932,8 @@ async def _send_one(
                 "outside the window Meta allows since the customer's last message: 24 h, "
                 "or up to 7 days for a person once Meta approves Human Agent"
             )
-            log.info(
-                "outbound.dispatcher.meta_window_closed",
-                tenant_id=str(tenant_id),
-                message_id=str(msg.id),
-                actor_kind=msg.actor_kind,
+            _write_outcome(
+                msg, tenant_id, "window_closed", channel_id=channel_id, provider=provider
             )
             return
         extra = gate
@@ -801,12 +969,7 @@ async def _send_one(
         msg.failed_at = datetime.now(UTC)
         msg.failure_code = "opted_out"
         msg.last_error = "recipient is opted out of WhatsApp messages"
-        log.info(
-            "outbound.dispatcher.blocked_opt_out",
-            tenant_id=str(tenant_id),
-            message_id=str(msg.id),
-            recipient=recipient,
-        )
+        _write_outcome(msg, tenant_id, "opted_out", channel_id=channel_id, provider=provider)
         return
 
     try:
@@ -823,7 +986,14 @@ async def _send_one(
         )
     except TokenInvalidatedError as exc:
         if provider not in META_SOCIAL_PROVIDERS:
-            await _handle_send_exception(session=session, msg=msg, exc=exc, tenant_id=tenant_id)
+            await _handle_send_exception(
+                session=session,
+                msg=msg,
+                exc=exc,
+                tenant_id=tenant_id,
+                channel_id=channel_id,
+                provider=provider,
+            )
             return
         # An Instagram / Messenger token belongs to ONE channel: flag that
         # channel, never the tenant's WhatsApp credential.
@@ -833,6 +1003,18 @@ async def _send_one(
         msg.failed_at = datetime.now(UTC)
         msg.failure_code = "token_revoked"
         msg.last_error = f"{type(exc).__name__}: {exc}"[:500]
+        _write_outcome(
+            msg,
+            tenant_id,
+            "token_revoked",
+            channel_id=channel_id,
+            provider=provider,
+            failure=exc,
+            error_code=_extract_meta_code(exc) or None,
+        )
+        return
+    except InternalMarkerError:
+        _fail_internal_marker(msg, tenant_id, channel_id=channel_id, provider=provider)
         return
     except MediaStorageError as exc:
         # Media couldn't be resolved to a presigned URL. Park failed.
@@ -841,16 +1023,23 @@ async def _send_one(
         msg.failed_at = datetime.now(UTC)
         msg.failure_code = "media_unavailable"
         msg.last_error = f"media storage error: {exc}"[:500]
-        log.warning(
-            "outbound.dispatcher.media_storage_failed",
-            tenant_id=str(tenant_id),
-            message_id=str(msg.id),
-            error=msg.last_error,
+        _write_outcome(
+            msg,
+            tenant_id,
+            "media_storage_failed",
+            channel_id=channel_id,
+            provider=provider,
+            failure=exc,
         )
         return
     except Exception as exc:
         if provider in META_SOCIAL_PROVIDERS and await _social_send_refused(
-            session, msg=msg, exc=exc, provider=provider, channel_id=channel_id
+            session,
+            msg=msg,
+            exc=exc,
+            provider=provider,
+            channel_id=channel_id,
+            tenant_id=tenant_id,
         ):
             return
         await _handle_send_exception(
@@ -858,6 +1047,8 @@ async def _send_one(
             msg=msg,
             exc=exc,
             tenant_id=tenant_id,
+            channel_id=channel_id,
+            provider=provider,
         )
         return
 
@@ -896,21 +1087,7 @@ async def _send_one(
             provider_message_id=msg.provider_message_id,
             conversation_id=msg.conversation_id,
         )
-    log.info(
-        "outbound.dispatcher.sent",
-        tenant_id=str(tenant_id),
-        message_id=str(msg.id),
-        provider_message_id=result.provider_message_id,
-        kind=(
-            "template"
-            if msg.template_payload
-            else msg.media_kind or ("reaction" if msg.reaction_emoji else "text")
-        ),
-        template=(msg.template_payload or {}).get("name"),
-        idempotency_key=msg.idempotency_key,
-        attempts=msg.attempts,
-        latency_ms=msg.latency_ms,
-    )
+    _write_outcome(msg, tenant_id, "sent", channel_id=channel_id, provider=provider)
 
 
 async def _is_marketing(
@@ -1012,10 +1189,13 @@ async def _dispatch_message(
                 channel_id=str(channel_id),
                 products=len(payload.get("products") or []),
             )
+            fallback = str(payload.get("body") or msg.content or "")
+            if is_internal_marker(fallback):
+                raise InternalMarkerError(fallback)
             return await adapter.send_text(
                 from_phone=from_phone,
                 recipient=recipient,
-                text=str(payload.get("body") or msg.content or ""),
+                text=fallback,
                 tenant_id=tenant_id,
                 channel_id=channel_id,
                 context_message_id=payload.get("context_message_id") or context,
@@ -1058,7 +1238,9 @@ async def _dispatch_message(
         storage = get_media_storage()
         link = await storage.presign_get(msg.media_s3_key)
         kind = msg.media_kind
-        caption = msg.content if msg.content and not msg.content.startswith("[media:") else None
+        # Bug ``ubicacion-sale-como-texto``: ``[image]`` / ``[video]`` (un archivo
+        # enviado sin pie) salían como pie. Una marca no es un pie.
+        caption = caption_or_none(msg.content)
         if kind == "image":
             return await adapter.send_image(
                 from_phone=from_phone,
@@ -1103,12 +1285,15 @@ async def _dispatch_message(
                 context_message_id=context,
                 **extra,
             )
-        # Sticker / location / contacts: location and contacts live in
-        # tool_calls as structured JSON; sticker reuses send_image with
-        # the sticker URL once Cloud API exposes a separate endpoint
-        # (it doesn't as of 2026). Fall through to text.
+        # Sticker / location / contacts have no send path: they fall through to
+        # text, where the guard below refuses their marker.
 
     # 3) Plain text. ``send_text`` already accepts ``context_message_id``.
+    # Bug ``ubicacion-sale-como-texto`` (2026-12-10): a row whose text is an
+    # internal marker (``[location:…]``, ``[audio]`` without its file…) never
+    # reaches the customer. ``_send_one`` parks it failed with its own code.
+    if is_internal_marker(msg.content):
+        raise InternalMarkerError(msg.content or "")
     return await adapter.send_text(
         from_phone=from_phone,
         recipient=recipient,
@@ -1201,6 +1386,7 @@ async def _social_send_refused(
     exc: Exception,
     provider: str,
     channel_id: uuid.UUID,
+    tenant_id: uuid.UUID,
 ) -> bool:
     """What an Instagram / Messenger refusal means, said once. ``True`` if it
     was one of these (terminal, never retried). Before, every refusal left as
@@ -1223,18 +1409,17 @@ async def _social_send_refused(
     msg.failed_at = datetime.now(UTC)
     msg.failure_code = code
     msg.last_error = f"{type(exc).__name__}: {exc}"[:500]
-    log.warning(
-        "outbound.dispatcher.meta_social_refused",
-        message_id=str(msg.id),
+    # What Meta said, so a refusal is diagnosed from the log and not guessed
+    # (staging, 2026-10-31: Messenger «permission_lost»): its code, subcode and
+    # trace, and its message inside ``error``. No token travels in a Graph error.
+    _write_outcome(
+        msg,
+        tenant_id,
+        "refused",
+        channel_id=channel_id,
         provider=provider,
-        failure_code=code,
-        # What Meta said, so a refusal is diagnosed from the log and not
-        # guessed (staging, 2026-10-31: Messenger «permission_lost»). No token
-        # travels in a Graph error.
-        meta_code=getattr(exc, "code", None),
-        meta_subcode=getattr(exc, "subcode", None),
-        meta_message=str(getattr(exc, "message", "") or "")[:300],
-        fbtrace_id=getattr(exc, "fbtrace_id", None),
+        failure=exc,
+        error_code=_extract_meta_code(exc) or None,
     )
     return True
 
@@ -1311,7 +1496,7 @@ async def _maybe_flag_reauth(
             "outbound.dispatcher.reauth_flag_failed",
             tenant_id=str(tenant_id),
             provider=provider,
-            error=str(flag_exc),
+            error=flag_exc,
         )
 
 
@@ -1335,6 +1520,8 @@ async def _handle_send_exception(
     msg: Message,
     exc: Exception,
     tenant_id: uuid.UUID,
+    channel_id: uuid.UUID | None = None,
+    provider: str | None = None,
 ) -> None:
     """Classify and persist the failure. Decides retry vs no-retry on
     Meta Cloud API error codes."""
@@ -1358,12 +1545,16 @@ async def _handle_send_exception(
     if isinstance(exc, ChannelCapabilityError):
         msg.status = MessageStatus.FAILED
         msg.failed_at = datetime.now(UTC)
-        msg.failure_code = "unsupported_capability"
-        log.warning(
-            "outbound.dispatcher.unsupported_capability",
-            tenant_id=str(tenant_id),
-            message_id=str(msg.id),
-            error=msg.last_error,
+        # failure_code is varchar(20): «unsupported_capability» (22) failed the
+        # batch's commit and the row was retried forever (found in spec 096).
+        msg.failure_code = "no_capability"
+        _write_outcome(
+            msg,
+            tenant_id,
+            "unsupported_capability",
+            channel_id=channel_id,
+            provider=provider,
+            failure=exc,
         )
         return
 
@@ -1392,13 +1583,14 @@ async def _handle_send_exception(
         msg.failure_code = meta_code or str(status_code)
         record_meta_send_failure(code=msg.failure_code)
         await _count_failure_for_watcher(msg.failure_code)
-        log.warning(
-            "outbound.dispatcher.permanent_failure_no_retry",
-            tenant_id=str(tenant_id),
-            message_id=str(msg.id),
-            status_code=status_code,
-            meta_code=meta_code,
-            error=msg.last_error,
+        _write_outcome(
+            msg,
+            tenant_id,
+            "failed_no_retry",
+            channel_id=channel_id,
+            provider=provider,
+            failure=exc,
+            error_code=_error_code(meta_code, status_code),
         )
         return
 
@@ -1408,12 +1600,14 @@ async def _handle_send_exception(
         msg.failure_code = meta_code or str(status_code) or "exhausted_retries"
         record_meta_send_failure(code=msg.failure_code)
         await _count_failure_for_watcher(msg.failure_code)
-        log.warning(
-            "outbound.dispatcher.permanent_failure",
-            tenant_id=str(tenant_id),
-            message_id=str(msg.id),
-            attempts=msg.attempts,
-            error=msg.last_error,
+        _write_outcome(
+            msg,
+            tenant_id,
+            "failed_retries_exhausted",
+            channel_id=channel_id,
+            provider=provider,
+            failure=exc,
+            error_code=_error_code(meta_code, status_code),
         )
     else:
         log.info(
@@ -1421,11 +1615,19 @@ async def _handle_send_exception(
             tenant_id=str(tenant_id),
             message_id=str(msg.id),
             attempts=msg.attempts,
-            error=msg.last_error,
+            error=exc,
         )
 
 
-def _extract_meta_code(exc: Exception) -> str:
+def _error_code(meta_code: str, status_code: int) -> str | None:
+    """``error.code`` de ``outbound.outcome``: el código de Meta o, sin él, el
+    estado HTTP."""
+    if meta_code:
+        return meta_code
+    return str(status_code) if status_code > 0 else None
+
+
+def _extract_meta_code(exc: BaseException) -> str:
     """Parse the embedded Meta error code from a provider error.
 
     ``MetaAPIError`` exposes a structured ``.code`` (the Cloud API error

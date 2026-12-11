@@ -38,6 +38,7 @@ has been seen to drift (the envelope itself is stable).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -51,6 +52,7 @@ from nexus_channels.base import (
     MediaReference,
     ReactionPayload,
 )
+from nexus_channels.message_kinds import unsupported_details
 from nexus_channels.whatsapp_meta.phone import to_e164
 
 INBOUND_OBJECT = "whatsapp_business_account"
@@ -635,6 +637,9 @@ def _build_inbound(
         # Unknown type — surface as UNSUPPORTED so the agent can degrade.
         kind = InboundMessageKind.UNSUPPORTED
         fields = {}
+    if kind is InboundMessageKind.UNSUPPORTED and "details" not in fields:
+        # Spec 102 (1.4): lo que no se puede leer guarda qué era.
+        fields["details"] = unsupported_details(raw_type, None, message)
 
     profile = _dict((contact or {}).get("profile"))
     referral = message.get("referral") if isinstance(message.get("referral"), dict) else None
@@ -660,6 +665,7 @@ def _build_inbound(
         reaction=fields.get("reaction"),
         context_message_id=context_id,
         raw_event_type=raw_type,
+        details=fields.get("details"),
         received_at=received_at,
     )
 
@@ -685,6 +691,7 @@ def _normalise_body(
         if not isinstance(order, dict):
             return InboundMessageKind.UNSUPPORTED, {}
         lines: list[str] = []
+        items: list[dict[str, Any]] = []
         for it in order.get("product_items") or []:
             if not isinstance(it, dict):
                 continue
@@ -695,6 +702,14 @@ def _normalise_body(
             price = it.get("item_price")
             cur = it.get("currency") or ""
             lines.append(f"- product_id={rid} x{qty} (precio unit {price} {cur})")
+            items.append(
+                {
+                    "product_id": rid,
+                    "quantity": qty if isinstance(qty, int) else _int_or_none(qty),
+                    "price": None if price is None else str(price),
+                    "currency": _str(cur),
+                }
+            )
         if not lines:
             return InboundMessageKind.UNSUPPORTED, {}
         text = (
@@ -706,7 +721,11 @@ def _normalise_body(
         note = order.get("text")
         if isinstance(note, str) and note.strip():
             text += f"\nNota del cliente: {note.strip()}"
-        return InboundMessageKind.TEXT, {"text": text}
+        # Spec 102: el tipo es ``order``; el modelo sigue leyendo el mismo texto.
+        return InboundMessageKind.ORDER, {
+            "text": text,
+            "details": {"catalog_id": _str(order.get("catalog_id")), "items": items},
+        }
 
     if raw_type == "interactive":
         inter = message.get("interactive") or {}
@@ -715,23 +734,27 @@ def _normalise_body(
         sub_type = inter.get("type")
         if sub_type == "button_reply":
             br = inter.get("button_reply") or {}
+            reply = InteractiveReply(
+                kind="button",
+                payload_id=str(br.get("id") or ""),
+                title=br.get("title"),
+                description=None,
+            )
             return InboundMessageKind.INTERACTIVE, {
-                "interactive": InteractiveReply(
-                    kind="button",
-                    payload_id=str(br.get("id") or ""),
-                    title=br.get("title"),
-                    description=None,
-                )
+                "interactive": reply,
+                "details": reply_details(reply.payload_id, reply.title, "button"),
             }
         if sub_type == "list_reply":
             lr = inter.get("list_reply") or {}
+            reply = InteractiveReply(
+                kind="list",
+                payload_id=str(lr.get("id") or ""),
+                title=lr.get("title"),
+                description=lr.get("description"),
+            )
             return InboundMessageKind.INTERACTIVE, {
-                "interactive": InteractiveReply(
-                    kind="list",
-                    payload_id=str(lr.get("id") or ""),
-                    title=lr.get("title"),
-                    description=lr.get("description"),
-                )
+                "interactive": reply,
+                "details": reply_details(reply.payload_id, reply.title, "list"),
             }
         return InboundMessageKind.UNSUPPORTED, {}
 
@@ -761,21 +784,18 @@ def _normalise_body(
         loc = message.get("location") or {}
         if not isinstance(loc, dict):
             return InboundMessageKind.UNSUPPORTED, {}
-        lat_raw = loc.get("latitude")
-        lon_raw = loc.get("longitude")
-        if lat_raw is None or lon_raw is None:
-            return InboundMessageKind.UNSUPPORTED, {}
-        try:
-            return InboundMessageKind.LOCATION, {
-                "location": LocationPayload(
-                    latitude=float(lat_raw),
-                    longitude=float(lon_raw),
-                    name=loc.get("name"),
-                    address=loc.get("address"),
-                )
+        lat = _coordinate(loc.get("latitude"), 90.0)
+        lon = _coordinate(loc.get("longitude"), 180.0)
+        if lat is None or lon is None:
+            # Spec 102 (1.4): sin coordenadas en rango no hay ubicación.
+            return InboundMessageKind.UNSUPPORTED, {
+                "details": unsupported_details("location", None, message)
             }
-        except (TypeError, ValueError):
-            return InboundMessageKind.UNSUPPORTED, {}
+        name, address = _str(loc.get("name")), _str(loc.get("address"))
+        return InboundMessageKind.LOCATION, {
+            "location": LocationPayload(latitude=lat, longitude=lon, name=name, address=address),
+            "details": {"lat": lat, "lon": lon, "name": name, "address": address},
+        }
 
     if raw_type == "reaction":
         react = message.get("reaction") or {}
@@ -785,12 +805,17 @@ def _normalise_body(
             "reaction": ReactionPayload(
                 target_message_id=str(react.get("message_id") or ""),
                 emoji=str(react.get("emoji") or ""),
-            )
+            ),
+            # Spec 102 (3.2): solo el modo del silencio encendido abre turno.
+            "details": {"opens_turn": False},
         }
 
     if raw_type == "contacts":
         # Spec 050: the agent reads the cards — name and phones as text.
-        return InboundMessageKind.CONTACTS, {"text": _contacts_text(message.get("contacts"))}
+        return InboundMessageKind.CONTACTS, {
+            "text": _contacts_text(message.get("contacts")),
+            "details": {"contacts": _contacts_details(message.get("contacts"))},
+        }
 
     if raw_type == "button":
         # A quick-reply button of a template. ``context.id`` is the template
@@ -798,16 +823,77 @@ def _normalise_body(
         button = _dict(message.get("button"))
         payload_id = _str(button.get("payload")) or _str(button.get("text"))
         if payload_id:
+            reply = InteractiveReply(
+                kind="template_button",
+                payload_id=payload_id[:255],
+                title=_str(button.get("text")),
+            )
             return InboundMessageKind.INTERACTIVE, {
-                "interactive": InteractiveReply(
-                    kind="template_button",
-                    payload_id=payload_id[:255],
-                    title=_str(button.get("text")),
-                )
+                "interactive": reply,
+                "details": reply_details(reply.payload_id, reply.title, "template_button"),
             }
         return None, {}
 
+    if raw_type == "unsupported":
+        # Spec 102 (2.1a): cuando un cliente edita, Meta manda ``unsupported``
+        # con ``type=edit``, sin el mensaje original ni el texto nuevo. Cualquier
+        # otro subtipo (también un posible borrado) se guarda tal cual, hasta
+        # que se capture uno real (T001).
+        subtype = _str(_dict(message.get("unsupported")).get("type"))
+        if subtype == "edit":
+            return InboundMessageKind.EDIT, {
+                "details": {"target_provider_id": None, "has_target": False}
+            }
+        return InboundMessageKind.UNSUPPORTED, {
+            "details": unsupported_details(raw_type, subtype, message)
+        }
+
     return None, {}
+
+
+def reply_details(reply_id: str, title: str | None, source: str) -> dict[str, Any]:
+    """Spec 102: la opción que eligió el cliente (``interactive_reply``)."""
+    return {"reply_id": reply_id, "title": title, "source": source}
+
+
+def _coordinate(value: Any, bound: float) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and -bound <= number <= bound else None
+
+
+def _int_or_none(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+#: Spec 102: tope de tarjetas y de teléfonos por tarjeta que se guardan.
+_MAX_CONTACTS = 10
+_MAX_PHONES = 5
+
+
+def _contacts_details(cards: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for card in cards if isinstance(cards, list) else []:
+        if not isinstance(card, dict):
+            continue
+        name = _dict(card.get("name"))
+        label = _str(name.get("formatted_name")) or _str(name.get("first_name"))
+        phones = [
+            _str(p.get("phone")) or _str(p.get("wa_id"))
+            for p in card.get("phones") or []
+            if isinstance(p, dict)
+        ]
+        out.append({"name": label, "phones": [p for p in phones if p][:_MAX_PHONES]})
+        if len(out) == _MAX_CONTACTS:
+            break
+    return out
 
 
 def _build_status(

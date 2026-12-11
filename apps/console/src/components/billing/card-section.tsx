@@ -23,6 +23,7 @@ import { deleteCardAction, setChargingAction, startCardAction } from "@/app/(con
 import { useLocale, useT } from "@/i18n/client";
 import { actionErrorText } from "@/lib/action-error";
 import type { BillingCardView } from "@/lib/backend";
+import { settleAction } from "@/lib/settle-action";
 
 import { CHECKOUT_CURRENCY } from "./buy-credit-form";
 
@@ -93,7 +94,7 @@ export function CardSection({
 
   function openStripe() {
     start(async () => {
-      const res = await startCardAction();
+      const res = await settleAction(startCardAction());
       if (!res.ok) return void toast.error(errorText(res));
       if (res.data.url) window.location.assign(res.data.url);
     });
@@ -101,11 +102,11 @@ export function CardSection({
 
   function save() {
     start(async () => {
-      const res = await setChargingAction({
+      const res = await settleAction(setChargingAction({
         mode,
         recharge_threshold_cents: mode === "auto_recharge" ? Math.round(Number(threshold) * 100) : null,
         recharge_amount_cents: mode === "auto_recharge" ? Math.round(Number(amount) * 100) : null,
-      });
+      }));
       if (!res.ok) return void toast.error(errorText(res));
       toast.success(t("card.saveDone"));
       router.refresh();
@@ -268,7 +269,7 @@ export function CardSection({
         cancelLabel={t("common.cancel")}
         destructive
         onConfirm={async () => {
-          const res = await deleteCardAction();
+          const res = await settleAction(deleteCardAction());
           if (!res.ok) return void toast.error(errorText(res));
           setConfirmRemove(false);
           setMode("manual");

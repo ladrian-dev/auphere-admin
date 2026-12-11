@@ -9,12 +9,13 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogT
 import { setAgentCapAction } from "@/app/(console)/usage/money-actions";
 import { useT } from "@/i18n/client";
 import type { AgentCapOut, Currency, Money } from "@/lib/backend/money-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { amountInputValue, money, moneyErrorText, moneyText, parseAmount, type Failed } from "./money-model";
 
 type Result<T> = { ok: true; data: T } | Failed;
 export type CapActions = { save: (body: { ref: string; agent: string; cap: Money | null }) => Promise<Result<AgentCapOut>> };
-const SERVER: CapActions = { save: (b) => setAgentCapAction(b) };
+const SERVER: CapActions = { save: (b) => settleAction(setAgentCapAction(b)) };
 
 /**
  * El tope mensual de un agente (spec 047, requisito 44.1): en la moneda de la

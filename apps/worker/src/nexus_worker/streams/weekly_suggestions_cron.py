@@ -129,7 +129,7 @@ async def suggestions_tick(
                 "weekly_suggestions_cron.agent_failed",
                 tenant_id=str(due.tenant_id),
                 agent_id=str(due.agent_id),
-                error=type(exc).__name__,
+                error_kind=type(exc).__name__,
             )
             continue
         created += len(report.created)
@@ -152,7 +152,7 @@ async def run_weekly_suggestions_cron(
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.error("weekly_suggestions_cron.tick_failed", error=type(exc).__name__)
+            log.error("weekly_suggestions_cron.tick_failed", error_kind=type(exc).__name__)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
     log.info("weekly_suggestions_cron.stopped")

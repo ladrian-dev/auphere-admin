@@ -165,6 +165,9 @@ class SettingsOut(BaseModel):
     #: elige sus avisos con ``confirmation.when`` (5.13).
     notices: NoticesSettings | None = None
     version: int
+    #: Spec 100 (9.1): el calendario del centro, en los dos modos. En la consola del
+    #: partner ``calendar_name`` va nulo (097, 11.3).
+    center_calendar: CalendarStatus = Field(default_factory=lambda: CalendarStatus(status="none"))
 
     # Sin anotación de vuelta a propósito: así el esquema de serialización (el
     # OpenAPI que genera los tipos de la app) sigue siendo el de los campos. No
@@ -239,6 +242,12 @@ class BusinessHoursPatchIn(_In):
 # ── equipo y servicios ──────────────────────────────────────────────────────
 
 
+class CalendarLinkInfo(BaseModel):
+    expires_at: datetime
+    #: ``console:<correo>`` (el partner) o ``client:<correo>`` (el cliente).
+    created_by: str
+
+
 class CalendarStatus(BaseModel):
     """El calendario de un profesional. ``pending``: se pidió la autorización y no ha
     terminado. ``needs_calendar``: conectado y sin calendario que usar. ``needs_reauth``:
@@ -253,6 +262,9 @@ class CalendarStatus(BaseModel):
     #: Hay horas suyas que bloquea el Google del negocio, hasta que conecte el suyo.
     business_busy: bool = False
     last_error: str | None = None
+    #: Spec 097 (7.3): el enlace vivo que se le mandó, si lo hay: cuándo caduca y
+    #: quién lo pidió. El token no se vuelve a enseñar.
+    link: CalendarLinkInfo | None = None
 
 
 class StaffOut(BaseModel):
@@ -722,6 +734,19 @@ class StaffCalendarsOut(BaseModel):
     calendars: list[CalendarItemOut]
 
 
+class CenterCalendarsOut(BaseModel):
+    """Spec 100 (5.3, 6.1): los calendarios de la cuenta del centro en los que se puede
+    escribir; ``used_by``, el profesional que ya lo usa."""
+
+    items: list[CalendarItemOut]
+
+
+class CenterCalendarIn(_In):
+    """``null`` desconecta el calendario del centro."""
+
+    calendar_id: str | None = Field(default=None, max_length=255)
+
+
 class CalendarConnectIn(_In):
     """``share``: el enlace es para enviárselo al profesional, que no vuelve a la consola."""
 
@@ -730,6 +755,14 @@ class CalendarConnectIn(_In):
 
 class CalendarLinkOut(BaseModel):
     redirect_url: str
+
+
+class CalendarShareOut(BaseModel):
+    """Spec 097 (7.1): el enlace para mandar al profesional. Se enseña una vez, a
+    quien lo pidió: solo se guarda su huella."""
+
+    url: str
+    expires_at: datetime
 
 
 class StaffCalendarIn(_In):

@@ -618,6 +618,7 @@ servicio (el problema de las «MIT modificadas» de abajo).
 | `expo` (y los `expo-*` del SDK, `jest-expo`) | 58.0.16 (módulos 58.x) | MIT | 650 Industries, Inc. (aka Expo) |
 | `expo-device` (nuevo: el nombre del teléfono en «Tus teléfonos») | 58.0.5 | MIT | 650 Industries, Inc. (aka Expo) |
 | `expo-font` (dependencia par de `expo-symbols`; sin ella Android cae) | 58.0.9 | MIT | 650 Industries, Inc. (aka Expo) |
+| `expo-video` (nuevo, spec 103, T029, 2026-12-11: el vídeo y la nota de voz dentro de la Bandeja; fijada sin `~`, se mueve solo con `expo`; cita en el `plan.md` de la 103) | 58.0.12 | MIT | 650 Industries, Inc. (aka Expo) |
 | `react-native` | 0.88.0 | MIT | Meta Platforms, Inc. and affiliates |
 | `react-native-reanimated` | 4.7.1 | MIT | Software Mansion |
 | `react-native-worklets` (lo trae reanimated 4) | 0.13.0 | MIT | «nobody» (Software Mansion) |

@@ -256,7 +256,9 @@ class TestLoQueNoSaleSeDice:
         _mode(monkeypatch, "resend")
         with respx.mock() as mock, structlog.testing.capture_logs() as logs:
             mock.post(RESEND_URL).mock(
-                return_value=httpx.Response(422, json={"message": "template not published"})
+                return_value=httpx.Response(
+                    422, json={"name": "validation_error", "message": "template not published"}
+                )
             )
             ok = await send_template(
                 EmailKind.PASSWORD_RESET, to="a@b.com", subject="s", variables={"RESET_URL": _RESET}
@@ -264,9 +266,12 @@ class TestLoQueNoSaleSeDice:
         assert ok is False
         [event] = _events(logs, "email.send_failed")
         assert event["status"] == 422
+        assert event["error_code"] == "validation_error"
         assert event["kind"] == "password_reset"
         assert event["template"] == "auphere-password-reset-es"
-        assert "template not published" in event["body"]
+        # Spec 096: el cuerpo del proveedor no va al log.
+        assert "body" not in event
+        assert "template not published" not in repr(logs)
 
     async def test_sin_clave_real_no_envia(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _mode(monkeypatch, "resend", key="dev-resend-key-change-me")

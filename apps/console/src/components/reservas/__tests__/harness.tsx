@@ -52,9 +52,18 @@ export const a = {
   updateServiceAction: vi.fn(),
   archiveServiceAction: vi.fn(),
   connectStaffCalendarAction: vi.fn(),
+  staffCalendarLinkAction: vi.fn(),
+  revokeStaffCalendarLinkAction: vi.fn(),
   refreshStaffCalendarAction: vi.fn(),
   staffCalendarsAction: vi.fn(),
   staffCalendarAction: vi.fn(),
+  // Spec 100: the all-bookings calendar («calendario del centro»).
+  connectCenterCalendarAction: vi.fn(),
+  centerCalendarLinkAction: vi.fn(),
+  revokeCenterCalendarLinkAction: vi.fn(),
+  refreshCenterCalendarAction: vi.fn(),
+  centerCalendarsAction: vi.fn(),
+  centerCalendarAction: vi.fn(),
   // Spec 086 (T039, T041): the client's contacts, for the client field and «Crear reserva».
   searchContactsAction: vi.fn(),
   getContactAction: vi.fn(),

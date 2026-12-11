@@ -13,7 +13,9 @@ function json(status: number, detail: string): Response {
  * (lane home-usage: CP-22/25/28). The browser never talks to the API: the
  * handler verifies the principal + permission, mints a 60 s token and
  * pipes the upstream body untouched, forwarding only `content-type` and
- * `content-disposition`.
+ * `content-disposition` — and, since spec 103 (D5), the byte-range headers a
+ * `<video>` needs (`Range` up; `206`, `Content-Range`, `Accept-Ranges` and
+ * `Content-Length` down).
  */
 export async function proxyDownload(request: Request, permission: Permission, backendPath: string): Promise<Response> {
   const res = await resolvePrincipal();
@@ -34,8 +36,20 @@ export async function proxyClientDownload(request: Request, module: ClientModule
 }
 
 async function pipe(request: Request, token: string, backendPath: string): Promise<Response> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  // Spec 103 (D5): a video asks for byte ranges — Safari and iOS do not play
+  // one without a 206, and Chrome cannot seek. Only what the browser asked for
+  // goes on: a CSV or a receipt (no `Range`) is the same request as always.
+  const range = request.headers.get("range");
+  if (range) {
+    headers.Range = range;
+    const ifRange = request.headers.get("if-range");
+    if (ifRange) headers["If-Range"] = ifRange;
+    // A range counts bytes of the stored file, not of a compressed body.
+    headers["Accept-Encoding"] = "identity";
+  }
   const upstream = await fetch(`${env().NEXUS_BACKEND_URL}${backendPath}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers,
     cache: "no-store",
     signal: request.signal,
   });
@@ -48,12 +62,19 @@ async function pipe(request: Request, token: string, backendPath: string): Promi
     } catch {
       /* not JSON */
     }
-    return json(upstream.status || 502, detail);
+    const res = json(upstream.status || 502, detail);
+    // 416: the size there is, so the player can ask again.
+    const size = upstream.status === 416 ? upstream.headers.get("content-range") : null;
+    if (size) res.headers.set("content-range", size);
+    return res;
   }
-  const headers = new Headers({ "cache-control": "no-store" });
-  for (const h of ["content-type", "content-disposition"]) {
+  const out = new Headers({ "cache-control": "no-store" });
+  for (const h of ["content-type", "content-disposition", "accept-ranges", "content-range"]) {
     const v = upstream.headers.get(h);
-    if (v) headers.set(h, v);
+    if (v) out.set(h, v);
   }
-  return new Response(upstream.body, { status: 200, headers });
+  // `fetch` hands over the body already decompressed: its length would be another.
+  const length = upstream.headers.get("content-length");
+  if (length && !upstream.headers.get("content-encoding")) out.set("content-length", length);
+  return new Response(upstream.body, { status: upstream.status === 206 ? 206 : 200, headers: out });
 }

@@ -22,6 +22,7 @@ import { useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n/messages";
 import type { ClientAction, ClientDetailV2, ClientEditBody, ClientLifecycleResult, Money } from "@/lib/backend/client-records";
 import type { NewClientBody } from "@/lib/backend/clients-v2";
+import { settleAction } from "@/lib/settle-action";
 
 import { MENU_LIFECYCLE, actionHref, errorText, menuActions } from "./client-v2-model";
 
@@ -37,11 +38,11 @@ export type ClientMenuActions = {
 };
 
 const DEFAULT_ACTIONS: ClientMenuActions = {
-  detail: (b) => getClientV2Action(b),
-  update: (b) => updateClientV2Action(b),
-  archive: (b) => archiveClientAction(b),
-  restore: (b) => restoreClientAction(b),
-  remove: (b) => deleteClientV2Action(b),
+  detail: (b) => settleAction(getClientV2Action(b)),
+  update: (b) => settleAction(updateClientV2Action(b)),
+  archive: (b) => settleAction(archiveClientAction(b)),
+  restore: (b) => settleAction(restoreClientAction(b)),
+  remove: (b) => settleAction(deleteClientV2Action(b)),
 };
 
 /** Lo que el modal manda al guardar, sin los chips (las redes se editan en Negocio). */

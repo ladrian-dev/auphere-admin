@@ -538,7 +538,7 @@ async def identify_sector(
             value = parse_identification(await complete(build_messages(niche, info, read)))
         except Exception as exc:  # el modelo no contestó: vale la regla de respaldo
             log.warning(
-                "sector.identify_failed", tenant_id=str(tenant_id), error=type(exc).__name__
+                "sector.identify_failed", tenant_id=str(tenant_id), error_kind=type(exc).__name__
             )
     fallback = value is None
     if value is None:

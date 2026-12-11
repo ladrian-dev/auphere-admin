@@ -18,19 +18,19 @@ the same shape as ``whatsapp_health_cron``.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.periodic import each_tenant, run_periodic
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import AuditLog, Channel, ChannelStatus, Tenant
 from nexus_api.services.channel_config import health_degraded, set_health
 from nexus_api.services.meta_social_retention import due_for_purge, purge_channel
-from nexus_api.services.meta_social_service import PROBLEM_REASON_OF
+from nexus_api.services.meta_social_service import PROBLEM_REASON_OF, new_client
 from nexus_channels.meta_social import META_SOCIAL_PROVIDERS, MetaSocialClient
 from nexus_channels.meta_social.connect import MetaSocialConnector
 from redis.asyncio import Redis
@@ -54,33 +54,27 @@ async def run_meta_social_cron(
     tick_seconds: float = DEFAULT_TICK_SECONDS,
 ) -> None:
     settings = get_settings()
-    client = MetaSocialClient(
-        settings.meta_app_secret,
-        version=settings.meta_social_graph_api_version,
-        require_appsecret_proof=settings.meta_require_appsecret_proof,
-    )
+    client = new_client(settings)  # downloads through the public-only transport (102 D13)
     sm = get_sessionmaker()
-    log.info("meta_social_cron.start", tick_seconds=tick_seconds)
+
+    async def one_pass() -> dict[str, int]:
+        async with sm() as session:
+            # Every tenant, archived ones included: retention does not
+            # stop because the client left.
+            tenant_ids = list((await session.scalars(sa.select(Tenant.id))).all())
+        swept: dict[str, int] = await each_tenant(
+            "meta-social-cron",
+            tenant_ids,
+            lambda tid: tick_tenant(tid, client=client, redis=redis, app_id=settings.meta_app_id),
+            stop=stop,
+        )
+        return swept
+
+    # El cliente envuelve el bucle: se cierra al acabar (research R15, nota 5).
     try:
-        while not stop.is_set():
-            try:
-                async with sm() as session:
-                    # Every tenant, archived ones included: retention does not
-                    # stop because the client left.
-                    tenant_ids = list((await session.scalars(sa.select(Tenant.id))).all())
-                for tid in tenant_ids:
-                    if stop.is_set():
-                        break
-                    await tick_tenant(tid, client=client, redis=redis, app_id=settings.meta_app_id)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                log.error("meta_social_cron.tick_failed", error=str(exc))
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=tick_seconds)
+        await run_periodic("meta-social-cron", tick_seconds, stop, one_pass)
     finally:
         await client.close()
-    log.info("meta_social_cron.stopped")
 
 
 async def tick_tenant(
@@ -120,7 +114,7 @@ async def tick_tenant(
                 log.warning(
                     "meta_social_cron.check_failed",
                     channel_id=str(channel.id),
-                    error=type(exc).__name__,
+                    error_kind=type(exc).__name__,
                 )
                 continue
             channel.last_health_check_at = now

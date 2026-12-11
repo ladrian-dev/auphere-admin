@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 import structlog
 from nexus_api.config import get_settings
+from nexus_api.core.log_pipeline import redact_url
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Tenant
 from nexus_api.services.media_storage import MediaStorageError, get_media_storage
@@ -72,7 +73,7 @@ async def store_profile_picture(
             content_type=content_type,
         )
     except Exception as exc:
-        log.warning("media_fetch.avatar_failed", tenant_id=str(tenant_id), error=str(exc))
+        log.warning("media_fetch.avatar_failed", tenant_id=str(tenant_id), error=exc)
         return None
     return str(stored.key)
 
@@ -126,7 +127,8 @@ async def fetch_inbound_media(
         log.warning(
             "media_fetch.failed",
             tenant_id=str(tenant_id),
-            media_id=media_provider_id,
-            error=str(exc),
+            # Spec 099 (2.2): un medio por URL lleva la firma en la consulta.
+            media_id=redact_url(media_provider_id),
+            error=exc,
         )
         return None

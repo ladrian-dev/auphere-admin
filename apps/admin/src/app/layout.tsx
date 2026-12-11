@@ -56,6 +56,7 @@ const UI_COPY = {
   retry: "Reintentar",
   nothingHere: "Todavía no hay nada aquí",
   toggleSidebar: "Mostrar u ocultar el menú",
+  notifications: "Avisos",
   typeToConfirm: "Escribe {word} para confirmar",
 };
 

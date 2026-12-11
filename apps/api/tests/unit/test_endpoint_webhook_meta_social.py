@@ -469,9 +469,15 @@ async def test_other_tenant_never_receives_the_event(
     assert entry["tenant_id"] != str(seed_tenants["b"])
 
 
-async def test_an_unsent_dm_loses_its_content_and_stays_as_a_shape(
+async def test_an_unsent_dm_is_enqueued_with_its_sender_and_applied_in_its_conversation(
     client, db_session, fake_redis, seed_tenants, no_peer
 ):
+    """Spec 102 (2.5, 2.8): el borrado ya no se aplica en la API, que no sabe de
+    qué conversación es. Viaja a la cola con quien lo manda y lo aplica el worker,
+    buscando el original solo en la conversación de esa persona."""
+    from nexus_worker.runtime.dispatcher import accept_inbound
+    from nexus_worker.streams.consumer import _to_event
+
     from nexus_api.core.tenant_context import tenant_scoped_session
     from nexus_api.db.models import Conversation, Customer, Message, MessageDirection
 
@@ -502,16 +508,56 @@ async def test_an_unsent_dm_loses_its_content_and_stays_as_a_shape(
     body, headers = _signed(_dm(mid="mid.gone", text_="", is_deleted=True))
     r = await client.post("/webhook/meta", content=body, headers=headers)
     assert r.status_code == 200, r.text
-    assert await _entries(fake_redis) == []
+    [entry] = await _entries(fake_redis)
+    assert entry["kind"] == "delete"
+    assert entry["user_id"] == IGSID
+    assert entry["provider_message_id"] == "delete:mid.gone"
+    assert json.loads(entry["details"]) == {"target_provider_id": "mid.gone"}
+    assert entry["content"] == ""
 
+    accepted = await accept_inbound(_to_event(entry))
+    assert accepted.no_turn == "delete"
     db_session.expire_all()
     async with tenant_scoped_session(db_session, tenant_id):
         row = await db_session.get(Message, message_id)
         assert row is not None
         assert row.content == ""
+        assert row.deleted_at is not None
         assert row.interactive_payload == {"unsent": True}
     await db_session.commit()
 
-    # An id nobody has is not an error.
+    # Un id que nadie tiene no es un error.
     body, headers = _signed(_dm(mid="mid.unknown", text_="", is_deleted=True))
     assert (await client.post("/webhook/meta", content=body, headers=headers)).status_code == 200
+
+
+async def test_an_edit_is_enqueued_with_its_sender_and_new_text(
+    client, db_session, fake_redis, seed_tenants, no_peer
+):
+    """Spec 102 (2.1): Instagram ``message_edit`` llega con el mensaje editado y
+    el texto nuevo. Viaja a la cola como ``kind=edit``; nunca abre turno."""
+    await _seed(db_session, seed_tenants["a"])
+    payload = {
+        "object": "instagram",
+        "entry": [
+            {
+                "id": IG_ID,
+                "time": 1730200000000,
+                "messaging": [
+                    {
+                        "sender": {"id": IGSID},
+                        "recipient": {"id": IG_ID},
+                        "timestamp": 1730200000000,
+                        "message_edit": {"mid": "mid.orig", "text": "hola, sí", "num_edit": 1},
+                    }
+                ],
+            }
+        ],
+    }
+    body, headers = _signed(payload)
+    assert (await client.post("/webhook/meta", content=body, headers=headers)).status_code == 200
+    [entry] = await _entries(fake_redis)
+    assert entry["kind"] == "edit"
+    assert entry["user_id"] == IGSID
+    assert entry["content"] == "hola, sí"
+    assert json.loads(entry["details"]) == {"target_provider_id": "mid.orig", "num_edit": 1}

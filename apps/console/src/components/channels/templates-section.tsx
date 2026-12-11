@@ -29,9 +29,13 @@ import {
 } from "@nexus/ui";
 
 import { deleteTemplateAction } from "@/app/(console)/clients/[ref]/channels/actions";
+import { ESCALATION_TEMPLATE } from "@/components/builder/escalation-template";
 import { useT } from "@/i18n/client";
+import { actionErrorText } from "@/lib/action-error";
 import type { TemplateEdited, TemplateList, TemplateRow } from "@/lib/backend/channels";
+import { settleAction } from "@/lib/settle-action";
 
+import { metaRefusal } from "./meta-refusal";
 import { TemplateComposer, TemplateEditDialog, TemplatePreview, blockerText } from "./template-composer";
 export { templateVariables } from "@nexus/ui";
 
@@ -154,7 +158,7 @@ export function TemplatesSection({
   // edited. Adjusted while rendering, when the list changes (no effect needed).
   const [seenList, setSeenList] = React.useState(list);
   // The template was gone when the list came back: said once, after rendering.
-  const [gone, setGone] = React.useState<{ message: string } | null>(null);
+  const [gone, setGone] = React.useState<{ text: string } | null>(null);
   if (list !== seenList) {
     setSeenList(list);
     if (editing?.open && editing.reloading && !list) {
@@ -167,18 +171,18 @@ export function TemplatesSection({
       } else {
         setEditing({ ...editing, open: false, reloading: false });
         if (fresh) setViewing(fresh);
-        else setGone({ message: t("tpl.edit.gone") });
+        else setGone({ text: t("tpl.edit.gone") });
       }
     }
   }
   React.useEffect(() => {
-    if (gone) toast.error(gone.message);
+    if (gone) toast.error(gone.text);
   }, [gone]);
 
   function remove(name: string) {
     startTransition(async () => {
-      const res = await deleteTemplateAction({ ref: refId, name });
-      if (!res.ok) return void toast.error(res.message);
+      const res = await settleAction(deleteTemplateAction({ ref: refId, name }));
+      if (!res.ok) return void toast.error(metaRefusal(res) ?? actionErrorText(res, t));
       toast.success(t("tpl.deleted"));
       setDeleting(null);
       router.refresh();
@@ -239,6 +243,13 @@ export function TemplatesSection({
                         >
                           {row.name}
                         </button>
+                        {row.name === ESCALATION_TEMPLATE ? (
+                          // Spec 095 (4.1): para qué la usa el sistema, para no borrarla sin querer.
+                          <span className="mt-1 grid gap-1 text-xs" data-slot="escalation-mark">
+                            <span className="font-medium">{t("tpl.escalation.badge")}</span>
+                            <span className="text-pretty text-muted-foreground">{t("tpl.escalation.badge.hint")}</span>
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell className="text-xs">{languageLabel(row.language)}</TableCell>
                       <TableCell>
@@ -297,7 +308,14 @@ export function TemplatesSection({
         open={deleting !== null}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={t("tpl.delete")}
-        description={deleting ? t("tpl.delete.confirm", { name: deleting.name }) : undefined}
+        description={
+          deleting
+            ? // Spec 095 (4.2): borrar la de aviso apaga los avisos por WhatsApp.
+              [t("tpl.delete.confirm", { name: deleting.name }), deleting.name === ESCALATION_TEMPLATE ? t("tpl.escalation.delete") : null]
+                .filter(Boolean)
+                .join(" ")
+            : undefined
+        }
         confirmLabel={t("tpl.delete")}
         cancelLabel={t("common.cancel")}
         destructive

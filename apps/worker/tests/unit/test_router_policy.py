@@ -497,8 +497,11 @@ def test_the_classification_is_a_typed_object_validated_always() -> None:
     assert good == ClassifyResult(
         intent="book", needs_tools=True, risk="high", complexity="low", language="es", intents=2
     )
-    # Estricta: todas las propiedades son obligatorias (``strict`` de OpenAI).
-    assert set(ClassifyResult.model_json_schema()["required"]) == set(ClassifyResult.model_fields)
+    # Estricta: todas las propiedades son obligatorias (``strict`` de OpenAI). Spec 102:
+    # ``silent`` queda fuera del esquema de hoy; lo pide ``ClassifySilenceResult``.
+    schema = ClassifyResult.model_json_schema()
+    assert set(schema["required"]) == set(schema["properties"])
+    assert set(schema["properties"]) == set(ClassifyResult.model_fields) - {"silent"}
     for bad in (
         "book",
         '{"intent": "book"}',

@@ -20,6 +20,7 @@ import {
 } from "@/app/(console)/billing/actions";
 import { useT } from "@/i18n/client";
 import type { MembershipOut } from "@/lib/backend/membership";
+import { settleAction } from "@/lib/settle-action";
 
 import { MembershipPanel } from "./membership-panel";
 
@@ -49,7 +50,7 @@ export function MembershipSection({ membership }: { membership: MembershipOut })
     if (pending) return;
     setPending(true);
     try {
-      const res = await startCheckoutAction({ tier_code: code });
+      const res = await settleAction(startCheckoutAction({ tier_code: code }));
       if (!res.ok) {
         toast.error(explain(res.code, res.info));
         return;
@@ -62,7 +63,7 @@ export function MembershipSection({ membership }: { membership: MembershipOut })
   }
 
   async function fixCard() {
-    const res = await openPortalAction();
+    const res = await settleAction(openPortalAction());
     if (!res.ok) {
       toast.error(t("membership.error.unavailable"));
       return;
@@ -77,7 +78,7 @@ export function MembershipSection({ membership }: { membership: MembershipOut })
     if (!window.confirm(`${t("membership.cancel.confirm.title")}\n\n${t("membership.cancel.confirm.body")}`)) {
       return;
     }
-    const res = await cancelSubscriptionAction();
+    const res = await settleAction(cancelSubscriptionAction());
     if (!res.ok) {
       toast.error(t("membership.error.unavailable"));
       return;

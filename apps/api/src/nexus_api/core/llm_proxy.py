@@ -341,7 +341,7 @@ async def partner_id_for_tenant_standalone(tenant_id: uuid.UUID) -> uuid.UUID | 
         log.warning(
             "llm_proxy.partner_lookup_failed",
             tenant_id=str(tenant_id),
-            error=str(exc),
+            error=exc,
         )
         return None
 
@@ -388,7 +388,7 @@ def _fetch_litellm_admin_secret() -> str:
         client = boto3.client("secretsmanager", **kwargs)
         resp = client.get_secret_value(SecretId=arn)
     except Exception as exc:
-        log.warning("llm_proxy.admin_secret_unreadable", error=type(exc).__name__)
+        log.warning("llm_proxy.admin_secret_unreadable", error_kind=type(exc).__name__)
         return ""
     secret = resp.get("SecretString")
     if not isinstance(secret, str):

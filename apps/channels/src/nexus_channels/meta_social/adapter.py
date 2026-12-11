@@ -287,7 +287,9 @@ class MetaSocialChannelAdapter:
                 name = " ".join(p for p in (data.get("first_name"), data.get("last_name")) if p)
         except Exception as exc:
             log.info(
-                "meta_social.profile.unavailable", provider=self.provider, error=type(exc).__name__
+                "meta_social.profile.unavailable",
+                provider=self.provider,
+                error_kind=type(exc).__name__,
             )
             return None
         picture: bytes | None = None
@@ -302,7 +304,7 @@ class MetaSocialChannelAdapter:
                 log.info(
                     "meta_social.profile.picture_unavailable",
                     provider=self.provider,
-                    error=type(exc).__name__,
+                    error_kind=type(exc).__name__,
                 )
                 picture, mime = None, None
         if mime is not None and not mime.startswith("image/"):
@@ -404,7 +406,7 @@ class MetaSocialChannelAdapter:
                 log.warning(
                     "meta_social.public_reply.failed",
                     channel_id=str(channel_id),
-                    error=type(exc).__name__,
+                    error_kind=type(exc).__name__,
                 )
         return result
 

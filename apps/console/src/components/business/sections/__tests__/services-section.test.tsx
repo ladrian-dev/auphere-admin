@@ -308,3 +308,134 @@ describe("ServicesSection", () => {
     expect(screen.queryByText("Barbería 1")).toBeNull();
   });
 });
+
+/**
+ * Spec 097 (T013; requisitos 3.1, 3.2 y 3.3): con Reservas encendido en modo
+ * servicios, el editor de Negocio deja elegir quién hace cada servicio —todo el
+ * equipo o una lista— y dice, con el texto de la consola del cliente, por qué un
+ * servicio no se podrá reservar. Sin Reservas (sin `team`), nada cambia.
+ */
+describe("ServicesSection · Quién lo hace", () => {
+  const LUCIA = { id: "a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1", name: "Lucía" };
+  const TOMAS = { id: "b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2", name: "Tomás" };
+  const CORTE = SERVICES.items[1]!;
+  const who = (dialog: HTMLElement) => within(dialog).getByRole("group", { name: "Quién lo hace" });
+
+  async function addBookable(user: ReturnType<typeof userEvent.setup>, name = "Barba") {
+    await user.click(screen.getByRole("button", { name: "Añadir servicio" }));
+    const dialog = await screen.findByRole("dialog", { name: "Añadir servicio" });
+    await user.type(within(dialog).getByRole("textbox", { name: /Nombre/ }), name);
+    await user.click(within(dialog).getByRole("checkbox", { name: "Se reserva" }));
+    return dialog;
+  }
+
+  it("ideal: un servicio nuevo lo hace todo el equipo, y el cuerpo lo dice", async () => {
+    const user = userEvent.setup();
+    const { actions } = section({ team: [LUCIA, TOMAS] });
+    const dialog = await addBookable(user);
+    expect(within(who(dialog)).getByRole("radio", { name: "Todo el equipo" })).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Guardar servicio" }));
+    expect(actions.create).toHaveBeenCalledWith({
+      ref: "flor",
+      revision: 2,
+      body: { name: "Barba", description: null, bookable: true, duration_min: 30, price: { kind: "none" }, category: null, staff: "all" },
+    });
+  });
+
+  it("ideal: o una lista, con las personas del equipo", async () => {
+    const user = userEvent.setup();
+    const { actions } = section({ team: [LUCIA, TOMAS] });
+    const dialog = await addBookable(user);
+    await user.click(within(who(dialog)).getByRole("radio", { name: "Solo algunas personas" }));
+    await user.click(within(who(dialog)).getByRole("checkbox", { name: "Tomás" }));
+    expect(await axeViolations(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Guardar servicio" }));
+    expect(actions.create).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ staff: [TOMAS.id] }) }));
+  });
+
+  it("una lista vacía no se guarda: pide al menos una persona, como el cliente", async () => {
+    const user = userEvent.setup();
+    const { actions } = section({ team: [LUCIA, TOMAS] });
+    const dialog = await addBookable(user);
+    await user.click(within(who(dialog)).getByRole("radio", { name: "Solo algunas personas" }));
+    await user.click(within(dialog).getByRole("button", { name: "Guardar servicio" }));
+    expect(await within(who(dialog)).findByText("Elige al menos una persona.")).toBeVisible();
+    expect(actions.create).not.toHaveBeenCalled();
+  });
+
+  it("al editar, `staff` viaja solo si cambió", async () => {
+    const user = userEvent.setup();
+    const services: Services = { ...SERVICES, items: [{ ...CORTE, staff: [LUCIA.id] }] };
+    const same = async (): Promise<R> => ({ ok: true, data: services });
+    const actions = { create: vi.fn(same), update: vi.fn(same), archive: vi.fn(same), duplicate: vi.fn(same), setAgents: vi.fn(same) };
+    section({ team: [LUCIA, TOMAS], services, actions });
+    await user.click(within(screen.getByRole("row", { name: /Corte/ })).getByRole("button", { name: "Acciones de Corte" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Editar" }));
+    let dialog = await screen.findByRole("dialog");
+    expect(within(who(dialog)).getByRole("radio", { name: "Solo algunas personas" })).toBeChecked();
+    expect(within(who(dialog)).getByRole("checkbox", { name: "Lucía" })).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Guardar servicio" }));
+    expect(actions.update).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.not.objectContaining({ staff: expect.anything() }) }));
+
+    await user.click(within(screen.getByRole("row", { name: /Corte/ })).getByRole("button", { name: "Acciones de Corte" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Editar" }));
+    dialog = await screen.findByRole("dialog");
+    await user.click(within(who(dialog)).getByRole("radio", { name: "Todo el equipo" }));
+    await user.click(within(dialog).getByRole("button", { name: "Guardar servicio" }));
+    expect(actions.update).toHaveBeenLastCalledWith(expect.objectContaining({ id: CORTE.id, body: expect.objectContaining({ staff: "all" }) }));
+  });
+
+  it("sin Reservas en modo servicios, o si no se reserva, no hay «Quién lo hace» ni viaja `staff`", async () => {
+    const user = userEvent.setup();
+    const { actions } = section();
+    const dialog = await addBookable(user);
+    expect(within(dialog).queryByRole("group", { name: "Quién lo hace" })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Guardar servicio" }));
+    expect(actions.create).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.not.objectContaining({ staff: expect.anything() }) }));
+  });
+
+  it("un servicio que no se reserva no pregunta quién lo hace", async () => {
+    const user = userEvent.setup();
+    section({ team: [LUCIA] });
+    await user.click(screen.getByRole("button", { name: "Añadir servicio" }));
+    const dialog = await screen.findByRole("dialog", { name: "Añadir servicio" });
+    expect(within(dialog).queryByRole("group", { name: "Quién lo hace" })).toBeNull();
+  });
+
+  it("los avisos no_staff y does_not_fit, con el texto del cliente, en la fila y en el editor; y se guarda igual", async () => {
+    const user = userEvent.setup();
+    const { actions } = section({
+      team: [],
+      services: {
+        ...SERVICES,
+        items: [
+          { ...CORTE, warnings: ["no_staff"] },
+          { ...CORTE, id: "ffffffff-ffff-4fff-8fff-ffffffffffff", name: "Tinte largo", duration_min: 480, warnings: ["does_not_fit"] },
+        ],
+      },
+    });
+    const corte = screen.getByRole("row", { name: /Corte/ });
+    expect(within(corte).getByText("No lo hace nadie del equipo, así que no se puede reservar y el agente no da hora.")).toBeVisible();
+    const tinte = screen.getByRole("row", { name: /Tinte largo/ });
+    expect(within(tinte).getByText("No cabe en el horario de quienes lo hacen, así que nunca hay hueco.")).toBeVisible();
+
+    await user.click(within(corte).getByRole("button", { name: "Acciones de Corte" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Editar" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(who(dialog)).getByText("No lo hace nadie del equipo, así que no se puede reservar y el agente no da hora.")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Guardar servicio" }));
+    expect(actions.update).toHaveBeenCalled();
+  });
+
+  it("422 unknown_staff: lo dice junto a «Quién lo hace», en palabras", async () => {
+    const user = userEvent.setup();
+    const ok = async (): Promise<R> => ({ ok: true, data: SERVICES });
+    const refuse = async (): Promise<R> => ({ ok: false, status: 422, message: "invalid", code: "unknown_staff" });
+    section({ team: [LUCIA, TOMAS], actions: { create: vi.fn(refuse), update: vi.fn(ok), archive: vi.fn(ok) } });
+    const dialog = await addBookable(user);
+    await user.click(within(who(dialog)).getByRole("radio", { name: "Solo algunas personas" }));
+    await user.click(within(who(dialog)).getByRole("checkbox", { name: "Lucía" }));
+    await user.click(within(dialog).getByRole("button", { name: "Guardar servicio" }));
+    expect(await within(who(dialog)).findByText("Alguien de la lista ya no está en el equipo. Vuelve a elegir quién lo hace.")).toBeVisible();
+  });
+});

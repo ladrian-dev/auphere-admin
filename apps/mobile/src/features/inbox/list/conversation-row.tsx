@@ -8,7 +8,7 @@ import type { BizClock } from "@/lib/biz-clock";
 import { useTheme } from "@/theme/theme";
 import type { Palette } from "@/theme/tokens.gen";
 import { Avatar } from "@/ui/bits";
-import { Icon, icons } from "@/ui/icon";
+import { Icon, icons, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 
 import { channelName, channelOf, initialsOf, isWaitingRow, modeLine, previewOf, reasonText, rowTime, waitingReasonText } from "../model";
@@ -119,6 +119,7 @@ export const ConversationRow = memo(function ConversationRow({
         </View>
         <View style={styles.line}>
           <StateTag kind={mode.kind} label={mode.kind === "other" ? (c.assignee?.name ?? null) : null} t={t} />
+          <FormatIcon format={pinned && c.waiting?.reason ? null : (c.last_message?.format ?? null)} />
           {preview ? (
             <Text variant="subhead" tone={c.unread ? "foreground" : "mutedForeground"} numberOfLines={1} style={styles.preview}>
               {preview}
@@ -195,6 +196,41 @@ export function waitedText(since: string, now: Date, t: T): string {
   if (min < 24 * 60) return t("inbox.row.waiting.h", { n: Math.floor(min / 60) });
   const d = Math.floor(min / (24 * 60));
   return d === 1 ? t("inbox.row.waiting.d.one") : t("inbox.row.waiting.d", { n: d });
+}
+
+type LastFormat = NonNullable<NonNullable<Conversation["last_message"]>["format"]>;
+
+/**
+ * Spec 103 (3.1): the icon of what the last message is, before its summary.
+ * The summary already says it in words (the API's `preview`); the icon is the
+ * glance. A text has none, nor a change of WhatsApp — its sentence says it all.
+ */
+const FORMAT_ICON: Partial<Record<LastFormat, IconName>> = {
+  image: icons.image,
+  sticker: icons.sticker,
+  audio: icons.audio,
+  video: icons.video,
+  document: icons.document,
+  location: icons.location,
+  contacts: icons.contact,
+  interactive_reply: icons.reply,
+  order: icons.order,
+  shared: icons.shared,
+  story: icons.story,
+  template: icons.template,
+  interactive: icons.reply,
+  unsupported: icons.unsupported,
+};
+
+function FormatIcon({ format }: { format: LastFormat | null }) {
+  const name = format ? FORMAT_ICON[format] : undefined;
+  if (!format || !name) return null;
+  return (
+    // The row is one element for the screen reader, and its summary already names the format.
+    <View testID={`row-format-${format}`}>
+      <Icon name={name} size={14} tone="mutedForeground" />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

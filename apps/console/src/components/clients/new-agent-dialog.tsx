@@ -36,6 +36,7 @@ import { messages, type MessageKey } from "@/i18n/messages";
 import { actionErrorText } from "@/lib/action-error";
 import type { ClientAgent } from "@/lib/backend";
 import type { SeedTemplate } from "@/lib/backend/onboarding";
+import { settleAction } from "@/lib/settle-action";
 
 /** The hours are chosen with their own control, as in the new-client wizard. */
 const HOURS_KEY = "tenant.business_hours_label";
@@ -77,7 +78,7 @@ export function NewAgentDialog({
   React.useEffect(() => {
     if (!open || templates) return;
     let live = true;
-    void listSeedTemplatesAction().then((r) => {
+    void settleAction(listSeedTemplatesAction()).then((r) => {
       if (!live) return;
       if (r.ok) {
         setTemplates(r.data);
@@ -124,12 +125,12 @@ export function NewAgentDialog({
     setErrors(found);
     if (Object.keys(found).length > 0) return;
     startTransition(async () => {
-      const res = await createAgentAction({
+      const res = await settleAction(createAgentAction({
         ref: refId,
         name: name.trim(),
         seed_template: template,
         placeholders: cleanPlaceholders(placeholders),
-      });
+      }));
       if (res.ok) {
         toast.success(t("agents.new.created", { name: res.data.name }));
         close(false);

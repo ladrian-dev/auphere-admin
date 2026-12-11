@@ -10,12 +10,13 @@ import { Button, Callout, Input, StatusBadge } from "@nexus/ui";
 import { confirmMigrationAction } from "@/app/(console)/usage/money-actions";
 import { useT } from "@/i18n/client";
 import type { Currency, MigrationAdjust, MigrationConfirmed, MigrationProposal } from "@/lib/backend/money-types";
+import { settleAction } from "@/lib/settle-action";
 
 import { amountInputValue, migrationAdjust, money, moneyErrorText, moneyText, type Failed } from "./money-model";
 
 type Result<T> = { ok: true; data: T } | Failed;
 export type MigrationActions = { confirm: (body: { adjust?: MigrationAdjust }) => Promise<Result<MigrationConfirmed>> };
-const SERVER: MigrationActions = { confirm: (b) => confirmMigrationAction(b) };
+const SERVER: MigrationActions = { confirm: (b) => settleAction(confirmMigrationAction(b)) };
 
 /**
  * «Repartir tu saldo en bolsas» (spec 047, T160, requisito 55.3): con la consola
