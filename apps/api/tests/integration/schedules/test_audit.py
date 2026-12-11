@@ -80,13 +80,22 @@ async def test_the_lifecycle_of_a_routine_is_audited_with_its_person(
     """Requisito 13.3: el alta, la pausa, la reanudación y el archivo."""
     tenant_id, agent_id = await _seed(db_session)
     made = await _make(tenant_id, agent_id)
-    async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
-        schedule = await session.get(Schedule, made.id)
-        assert schedule is not None
-        await service.pause(session, schedule, reason="manual", actor="pedro@auphere.com")
-        await service.resume(session, schedule, actor="pedro@auphere.com")
-        await service.archive(session, schedule, actor="pedro@auphere.com")
-        await session.commit()
+    # Un paso por transacción: ``created_at`` es ``now()``, la hora de la
+    # transacción, así que tres filas de una sola empatan y el orden por
+    # ``created_at`` sale al azar.
+    steps = (
+        lambda session, schedule: service.pause(
+            session, schedule, reason="manual", actor="pedro@auphere.com"
+        ),
+        lambda session, schedule: service.resume(session, schedule, actor="pedro@auphere.com"),
+        lambda session, schedule: service.archive(session, schedule, actor="pedro@auphere.com"),
+    )
+    for step in steps:
+        async with get_sessionmaker()() as session, tenant_scoped_session(session, tenant_id):
+            schedule = await session.get(Schedule, made.id)
+            assert schedule is not None
+            await step(session, schedule)
+            await session.commit()
 
     rows = await _rows(db_session, tenant_id)
     assert [r.action for r in rows] == [
