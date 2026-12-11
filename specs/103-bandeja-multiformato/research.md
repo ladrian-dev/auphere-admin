@@ -119,6 +119,7 @@ Leído en `develop` 4a3b8ef0 (worktree `102-cuando-responder`) el 2026-12-10. La
 
 - `expo-video ~58.0.12` está en `bundledNativeModules.json` del SDK 58, y `expo-audio ~58.0.10` también. Ninguno está instalado.
 - **Licencia**: MIT, del repositorio expo/expo (`node_modules/expo/LICENSE`: «The MIT License (MIT) Copyright (c) 2015-present 650 Industries, Inc.»). Hay que leer la del paquete al instalarlo (constitución §VIII) y citarla en `plan.md`.
+  - **Leída al instalar (T029, 2026-12-11):** `expo-video` 58.0.12 (fijada; la 58.0.14 rompe el arranque en iOS, ver `plan.md`), `"license": "MIT"` en su `package.json`, y su `LICENSE`: «The MIT License (MIT) Copyright (c) 2015-present 650 Industries, Inc. (aka Expo) Permission is hereby granted, free of charge, to any person obtaining a copy of this software…». Cita completa en `plan.md`.
 - **Riesgos que comprobar**:
   - AVPlayer de iOS también necesita rangos;
   - que `expo-video` acepte `headers` en el SDK 58;

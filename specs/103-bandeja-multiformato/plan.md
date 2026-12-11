@@ -24,7 +24,7 @@ Sobre esa vista:
 ## Contexto técnico
 
 - **Lenguajes:** Python 3.11 (API) y TypeScript (consola y panel con Next.js 16 y React 19; móvil con Expo SDK 58 y React Native 0.88).
-- **Dependencia nueva:** `expo-video ~58.0.12`, solo en `apps/mobile`. Licencia MIT, del repositorio expo/expo. Se lee y se cita el `LICENSE` del paquete al instalarlo con `npx expo install` (constitución §VIII), y se añade la fila en `research.md` de la app.
+- **Dependencia nueva:** `expo-video` **58.0.12, fijada sin `~`**, solo en `apps/mobile` (T029, 2026-12-11; el lockfile de la raíz no cambia). `npx expo install` escribió `~58.0.12` y resolvió 58.0.14, cuyo framework precompilado de iOS importa `AnyModule._classTypes` de un ExpoModulesCore más nuevo que el 58.0.24 de expo 58.0.17: la app moría al arrancar (dyld, antes de cualquier JavaScript). La 58.0.12 es la que lista expo 58.0.17 y sus 197 símbolos de ExpoModulesCore existen (comprobado con `nm`). Se mueve solo junto a `expo`. Licencia MIT, del repositorio expo/expo. El `LICENSE` del paquete instalado (`apps/mobile/node_modules/expo-video/LICENSE`) dice: «The MIT License (MIT) Copyright (c) 2015-present 650 Industries, Inc. (aka Expo) Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software…». No es AGPL. La fila está en la tabla de licencias de la app (`specs/031-auphere-customers-movil/research.md`, 2026-12-11).
 - **Almacenamiento:** sin migración. Lee las columnas de la 102.
 - **Pruebas:**
   - pytest para la API y el aislamiento;
@@ -80,7 +80,7 @@ Sobre esa vista:
 | V | Estados honestos; la ausencia se diseña | ☑ | Cinco estados por archivo (6.1). Motivos sin respuesta visibles (4.1). Un no soportado dice qué es. |
 | VI | Por API, nunca navegando la consola | ☑ | Todo sale de la API de la Bandeja. |
 | VII | Test primero, sin `skip` | ☑ | Cada criterio tiene su prueba en `tasks.md`. |
-| VIII | Licencias | ☑ | `expo-video`: MIT (expo/expo). Se cita el `LICENSE` del paquete instalado en T029. |
+| VIII | Licencias | ☑ | `expo-video` 58.0.12: MIT (expo/expo), `LICENSE` del paquete instalado citado arriba (T029). |
 | IX | La KB es dueña del porqué | ☑ | `[[research/2026-12-10-responder-cuando-toca]]`. |
 
 ### Las tres puertas que comprueba `/speckit-tasks`

@@ -10,7 +10,9 @@ import { join } from "node:path";
  * stores; over the air only fixes. Spec 069 (Requisito 22.1): the new design and its
  * native modules (SVG, Skia) come as 1.3.0, through the stores only. Spec 087: Android
  * like the demo brings native code (`plugins/with-high-refresh-rate.js`, the
- * MainActivity), so it comes as 1.3.1, through the stores only.
+ * MainActivity), so it comes as 1.3.1, through the stores only. Spec 103 (8.1,
+ * T027): the video and the voice notes play inside the app with `expo-video`, a
+ * new native module, so it comes as 1.4.0, through the stores only.
  */
 const ROOT = join(__dirname, "..");
 const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
@@ -20,13 +22,22 @@ const eas = JSON.parse(read("eas.json")) as {
 };
 
 describe("the app's version (R19.1)", () => {
-  it("is 1.3.1 in the app config and in package.json (spec 087, native code in the MainActivity)", () => {
-    expect(read("app.config.ts")).toMatch(/version: "1\.3\.1"/);
-    expect((JSON.parse(read("package.json")) as { version: string }).version).toBe("1.3.1");
+  it("is 1.4.0 in the app config and in package.json (spec 103, 8.1: expo-video is native)", () => {
+    expect(read("app.config.ts")).toMatch(/version: "1\.4\.0"/);
+    expect((JSON.parse(read("package.json")) as { version: string }).version).toBe("1.4.0");
   });
 
-  it("the native runtime follows the version, so an older install gets nothing of 1.3.1 over the air", () => {
+  it("the native runtime follows the version, so an older install gets nothing of 1.4.0 over the air", () => {
     expect(read("app.config.ts")).toMatch(/runtimeVersion: \{ policy: "appVersion" \}/);
+  });
+
+  it("carries expo-video and its config plugin, without background playback or picture in picture (spec 103, T029)", () => {
+    const pkg = JSON.parse(read("package.json")) as { dependencies: Record<string, string> };
+    // Exact, never `~`: its iOS framework comes prebuilt against one ExpoModulesCore. 58.0.14 imports
+    // `AnyModule._classTypes`, which the core of expo 58.0.17 (58.0.24) does not have, and the app dies at
+    // launch (dyld, before any JavaScript). 58.0.12 is what expo 58.0.17 lists. Move it only with `expo`.
+    expect(pkg.dependencies["expo-video"]).toBe("58.0.12");
+    expect(read("app.config.ts")).toMatch(/"expo-video",\s*\{\s*supportsBackgroundPlayback: false,\s*supportsPictureInPicture: false\s*\}/);
   });
 });
 

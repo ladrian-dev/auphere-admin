@@ -80,6 +80,19 @@ import Video from "lucide-react-native/icons/video";
 import Wallet from "lucide-react-native/icons/wallet";
 import WifiOff from "lucide-react-native/icons/wifi-off";
 import X from "lucide-react-native/icons/x";
+// Spec 103: the formats of the Bandeja and their player.
+import CircleDashed from "lucide-react-native/icons/circle-dashed";
+import CircleHelp from "lucide-react-native/icons/circle-help";
+import LayoutTemplate from "lucide-react-native/icons/layout-template";
+import MapPin from "lucide-react-native/icons/map-pin";
+import MessageSquareOff from "lucide-react-native/icons/message-square-off";
+import MousePointerClick from "lucide-react-native/icons/mouse-pointer-click";
+import Pause from "lucide-react-native/icons/pause";
+import Play from "lucide-react-native/icons/play";
+import Share2 from "lucide-react-native/icons/share-2";
+import ShoppingBag from "lucide-react-native/icons/shopping-bag";
+import Smile from "lucide-react-native/icons/smile";
+import UserRound from "lucide-react-native/icons/user-round";
 import type { SymbolViewProps } from "expo-symbols";
 import { View } from "react-native";
 
@@ -217,4 +230,17 @@ export const icons = {
   circleCheck: { lucide: CircleCheck, ios: "checkmark.circle", android: "check_circle" },
   checkmark: { lucide: Check, ios: "checkmark", android: "check" },
   attachFile: { lucide: Paperclip, ios: "paperclip", android: "attach_file" },
+  // Spec 103: each format of a message, and the player of a voice note.
+  sticker: { lucide: Smile, ios: "face.smiling", android: "mood" },
+  location: { lucide: MapPin, ios: "mappin.and.ellipse", android: "location_on" },
+  contact: { lucide: UserRound, ios: "person.crop.circle", android: "account_circle" },
+  reply: { lucide: MousePointerClick, ios: "hand.tap", android: "touch_app" },
+  order: { lucide: ShoppingBag, ios: "bag", android: "shopping_bag" },
+  shared: { lucide: Share2, ios: "square.and.arrow.up", android: "share" },
+  story: { lucide: CircleDashed, ios: "circle.dashed", android: "motion_photos_on" },
+  template: { lucide: LayoutTemplate, ios: "rectangle.3.group", android: "dashboard" },
+  unsupported: { lucide: CircleHelp, ios: "questionmark.circle", android: "help" },
+  noReply: { lucide: MessageSquareOff, ios: "bubble.left", android: "speaker_notes_off" },
+  play: { lucide: Play, ios: "play.fill", android: "play_arrow" },
+  pause: { lucide: Pause, ios: "pause.fill", android: "pause" },
 } satisfies Record<string, IconName>;

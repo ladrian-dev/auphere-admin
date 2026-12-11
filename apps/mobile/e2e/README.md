@@ -8,7 +8,17 @@ maestro test e2e/sign-in.yaml -e EMAIL=valeria@flor.test -e PASSWORD=…   # la 
 maestro test e2e/dynamic-tabs.yaml
 maestro test e2e/send-flaky.yaml -e CONVERSATION_ID=<uuid de una conversación que atiende la persona>
 maestro test e2e/agentes-negocio.yaml -e AGENT_NAME=<nombre de un agente publicado del cliente>   # spec 047
+maestro test e2e/bandeja-formatos.yaml -e CONVERSATION_ID=<uuid de una conversación con un vídeo>   # spec 103
 ```
+
+`bandeja-formatos.yaml` (spec 103, T032) abre un vídeo del cliente dentro de
+la conversación y lo reproduce. Sin `CONVERSATION_ID` usa la de Pablo del modo
+de ejemplo (`EXPO_PUBLIC_DEMO=1`), cuyo vídeo pide a la ruta de la Bandeja de
+`EXPO_PUBLIC_API_URL` (en desarrollo, `http://localhost:8000`). El flujo
+arrastra la barra del vídeo hacia atrás. Que el salto llegó a la ruta se ve en
+su registro: el reproductor ya pide rangos que no empiezan en 0 al reproducir
+de corrido, así que lo que cuenta son rangos nuevos **hacia atrás**, a la
+altura del segundo elegido (en T030, de 0:45 a 0:20, hasta `bytes=66781184-…`).
 
 `agentes-negocio.yaml` (spec 047, T169) pausa y reanuda un agente y cambia el
 cierre del lunes, y lo deshace: el cliente necesita los módulos `agents` y

@@ -205,6 +205,29 @@ describe("reasons in words", () => {
     expect(eventText("escalated", agent, "Pide un reembolso", t)).toBe("El agente pidió ayuda: Pide un reembolso");
   });
 
+  it("spec 103 (3.1): the last line is the API's readable summary with the icon of its format, never a marker", async () => {
+    const line = (format: string | null, preview: string, has_media = false) => ({
+      last_message: { at: new Date().toISOString(), author: { kind: "contact" as const, name: "Ana", is_me: false }, preview, has_media, format: format as never },
+    });
+    list({
+      data: page([
+        conv({ id: "f1", state: "agent", ...line("image", "Foto", true) }),
+        conv({ id: "f2", state: "agent", ...line("location", "Ubicación · Clínica Brisa") }),
+        conv({ id: "f3", state: "agent", ...line("text", "Hola") }),
+        conv({ id: "f4", state: "agent", ...line(null, "", true) }),
+      ]),
+    });
+    await render(<Bandeja />);
+    expect(screen.getByTestId("row-format-image")).toBeTruthy();
+    expect(screen.getByTestId("row-format-location")).toBeTruthy();
+    // A text has no icon; an API before the 103 (no `format`) neither, and still says «Archivo».
+    expect(screen.queryByTestId("row-format-text")).toBeNull();
+    expect(screen.getAllByTestId(/^row-format-/)).toHaveLength(2);
+    expect(screen.getByText("Archivo")).toBeTruthy();
+    expect(screen.getByText("Ubicación · Clínica Brisa")).toBeTruthy();
+    expect(screen.queryByText(/\[(media|location)[:\]]/)).toBeNull();
+  });
+
   it("a pinned row reads the code, once", async () => {
     const since = new Date(Date.now() - 60_000).toISOString();
     list({ data: page([conv({ id: "g1", waiting: { reason: "agent_unpublished", since }, waiting_reason: "agent_unpublished" })]) });

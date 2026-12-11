@@ -60,7 +60,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   // 1.1.0 install gets 1.2.0's code. Spec 044 (D14): 1.1.0 carried spec 042's native module.
   // Spec 069 (R22.1): the new design, with SVG and Skia, comes as 1.3.0 through the stores only.
   // Spec 087: Android like the demo adds native code (the 120 Hz MainActivity plugin), so 1.3.1, stores only.
-  version: "1.3.1",
+  // Spec 103 (8.1, T027): the video and the voice notes play inside the app with expo-video, a new native
+  // module, so 1.4.0, stores only — an update over the air to 1.3.1 would call a module that is not there.
+  version: "1.4.0",
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: "auphere-customers",
@@ -108,6 +110,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     ["expo-secure-store", { configureAndroidBackup: true }],
+    // Spec 103 (T029): the Bandeja's player. A customer's video plays on screen only: no background
+    // audio mode, no picture in picture, so neither the Info.plist nor the manifest gains anything.
+    ["expo-video", { supportsBackgroundPlayback: false, supportsPictureInPicture: false }],
     "expo-localization",
     "expo-web-browser",
     [
