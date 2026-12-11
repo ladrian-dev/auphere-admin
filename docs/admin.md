@@ -536,7 +536,7 @@ recargado con el libro.
     lo que dura su caché, y la tarjeta lo dice en minutos. Un
     modo que la API no conoce es `422` y se dice en palabras. Se lee aparte del
     catálogo y del modelo por defecto: si falla, lo dice su tarjeta, con
-    «Reintentar».
+    «Reintentar». Lo marcado sigue al modo que llega: tras «Reintentar», o si otro operador lo cambió, enseña el de ahora.
 
 El catálogo de modelos, la política del router y las certificaciones, sin tocar la
 base a mano (historia 30; `contracts/admin-api.md` §1 a §3). Cada escritura lleva

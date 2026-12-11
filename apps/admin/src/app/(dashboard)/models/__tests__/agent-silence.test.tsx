@@ -178,3 +178,131 @@ describe("textos largos", () => {
     expect(screen.getByRole("heading", { name: "Callar ante un cierre" }).className).toMatch(/text-balance/);
   });
 });
+
+/**
+ * La tarjeta es la misma instancia mientras la página se refresca
+ * (`router.refresh()` conserva el estado del cliente): lo marcado tiene que
+ * seguir al modo que llega, no al que había al montarla.
+ */
+describe("lo marcado sigue al modo de ahora", () => {
+  const ON: AgentSilence = { mode: "on", set_by: "operator:luis@auphere.com", set_at: "2026-12-11T09:00:00Z" };
+
+  it("tras un error de lectura, «Reintentar» trae el modo y queda marcado ese", () => {
+    const { rerender } = card(null);
+    rerender(<AgentSilenceCard data={ON} />);
+    expect(radio("Encendido").checked).toBe(true);
+    expect(radio("Apagado").checked).toBe(false);
+    expect(save()).toBeDisabled();
+  });
+
+  it("si otro operador lo cambió y la página se refresca, enseña el modo nuevo", () => {
+    const { rerender } = card(OFF);
+    rerender(<AgentSilenceCard data={{ mode: "shadow", set_by: "operator:ana@auphere.com", set_at: "2026-12-11T09:00:00Z" }} />);
+    expect(radio("Observación").checked).toBe(true);
+    expect(save()).toBeDisabled();
+  });
+
+  it("al guardar, lo elegido sigue marcado hasta que llega el refresco, y después no queda nada por guardar", async () => {
+    h.set.mockResolvedValue({ ok: true, data: { mode: "shadow", set_by: "operator:luis@auphere.com", set_at: "2026-12-11T09:00:00Z" } });
+    const { rerender } = card(OFF);
+    await userEvent.click(radio("Observación"));
+    await userEvent.click(save());
+    await waitFor(() => expect(h.refresh).toHaveBeenCalled());
+    // Antes de que el refresco traiga el modo, no vuelve a «Apagado».
+    expect(radio("Observación").checked).toBe(true);
+    rerender(<AgentSilenceCard data={{ mode: "shadow", set_by: "operator:luis@auphere.com", set_at: "2026-12-11T09:00:00Z" }} />);
+    expect(radio("Observación").checked).toBe(true);
+    expect(save()).toBeDisabled();
+  });
+
+  it("si después otro operador lo devuelve al modo de antes, no resucita lo que se eligió y ya se guardó", async () => {
+    h.set.mockResolvedValue({ ok: true, data: { mode: "shadow", set_by: "operator:luis@auphere.com", set_at: "2026-12-11T09:00:00Z" } });
+    const { rerender } = card(OFF);
+    await userEvent.click(radio("Observación"));
+    await userEvent.click(save());
+    await waitFor(() => expect(h.refresh).toHaveBeenCalled());
+    rerender(<AgentSilenceCard data={{ mode: "shadow", set_by: "operator:luis@auphere.com", set_at: "2026-12-11T09:00:00Z" }} />);
+    rerender(<AgentSilenceCard data={{ mode: "off", set_by: "operator:ana@auphere.com", set_at: "2026-12-11T10:00:00Z" }} />);
+    expect(radio("Apagado").checked).toBe(true);
+    expect(save()).toBeDisabled();
+  });
+
+  it("cancelar la confirmación deja «Encendido» elegido y sin guardar, para volver a intentarlo", async () => {
+    card();
+    await userEvent.click(radio("Encendido"));
+    await userEvent.click(save());
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(radio("Encendido").checked).toBe(true);
+    expect(save()).toBeEnabled();
+    expect(screen.getByText(/Ahora: Apagado/)).toBeTruthy();
+  });
+
+  it("parcial: un modo que el panel aún no conoce sale con su nombre, sin ninguno marcado ni nada que guardar", () => {
+    card({ mode: "canary" as AgentSilence["mode"], set_by: null, set_at: null });
+    expect(screen.getByText(/Ahora: canary\./)).toBeTruthy();
+    expect(within(group()).getAllByRole("radio").every((r) => !(r as HTMLInputElement).checked)).toBe(true);
+    expect(save()).toBeDisabled();
+  });
+});
+
+/** Gates del workspace: teclado, foco visible, 24×24, movimiento reducido y tema oscuro. */
+describe("teclado, foco y objetivos", () => {
+  it("con el teclado: Tab llega al modo marcado y las flechas cambian de modo", async () => {
+    card();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(radio("Apagado"));
+    await userEvent.keyboard("{ArrowDown}");
+    expect(radio("Observación").checked).toBe(true);
+    expect(document.activeElement).toBe(radio("Observación"));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(save());
+    expect(save()).toBeEnabled();
+  });
+
+  it("al cancelar la confirmación, el foco vuelve a «Guardar el modo»", async () => {
+    card();
+    await userEvent.click(radio("Encendido"));
+    await userEvent.click(save());
+    const dialog = await screen.findByRole("dialog");
+    // El foco empieza en lo menos peligroso.
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancelar" })));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(save()));
+  });
+
+  it("cada modo es un objetivo de toda la fila (≥24 px), con anillo de foco de 2 px y sin animación con movimiento reducido", () => {
+    card();
+    for (const name of ["Apagado", "Observación", "Encendido"]) {
+      const option = radio(name).closest("label");
+      expect(option).not.toBeNull();
+      const cls = option!.className;
+      // La fila entera es la etiqueta del radio: pulsarla lo marca.
+      expect(cls).toMatch(/\bmin-h-6\b/);
+      expect(cls).toMatch(/\bp-3\b/);
+      expect(cls).toMatch(/has-\[:focus-visible\]:outline-2/);
+      expect(cls).toMatch(/has-\[:focus-visible\]:outline-ring/);
+      expect(cls).toMatch(/motion-reduce:transition-none/);
+    }
+  });
+
+  it("pulsar el texto de un modo lo marca, no solo el círculo", async () => {
+    card();
+    await userEvent.click(screen.getByText("Observación"));
+    expect(radio("Observación").checked).toBe(true);
+  });
+
+  it("oscuro: pasa axe con el tema oscuro y todo color es un token que cambia con él", async () => {
+    const { container } = render(
+      <div data-theme="dark">
+        <AgentSilenceCard data={OFF} />
+      </div>,
+    );
+    expect(await axeViolations(container)).toEqual([]);
+    const classes = [...container.querySelectorAll("[class]")].map((el) => el.getAttribute("class") ?? "").join(" ");
+    expect(classes).not.toMatch(/\[#|rgb\(|oklch\(|\b(?:bg|text|border|ring|outline)-(?:slate|gray|zinc|neutral|stone|white|black)\b/);
+    expect(classes).not.toMatch(/\bdark:/);
+  });
+});

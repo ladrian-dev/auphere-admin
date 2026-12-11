@@ -48,7 +48,11 @@ export function AgentSilenceCard({ data }: { data: AgentSilence | null }) {
   const legendId = useId();
   const hintId = useId();
   const name = useId();
-  const [mode, setMode] = useState<AgentSilenceMode>(data?.mode ?? "off");
+  // The operator's choice, with the read it was made against (mode and when it
+  // was set). `router.refresh()` keeps this state: once another read arrives
+  // (the save landed, «Reintentar» read it, another operator changed it, even
+  // back to the mode of before), the choice is stale and the card shows the mode of now.
+  const [choice, setChoice] = useState<{ from: string; mode: AgentSilenceMode } | null>(null);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -93,6 +97,8 @@ export function AgentSilenceCard({ data }: { data: AgentSilence | null }) {
   }
 
   const current = data.mode;
+  const read = `${current}|${data.set_at ?? ""}`;
+  const mode = choice && choice.from === read ? choice.mode : current;
   const label = SILENCE_LABEL[current] ?? current;
   const now = data.set_by
     ? `Ahora: ${label}, lo cambió ${who(data.set_by)}${data.set_at ? ` el ${DATE.format(new Date(data.set_at))}` : ""}.`
@@ -150,7 +156,13 @@ export function AgentSilenceCard({ data }: { data: AgentSilence | null }) {
                 Modo
               </legend>
               {SILENCE_MODES.map((o) => (
-                <ModeOption key={o.mode} name={name} option={o} checked={mode === o.mode} onSelect={setMode} />
+                <ModeOption
+                  key={o.mode}
+                  name={name}
+                  option={o}
+                  checked={mode === o.mode}
+                  onSelect={(next) => setChoice({ from: read, mode: next })}
+                />
               ))}
             </fieldset>
             <p id={hintId} className="text-xs text-pretty wrap-anywhere text-muted-foreground">
