@@ -239,24 +239,30 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
 
 ### Pruebas (en rojo primero)
 
-- [ ] **T028** `apps/worker/tests/unit/test_102_turn_ref.py`.
+- [x] **T028** `apps/worker/tests/unit/test_102_turn_ref.py`.
   - `TurnRef` lleva `first_message_id` y `claimed_at`, y `state["inbound_message_id"]` es el primer mensaje.
   - Un turno retomado tras un descarte tiene un `turn_id` **distinto** del id del primer mensaje.
   - El camino normal sigue usando ese id.
   - _Requisitos: 5.1, 5.4_
-- [ ] **T029** `apps/api/tests/integration/test_102_takeover_mid_turn.py`:
+  - Entregado: sin commit, 2026-12-11.
+  - `first_message_id` es una propiedad (`message_ids[0]`), no un campo nuevo.
+- [x] **T029** `apps/api/tests/integration/test_102_takeover_mid_turn.py`:
   1. tomar el control durante el turno: la respuesta no se guarda, los mensajes quedan con `no_reply_reason='human_takeover'` y sale `pipeline.run.done outcome=gated_mid_turn`;
   2. la pausa del agente, del canal y del cliente dan lo mismo;
   3. **la escalada del propio turno no cuenta**: su respuesta se guarda;
   4. la comprobación no reanuda una toma vencida.
   - _Requisitos: 6.1_
-- [ ] **T030** `apps/api/tests/integration/channels/test_102_takeover_before_send.py`.
+  - Entregado: sin commit, 2026-12-11.
+  - **Hallazgo que corrige R6:** con Bandeja, el escalado del propio agente sí apaga `agent_active` (`inbox_lifecycle` y `reception._to_a_person`, con `operator_id='agent'`). La comprobación ignora las tomas del propio agente (D8, enmienda).
+- [x] **T030** `apps/api/tests/integration/channels/test_102_takeover_before_send.py`.
   - Una respuesta del agente pendiente, con la conversación ya tomada, queda `failed` con `human_takeover` y `outbound.outcome=human_takeover`.
   - Con el agente, el canal o el cliente en pausa: `failed` con `paused`.
   - Los mensajes de una persona, del sistema o de una plantilla salen.
   - Se añade el caso a `CONTRACT_OUTCOMES`.
   - _Requisitos: 6.2_
-- [ ] **T031** `apps/api/tests/integration/test_102_discard.py`:
+  - Entregado: sin commit, 2026-12-11.
+  - También en `test_096_outbound_outcome.py` (18 resultados) y en el contrato 096 §2.
+- [x] **T031** `apps/api/tests/integration/test_102_discard.py`:
   1. llega un mensaje durante el turno y no hubo efecto: no se guarda nada, `discard_streak` sube a 1, `{turn}:turn` queda `discarded` con `reason=new_message` y el turno siguiente responde a los dos mensajes con un id nuevo;
   2. la edición o el borrado de un mensaje del turno descartan igual;
   3. con una reserva, un cobro, un envío de archivo, la escalada o un recordatorio hechos en el turno, **no** se descarta;
@@ -265,28 +271,39 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
   6. el contador vuelve a 0 al guardar una respuesta;
   7. nada del borrador llega al cliente.
   - _Requisitos: 5.1, 5.2, 5.3, 5.5_
-- [ ] **T032** `apps/worker/tests/unit/test_102_discard_billing.py`. El turno descartado publica su uso con su propio `turn_id` y se cobra. El retomado lleva otra clave `channel:{turn}` y también se cobra.
+  - Entregado: sin commit, 2026-12-11.
+  - Un fallo de escritura (estado no `ok`) no cuenta como efecto; un `llm_failed` sí (la conversación ya pasa a una persona).
+- [x] **T032** `apps/worker/tests/unit/test_102_discard_billing.py`. El turno descartado publica su uso con su propio `turn_id` y se cobra. El retomado lleva otra clave `channel:{turn}` y también se cobra.
   - _Requisitos: 5.4_
-- [ ] **T033** `apps/worker/tests/unit/test_102_discard_reschedules.py`. Al descartar, el turno siguiente se programa en la cola aunque el mensaje nuevo ya tuviera su entrada.
+  - Entregado: sin commit, 2026-12-11.
+- [x] **T033** `apps/worker/tests/unit/test_102_discard_reschedules.py`. Al descartar, el turno siguiente se programa en la cola aunque el mensaje nuevo ya tuviera su entrada.
   - _Requisitos: 5.1_
+  - Entregado: sin commit, 2026-12-11.
+  - También el camino en línea (sin ventana).
 
 ### Implementación
 
-- [ ] **T034** `worker/runtime/turns.py`:
+- [x] **T034** `worker/runtime/turns.py`:
   - `TurnRef.first_message_id` y `claimed_at`;
   - id nuevo al retomar un turno descartado;
   - `finish_turn` respeta `discarded`;
   - una función para descartar: soltar los mensajes, subir el contador, marcar el turno y reprogramar.
   - `worker/runtime/dispatcher.py`: `inbound_message_id`.
   - _Requisitos: 5.1, 5.4_
-- [ ] **T035** `worker/runtime/pipeline.py` (`checkpoint`), en la sesión abierta y antes de la guarda del enlace de cobro:
+  - Entregado: sin commit, 2026-12-11.
+  - La reprogramación la hace el consumidor (`_execute_due_turn` y el camino en línea), que es quien tiene la cola; `turns.discard` suelta, cuenta y marca en la transacción del guardado.
+- [x] **T035** `worker/runtime/pipeline.py` (`checkpoint`), en la sesión abierta y antes de la guarda del enlace de cobro:
   1. una lectura pura de la toma y de las pausas;
   2. la comprobación de lo nuevo (D5);
   3. la decisión de qué herramientas cuentan como efecto (`side_effects`, no `read_only` y fuera `response.send_interactive`).
   - Al guardar una respuesta o al callar, el contador vuelve a 0.
   - _Requisitos: 5.1–5.3, 5.5, 6.1_
-- [ ] **T036** `worker/streams/outbound.py` (`_send_one`): leer la toma y las pausas en el select y aplicarlas solo a `actor_kind='agent'`, con `human_takeover` o `paused`. Añadir los dos a `_POLICY_OUTCOMES`.
+  - Entregado: sin commit, 2026-12-11.
+  - `turns.hold_at_checkpoint`, con el candado `turn:{conv}` en la misma transacción; `turn_hold` en el estado (y `new_state` lo limpia).
+- [x] **T036** `worker/streams/outbound.py` (`_send_one`): leer la toma y las pausas en el select y aplicarlas solo a `actor_kind='agent'`, con `human_takeover` o `paused`. Añadir los dos a `_POLICY_OUTCOMES`.
   - _Requisitos: 6.2_
+  - Entregado: sin commit, 2026-12-11.
+  - La toma y las pausas van en el mismo select; `turns.hold_reason` es la regla única para el guardado y el envío.
 
 ---
 

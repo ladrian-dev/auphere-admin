@@ -114,6 +114,8 @@ enviado o falla para siempre. Servicio: `egress`. Negocio: siempre.
 | `unsupported_capability` | `outbound.dispatcher.unsupported_capability` |
 | `failed_no_retry` | `outbound.dispatcher.permanent_failure_no_retry` |
 | `failed_retries_exhausted` | `outbound.dispatcher.permanent_failure` |
+| `human_takeover` | — (nuevo, spec 102). Una respuesta del agente pendiente con la conversación ya tomada por una persona: no sale. Va en `info`, como las demás reglas que se cumplen |
+| `paused` | — (nuevo, spec 102). Lo mismo, con el agente, el canal o el cliente en pausa. En `info` |
 
 **Se quedan:** `picked_up`, `template_send`, `retry`, `batch` y los eventos
 del bucle. `sent` significa que el proveedor aceptó el mensaje; un fallo que

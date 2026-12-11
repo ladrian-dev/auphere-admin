@@ -38,7 +38,7 @@ import asyncio
 import contextlib
 import json
 import uuid
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -48,7 +48,18 @@ import sqlalchemy as sa
 import structlog
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
+from nexus_api.db.models import (
+    Agent,
+    Channel,
+    ChannelStatus,
+    Conversation,
+    Message,
+    MessageDirection,
+    Tenant,
+    TenantStatus,
+)
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
 
 log = structlog.get_logger(__name__)
 
@@ -94,11 +105,21 @@ class TurnRef:
     attempt: int = 1
     message_ids: tuple[uuid.UUID, ...] = ()
     agent_id: uuid.UUID | None = None
+    #: Spec 102 (D5): cuándo se tomó. Una edición posterior de un mensaje del
+    #: turno (``edited_at > claimed_at``) es algo nuevo que el borrador no leyó.
+    claimed_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     _ordinals: dict[str, int] = field(default_factory=dict)
 
     @property
     def key(self) -> str:
         return f"{self.turn_id}:{TURN_EFFECT}"
+
+    @property
+    def first_message_id(self) -> uuid.UUID:
+        """Spec 102 (D6): el primer mensaje del turno. En el camino normal es el
+        ``turn_id``; un turno retomado tras un descarte lleva otro id, pero su
+        primer mensaje es el mismo."""
+        return self.message_ids[0] if self.message_ids else self.turn_id
 
     def next_ordinal(self, action: str) -> int:
         """La n-ésima vez que el turno hace ``action``. Un reintento empieza de
@@ -215,6 +236,238 @@ _PATCH_SQL = sa.text(
 
 _TOUCH_SQL = sa.text("UPDATE conversations SET last_turn_at = now() WHERE id = :c")
 
+# Spec 102 (D6): si el primer mensaje ya tuvo turno (uno que se descartó), el
+# turno que lo retoma lleva un id nuevo: ni el registro ``{turn}:turn``, ni el
+# cobro ``channel:{turn}``, ni las claves de respuesta y de herramientas chocan.
+_HAD_TURN_SQL = sa.text(
+    "SELECT 1 FROM turn_effects WHERE effect = 'turn' AND idempotency_key = :key"
+)
+
+# Cerrar el registro nunca pisa un descarte (``finish_turn`` respeta ``discarded``).
+_FINISH_SQL = sa.text(
+    """
+    UPDATE turn_effects
+       SET result = COALESCE(result, '{}'::jsonb) || CAST(:patch AS jsonb)
+     WHERE effect = 'turn' AND idempotency_key = :key
+       AND COALESCE(result->>'state', '') <> 'discarded'
+    """
+)
+
+# ── Spec 102, fase 5: lo que se mira al guardar la respuesta ─────────────────
+
+#: Borradores descartados seguidos que se permiten: el tercero sale (5.5).
+MAX_DISCARDS = 2
+
+_RELEASE_SQL = sa.text(
+    """
+    UPDATE messages
+       SET turn_id = NULL
+     WHERE conversation_id = :c
+       AND turn_id = :t
+       AND direction = 'inbound'
+    """
+)
+
+# Un mensaje del turno que el cliente editó después de tomarlo, o que borró.
+_CHANGED_SQL = sa.text(
+    """
+    SELECT COALESCE(bool_or(edited_at > :claimed), false) AS edited,
+           COALESCE(bool_or(deleted_at IS NOT NULL), false) AS deleted
+      FROM messages
+     WHERE conversation_id = :c
+       AND id = ANY(CAST(:ids AS uuid[]))
+       AND direction = 'inbound'
+    """
+)
+
+_STREAK_SQL = sa.text("SELECT discard_streak FROM conversations WHERE id = :c FOR UPDATE")
+_STREAK_UP_SQL = sa.text(
+    "UPDATE conversations SET discard_streak = discard_streak + 1 WHERE id = :c "
+    "RETURNING discard_streak"
+)
+_STREAK_RESET_SQL = sa.text(
+    "UPDATE conversations SET discard_streak = 0 WHERE id = :c AND discard_streak <> 0"
+)
+
+#: Quién hizo una toma: el propio agente al escalar (``inbox_lifecycle.AGENT``).
+_AGENT_OPERATOR = "agent"
+_PAUSED_TENANT = frozenset({TenantStatus.PAUSED, TenantStatus.ARCHIVED, TenantStatus.PROVISIONING})
+
+
+def hold_reason(
+    *,
+    agent_active: bool,
+    takeover_until: datetime | None,
+    takeover_context: dict[str, Any] | None,
+    tenant_status: TenantStatus | str | None,
+    channel_status: ChannelStatus | str | None,
+    agent_lifecycle: str | None,
+    now: datetime | None = None,
+) -> str | None:
+    """Spec 102 (D8): por qué el agente ya no puede hablar, o ``None``.
+
+    Una lectura pura, con las mismas columnas que mira ``gate_for``: ``paused``
+    si el cliente, el canal o el agente están en pausa; ``human_takeover`` si
+    una persona lleva la conversación. Una toma vencida no cuenta (la reanuda
+    el turno siguiente al cargarse, no esta lectura), y la toma del propio
+    agente al escalar (``operator_id='agent'``) tampoco: su aviso al cliente
+    tiene que salir."""
+    if (
+        _status(tenant_status) in {s.value for s in _PAUSED_TENANT}
+        or _status(channel_status) == ChannelStatus.PAUSED.value
+        or agent_lifecycle == "paused"
+    ):
+        return "paused"
+    if agent_active:
+        return None
+    if takeover_until is not None and takeover_until <= (now or datetime.now(UTC)):
+        return None
+    if (takeover_context or {}).get("operator_id") == _AGENT_OPERATOR:
+        return None
+    return "human_takeover"
+
+
+def _status(value: Any) -> str | None:
+    return None if value is None else str(getattr(value, "value", value))
+
+
+async def read_hold(
+    session: AsyncSession, *, conversation_id: uuid.UUID, agent_id: uuid.UUID | None
+) -> str | None:
+    """``hold_reason`` leído de la base, sin escribir nada (D8)."""
+    lifecycle = (
+        sa.select(Agent.lifecycle).where(Agent.id == agent_id).scalar_subquery()
+        if agent_id is not None
+        else sa.select(Agent.lifecycle)
+        .where(Agent.id == Channel.agent_id)
+        .correlate(Channel)
+        .scalar_subquery()
+    )
+    row = (
+        await session.execute(
+            sa.select(
+                Conversation.agent_active,
+                Conversation.takeover_until,
+                Conversation.takeover_context,
+                Tenant.status,
+                Channel.status,
+                lifecycle,
+            )
+            .join(Channel, Channel.id == Conversation.channel_id)
+            .join(Tenant, Tenant.id == Conversation.tenant_id)
+            .where(Conversation.id == conversation_id)
+        )
+    ).first()
+    if row is None:
+        return None
+    return hold_reason(
+        agent_active=bool(row[0]),
+        takeover_until=row[1],
+        takeover_context=row[2],
+        tenant_status=row[3],
+        channel_status=row[4],
+        agent_lifecycle=row[5],
+    )
+
+
+async def _something_new(session: AsyncSession, ref: TurnRef) -> str | None:
+    """D5: lo nuevo que el borrador no leyó, o ``None``. Lo que había sin tomar
+    al reclamar se lo llevó la reclamación (bajo el candado): lo que hay ahora
+    llegó después."""
+    untaken = (
+        await session.execute(
+            _UNTAKEN_SQL,
+            {"c": ref.conversation_id, "horizon": UNTAKEN_HORIZON.total_seconds()},
+        )
+    ).first()
+    if untaken is not None:
+        return "new_message"
+    if not ref.message_ids:
+        return None
+    changed = (
+        await session.execute(
+            _CHANGED_SQL,
+            {"c": ref.conversation_id, "ids": list(ref.message_ids), "claimed": ref.claimed_at},
+        )
+    ).first()
+    if changed is not None and changed.edited:
+        return "edit"
+    if changed is not None and changed.deleted:
+        return "delete"
+    return None
+
+
+async def discard(session: AsyncSession, ref: TurnRef, *, reason: str) -> int:
+    """Descarta el borrador (D5, D10): suelta los mensajes para el turno
+    siguiente, sube ``discard_streak`` y marca ``{turn}:turn`` como
+    ``discarded`` con su motivo. Devuelve el contador. Programar el turno
+    siguiente es del consumidor (D7), que tiene la cola."""
+    await session.execute(_RELEASE_SQL, {"c": ref.conversation_id, "t": ref.turn_id})
+    streak = int((await session.execute(_STREAK_UP_SQL, {"c": ref.conversation_id})).scalar_one())
+    await session.execute(
+        _PATCH_SQL,
+        {
+            "key": ref.key,
+            "patch": json.dumps(
+                {
+                    "state": "discarded",
+                    "reason": reason,
+                    "streak": streak,
+                    "lease_until": None,
+                    "finished_at": datetime.now(UTC).isoformat(),
+                }
+            ),
+        },
+    )
+    log.info(
+        "turn.discarded",
+        tenant_id=str(ref.tenant_id),
+        conversation_id=str(ref.conversation_id),
+        turn_id=str(ref.turn_id),
+        reason=reason,
+        streak=streak,
+    )
+    return streak
+
+
+async def hold_at_checkpoint(
+    session: AsyncSession,
+    ref: TurnRef,
+    *,
+    agent_id: uuid.UUID | None,
+    had_effect: Callable[[], Awaitable[bool]],
+) -> dict[str, Any] | None:
+    """Lo que decide ``checkpoint`` antes de guardar (spec 102, D5 y D8), en su
+    misma transacción. ``None``: se guarda la respuesta (y el contador vuelve
+    a 0). Si no, el motivo para no guardarla:
+
+    - ``gated_mid_turn``: una persona o una pausa llegó durante el turno; los
+      mensajes del turno quedan con ``no_reply_reason``;
+    - ``discarded``: el cliente siguió escribiendo, editó o borró, el turno no
+      hizo nada que no se pueda deshacer y el contador lo permite."""
+    await session.execute(_LOCK_SQL, {"k": f"turn:{ref.conversation_id}"})
+    reason = await read_hold(session, conversation_id=ref.conversation_id, agent_id=agent_id)
+    if reason is not None:
+        await session.execute(
+            sa.update(Message)
+            .where(
+                Message.conversation_id == ref.conversation_id,
+                Message.turn_id == ref.turn_id,
+                Message.direction == MessageDirection.INBOUND,
+                Message.no_reply_reason.is_(None),
+            )
+            .values(no_reply_reason=reason)
+        )
+        return {"outcome": "gated_mid_turn", "reason": reason}
+    new = await _something_new(session, ref)
+    if new is not None and not await had_effect():
+        streak = int((await session.execute(_STREAK_SQL, {"c": ref.conversation_id})).scalar() or 0)
+        if streak < MAX_DISCARDS:
+            streak = await discard(session, ref, reason=new)
+            return {"outcome": "discarded", "reason": new, "streak": streak}
+    await session.execute(_STREAK_RESET_SQL, {"c": ref.conversation_id})
+    return None
+
 
 def _lease_until() -> str:
     return (datetime.now(UTC) + timedelta(seconds=LEASE_S)).isoformat()
@@ -290,6 +543,10 @@ async def claim_turn(tenant_id: uuid.UUID, conversation_id: uuid.UUID) -> Claim:
         if not ids:
             return Claim("none")
         turn_id = ids[0]
+        if (
+            await session.execute(_HAD_TURN_SQL, {"key": f"{turn_id}:{TURN_EFFECT}"})
+        ).first() is not None:
+            turn_id = uuid.uuid4()
         await session.execute(_TAKE_SQL, {"t": turn_id, "c": conversation_id, "ids": list(ids)})
         await session.execute(
             _RECORD_SQL,
@@ -320,7 +577,8 @@ async def _patch(ref: TurnRef, patch: dict[str, Any]) -> None:
 
 async def finish_turn(ref: TurnRef, *, state: str, reason: str | None = None) -> None:
     """Cierra el registro: ``done`` (contestó), ``gated`` (una puerta no dejó
-    contestar, con su motivo) o ``failed`` (se agotaron los intentos)."""
+    contestar, con su motivo), ``discarded`` o ``failed`` (se agotaron los
+    intentos). Un registro ya ``discarded`` no se pisa (spec 102, D10)."""
     patch: dict[str, Any] = {
         "state": state,
         "lease_until": None,
@@ -328,7 +586,9 @@ async def finish_turn(ref: TurnRef, *, state: str, reason: str | None = None) ->
     }
     if reason:
         patch["reason"] = reason
-    await _patch(ref, patch)
+    sm = get_sessionmaker()
+    async with sm() as session, tenant_scoped_session(session, ref.tenant_id):
+        await session.execute(_FINISH_SQL, {"key": ref.key, "patch": json.dumps(patch)})
 
 
 async def release_for_retry(ref: TurnRef, *, error: str) -> None:

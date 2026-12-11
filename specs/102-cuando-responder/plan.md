@@ -88,7 +88,8 @@ Todo deja un motivo que se puede leer y un evento del catálogo de la 096.
   - las pausas del agente, del canal, del cliente y del tenant que ya mira `gate_for`, por las mismas columnas.
 
   Al enviar se hace la misma lectura pura de la toma y las pausas, en el select que ya existe, y solo en filas `actor_kind='agent'`.
-  - El motivo es `human_takeover` cuando hay una toma y `paused` cuando hay una pausa. La escalada propia del turno no apaga `agent_active` (research R6), y lo fija una prueba.
+  - El motivo es `human_takeover` cuando hay una toma y `paused` cuando hay una pausa.
+  - **Enmienda del 2026-12-11 (implementación):** la escalada propia del turno **sí** apaga `agent_active` cuando el cliente tiene Bandeja (`inbox_lifecycle` y `reception._to_a_person`, con `takeover_context.operator_id = 'agent'`); R6 decía lo contrario. La lectura ignora las tomas del propio agente, al guardar y al enviar, para que su aviso al cliente salga. Lo fijan `test_102_takeover_mid_turn.py` y `test_102_takeover_before_send.py`. La regla vive en un solo sitio: `turns.hold_reason`.
 - **D9. Ediciones y borrados, por plataforma.**
   - **WhatsApp:**
     - `unsupported.type=edit` se guarda como `kind='edit'` sin origen, `no_reply_reason='edit'`, contenido vacío y sin turno;

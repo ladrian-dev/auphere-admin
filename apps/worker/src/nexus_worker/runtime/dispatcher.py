@@ -1539,6 +1539,9 @@ async def _invoke(turn: _Turn, *, pipeline: Any, provider: str, budget: Any) -> 
     # ``MAX_HOPS`` pasadas más: la siguiente derivación ya la corta la
     # herramienta y pasa la conversación a una persona.
     for hop in range(1, reception.MAX_HOPS + 1):
+        if final.get("turn_hold"):
+            # Spec 102: el turno no guardó nada; no hay a quién derivar.
+            break
         handover = await _handed_over(turn)
         if handover is None:
             break
@@ -1576,10 +1579,11 @@ async def _run_graph(
         user_id=turn.user_id,
         conversation_id=ref.conversation_id,
         customer_id=turn.customer_id,
-        # The turn's id is its first message: what the history loader leaves
-        # out, and what anchors usage idempotency (``{turn}:{seq}:{meter}``)
-        # and the channel debit (``channel:{turn}``) across retries.
-        inbound_message_id=ref.turn_id,
+        # Spec 102 (D6): the turn's first message. On the normal path it is
+        # also the turn's id; a turn retaken after a discard carries a new id
+        # (usage idempotency and the ``channel:{turn}`` debit go by
+        # ``usage_key``), but its first message is the same.
+        inbound_message_id=ref.first_message_id,
         user_message=user_message,
         system_addendum=addendum,
     )
@@ -1641,6 +1645,7 @@ async def _run_graph(
             }
         )
     outcome, reason = _run_outcome(final)
+    hold = final.get("turn_hold") or {}
     log.info(
         "pipeline.run.done",
         tenant_id=str(ref.tenant_id),
@@ -1649,9 +1654,16 @@ async def _run_graph(
         response_present=bool(final.get("response")),
         outcome=outcome,
         reason=reason,
+        # Spec 102: el contador de descartes seguidos, con ``discarded``.
+        **({"streak": hold["streak"]} if "streak" in hold else {}),
     )
     out: dict[str, Any] = final
     return out
+
+
+#: Spec 102: los finales en que ``checkpoint`` no guardó la respuesta. Ninguno
+#: pasa la conversación a una persona: no hay puerta que aplicar.
+_HELD_OUTCOMES = frozenset({"discarded", "gated_mid_turn"})
 
 
 def _run_outcome(final: dict[str, Any]) -> tuple[str, str | None]:
@@ -1663,6 +1675,11 @@ def _run_outcome(final: dict[str, Any]) -> tuple[str, str | None]:
     (sin modelo, tope del turno, escalado). Solo se toman los motivos del
     router; cualquier otro es un fallo del proveedor. Spec 096: lo mismo va en
     ``pipeline.run.done``."""
+    # Spec 102: el turno no guardó su respuesta (``checkpoint``): se descartó el
+    # borrador o una persona o una pausa llegaron durante el turno.
+    hold = final.get("turn_hold")
+    if isinstance(hold, dict) and hold.get("outcome") in _HELD_OUTCOMES:
+        return str(hold["outcome"]), str(hold.get("reason") or "") or None
     failure = final.get("turn_failure")
     if isinstance(failure, dict) and failure.get("kind") in ("llm_failed", "handoff"):
         given = failure.get("reason")
@@ -1683,13 +1700,15 @@ async def _close_turn(turn: _Turn, final: dict[str, Any]) -> _Outcome:
     # the reasons the router gives are taken; anything else is a provider
     # failure, as before. Today's agents never carry a reason.
     outcome, reason = _run_outcome(final)
-    if outcome != "replied":
+    held = outcome in _HELD_OUTCOMES
+    if outcome != "replied" and not held:
         await _apply_gate(turn, Gate(outcome, reason), fresh=False)
 
     # Bloque C — the briefing was delivered: clear ``takeover_context`` so the
     # next turn doesn't replay it. Outside the pipeline on purpose: a failure
-    # leaves it set so the retry still receives the briefing.
-    if turn.operator_briefing is not None:
+    # leaves it set so the retry still receives the briefing. Spec 102: a held
+    # turn delivered nothing, so the turn that retakes it still gets it.
+    if turn.operator_briefing is not None and not held:
         sm = get_sessionmaker()
         async with sm() as cleanup_session, tenant_scoped_session(cleanup_session, ref.tenant_id):
             await cleanup_session.execute(
@@ -1700,6 +1719,12 @@ async def _close_turn(turn: _Turn, final: dict[str, Any]) -> _Outcome:
 
     payload = dict(final)
     payload.setdefault("turn_id", str(ref.turn_id))
+    if held:
+        # Spec 102 (D7): con ``discarded`` el consumidor programa el turno
+        # siguiente; ``gated_mid_turn`` cierra el registro como una puerta.
+        payload["turn"] = outcome
+        payload["reason"] = reason
+        return _Outcome(payload, "discarded" if outcome == "discarded" else "gated", reason)
     return _Outcome(payload, "done", reason)
 
 

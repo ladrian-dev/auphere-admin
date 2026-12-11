@@ -79,6 +79,10 @@ class AgentState(TypedDict, total=False):
     # watching the turn (the Playground, a trace) must see a failed turn,
     # not "completed · 0 tokens". ``None`` on a healthy turn.
     turn_failure: dict[str, Any] | None
+    # Spec 102 (fase 5): what ``checkpoint`` decided instead of saving the reply
+    # — ``{"outcome": "discarded", "reason", "streak"}`` or
+    # ``{"outcome": "gated_mid_turn", "reason"}``. ``{}`` when it saved it.
+    turn_hold: dict[str, Any]
 
     # Phase 2 (ADR-020): filled by ``ucm_formatter`` when
     # ``settings.use_ucm_formatter`` is True. ``ucm`` is the UCM v1.0.0
@@ -220,4 +224,7 @@ def new_state(
         "classification": {},
         "router_turn": {},
         "reception_handoff": {},
+        # Spec 102: el checkpointer guarda el estado por hilo; lo que decidió el
+        # guardado del turno anterior no vale para este.
+        "turn_hold": {},
     }

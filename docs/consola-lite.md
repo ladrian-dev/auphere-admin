@@ -726,6 +726,33 @@ requisitos 1 y 2.
   por `turn_effects`: no se repiten (`runtime/turn_effects.py`). El abono global
   de Amigable Cobro toma además una clave por contenido (`claim_key`, spec 089):
   el mismo abono pedido dos veces en un turno llega a Amigable una sola vez.
+- **Lo que se mira al guardar la respuesta (spec 102, Fase 5).** El nodo
+  `checkpoint`, en su misma transacción y con el candado `turn:{conv}`, decide
+  antes de escribir nada (`turns.hold_at_checkpoint`):
+  - **Una persona o una pausa llegó durante el turno**: la respuesta no se
+    guarda, los entrantes del turno quedan con `no_reply_reason`
+    (`human_takeover` o `paused`) y `pipeline.run.done` dice `gated_mid_turn`.
+    La toma del **propio agente** al escalar (`takeover_context.operator_id =
+    'agent'`) no cuenta: su aviso al cliente sale. Una toma vencida tampoco.
+  - **El cliente siguió escribiendo, editó o borró** un mensaje del turno y el
+    turno no hizo nada que no se pueda deshacer: el borrador se **descarta**.
+    Los mensajes se sueltan (`turn_id` vacío), `conversations.discard_streak`
+    sube, `{turn}:turn` queda `discarded` con su motivo (`new_message`, `edit`,
+    `delete`) y el consumidor programa el turno siguiente, que los toma todos
+    con otro `turn_id` (el primer mensaje del turno sigue siendo el mismo). El
+    descarte se cobra: cada turno lleva su propia clave de uso y de
+    `channel:{turn}`. Hay efecto, y no se descarta, si hubo una escritura que
+    salió bien (una herramienta desconocida cuenta como escritura), un paso a
+    otro agente o a una persona, o un fallo del proveedor que ya la pasa a una
+    persona; el componente interactivo del propio turno es borrador y no
+    cuenta. **Como mucho dos descartes seguidos**: el tercer borrador sale, y el
+    contador vuelve a 0 cada vez que una respuesta se guarda.
+- **Al enviar, la última comprobación (spec 102, 6.2).** `_send_one` lee en el
+  mismo select quién lleva la conversación y las pausas; una fila del agente
+  (`actor_kind='agent'`) que ya no debe salir queda `failed` con
+  `failure_code` `human_takeover` o `paused`, y `outbound.outcome` en `info`.
+  Lo que escribe una persona, el sistema o una plantilla sale igual. La regla
+  es una sola para el guardado y el envío: `turns.hold_reason`.
 
 ## Lo que la spec 058 cambió aquí (la pausa respeta la audiencia)
 

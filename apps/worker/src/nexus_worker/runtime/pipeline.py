@@ -101,7 +101,7 @@ from nexus_worker.memory import (
 )
 from nexus_worker.metering.pricing import cheapest_model
 from nexus_worker.persistence.messages import persist_outbound_message
-from nexus_worker.runtime import booking_brake
+from nexus_worker.runtime import booking_brake, turns
 from nexus_worker.runtime.agent_loader import AgentBundle, AgentLoader
 from nexus_worker.runtime.console_context import (
     forced_escalation,
@@ -3751,6 +3751,20 @@ def make_checkpoint_node() -> NodeFn:
 
         sm = get_sessionmaker()
         async with sm() as session, tenant_scoped_session(session, tenant_id):
+            # Spec 102 (D5, D8), in this same transaction and before anything is
+            # written: a person or a pause that arrived mid-turn, or a customer
+            # who kept writing while the draft had no effect. Only in a channel
+            # turn (the Playground and the agent's tests have no turn).
+            ref = turns.current_turn()
+            if ref is not None and ref.conversation_id == conv_id:
+                hold = await turns.hold_at_checkpoint(
+                    session,
+                    ref,
+                    agent_id=_agent_uuid(state),
+                    had_effect=lambda: _turn_had_effect(state),
+                )
+                if hold is not None:
+                    return {**checkpoint_shrink_update(state), "turn_hold": hold}
             # Cross-turn resend guard (G-1): if the interactive is a payment
             # link we already sent on this conversation recently, don't push
             # the same "Pagar ahora" card again — the customer is just
@@ -3856,9 +3870,28 @@ def make_checkpoint_node() -> NodeFn:
         # WP-13: the end-of-turn checkpoint is the one that persists until
         # retention prunes it — shrink it (history reloads from Postgres
         # next turn; oversized tool dumps get clamped with a marker).
-        return checkpoint_shrink_update(state)
+        return {**checkpoint_shrink_update(state), "turn_hold": {}}
 
     return checkpoint
+
+
+#: Spec 102 (D5): the turn's own interactive component is a draft too — it has
+#: not reached the customer — so it never prevents a discard.
+_DRAFT_TOOLS = frozenset({"response.send_interactive"})
+
+
+async def _turn_had_effect(state: AgentState) -> bool:
+    """Did the turn do something a discard cannot undo? A write that went
+    through (fail-safe: an unknown tool is a write, ``grading_policy``), a hand
+    over to a person or to another agent, or a provider failure that already
+    passes the conversation to a person."""
+    failure = state.get("turn_failure")
+    if isinstance(failure, dict) and failure.get("kind") in ("handoff", "llm_failed"):
+        return True
+    if state.get("system_addendum") or state.get("reception_handoff"):
+        return True
+    calls = [c for c in state.get("tool_calls") or [] if c.get("tool") not in _DRAFT_TOOLS]
+    return turn_writes(calls, await load_read_only_tools())
 
 
 # ── Builder ───────────────────────────────────────────────────────────────────
