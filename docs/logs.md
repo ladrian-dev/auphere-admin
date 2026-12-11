@@ -201,6 +201,26 @@ Los campos de cada uno y los eventos a los que sustituyen están en
 uno de ellos es cambiar ese contrato: lo barre
 `tests/isolation/test_096_closing_events.py`.
 
+### Cuándo responde el agente (spec 102)
+
+Lo que el agente decide no hacer también deja rastro, sin texto del cliente:
+
+- **`inbound.outcome`** con `no_turn`: `reaction`, `edit` o `delete` (más
+  `has_target`, si el cambio encontró su mensaje), además de `opted_out`.
+- **`pipeline.run.done`** con `outcome` y `reason`: `replied`, `gated`, y los
+  que no guardan respuesta: `discarded` (`new_message`, `edit`, `delete`, con
+  `streak`), `gated_mid_turn` (`human_takeover`, `paused`) y `silent`
+  (`closing`, `unreadable_repeat`).
+- **`turn.discarded`**: el borrador descartado, con su motivo y el contador.
+- **`turn.silence_decision`**: en cada turno en que se pidió `silent` (modo
+  `shadow` u `on`): `mode`, `silent`, `vetoed`, `veto` y `applied`, también con
+  `silent=false`.
+- **`outbound.outcome`** `human_takeover` o `paused`, en `info`: una respuesta
+  del agente que ya no salió porque una persona tomó la conversación o algo
+  quedó en pausa.
+
+Por conversación, el motivo queda además en `messages.no_reply_reason`.
+
 ### Una tarea periódica
 
 Toda tarea periódica del `scheduler` va por `run_periodic`

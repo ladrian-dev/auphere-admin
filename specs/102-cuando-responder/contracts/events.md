@@ -32,7 +32,9 @@ Los dos se registran como `info`, porque son reglas que se cumplen, y entran en 
 
 ### Sección nueva: `turn.silence_decision`
 
-Se emite una vez por turno, cuando el modo del silencio es `shadow` u `on` y el clasificador devolvió `silent`.
+Se emite una vez por turno en que se pidió `silent` al clasificador (modo `shadow` u `on` y un turno de canal), **también con `silent=false`**: así se mide la decisión entera, no solo los silencios. Ningún campo lleva texto del cliente.
+
+*Enmienda del 2026-12-11 (implementación):* antes decía «cuando el clasificador devolvió `silent`»; se amplió para que la observación en `shadow` cuente los «no» y los vetos.
 
 | Campo | Qué es |
 |---|---|

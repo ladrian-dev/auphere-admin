@@ -80,9 +80,19 @@ class AgentState(TypedDict, total=False):
     # not "completed · 0 tokens". ``None`` on a healthy turn.
     turn_failure: dict[str, Any] | None
     # Spec 102 (fase 5): what ``checkpoint`` decided instead of saving the reply
-    # — ``{"outcome": "discarded", "reason", "streak"}`` or
-    # ``{"outcome": "gated_mid_turn", "reason"}``. ``{}`` when it saved it.
+    # — ``{"outcome": "discarded", "reason", "streak"}``,
+    # ``{"outcome": "gated_mid_turn", "reason"}`` or (fase 6)
+    # ``{"outcome": "silent", "reason"}``. ``{}`` when it saved it.
     turn_hold: dict[str, Any]
+    # Spec 102 (fases 6 y 7): what the dispatcher read in the turn's own rows, for
+    # the silence and the unreadable — ``{"mode": "off" | "shadow" | "on", "media":
+    # bool, "question": bool, "unreadable": None | "only" | "mixed" | "repeat"}``.
+    # Only a channel turn has it: without it (the Playground, the agent's tests,
+    # the owner's fanout) nothing is asked and the agent never stays silent.
+    turn_content: dict[str, Any]
+    # Spec 102 (fase 6): the turn goes silent — ``{"reason": "closing" |
+    # "unreadable_repeat"}``, set by ``classify`` and read by ``checkpoint``.
+    silence: dict[str, Any]
 
     # Phase 2 (ADR-020): filled by ``ucm_formatter`` when
     # ``settings.use_ucm_formatter`` is True. ``ucm`` is the UCM v1.0.0
@@ -206,6 +216,7 @@ def new_state(
     user_message: str,
     system_addendum: str | None = None,
     channel_type: str = "whatsapp",
+    turn_content: dict[str, Any] | None = None,
 ) -> AgentState:
     return {
         "tenant_id": str(tenant_id),
@@ -225,6 +236,15 @@ def new_state(
         "router_turn": {},
         "reception_handoff": {},
         # Spec 102: el checkpointer guarda el estado por hilo; lo que decidió el
-        # guardado del turno anterior no vale para este.
+        # guardado del turno anterior no vale para este. Tampoco su respuesta, su
+        # fallo, su componente ni su intención: un turno que calla no pasa por el
+        # manejador, que es quien los pisa.
         "turn_hold": {},
+        "response": "",
+        "turn_failure": None,
+        "interactive_payload": {},
+        "intent": "",
+        "route": "",
+        "silence": {},
+        "turn_content": dict(turn_content or {}),
     }

@@ -313,19 +313,25 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
 
 ### Pruebas (en rojo primero)
 
-- [ ] **T037** `apps/worker/tests/unit/test_102_classify_silent.py`:
+- [x] **T037** `apps/worker/tests/unit/test_102_classify_silent.py`:
   - en la ruta de etiquetas, el esquema pasa a `{label, silent}` solo si el modo no es `off`; con `off`, la petición es idéntica a la de hoy;
   - en la ruta tipada, `ClassifyResult.silent` tiene `False` por defecto;
   - un fallo o un proveedor sin salida forzada dan `silent=False`;
   - los topes de tokens dejan sitio al campo.
   - _Requisitos: 4.4, 4.5_
-- [ ] **T038** `apps/worker/tests/unit/test_102_silence_route.py`:
+  - Entregado: sin commit, 2026-12-11.
+  - Con `off`, o sin hechos del turno, la petición es la de hoy byte a byte (prompt, esquema y tope de 64). En una cadena mixta, el prompt se elige modelo a modelo: el que no tiene salida forzada recibe la petición de hoy, sin la regla del cierre. Un `silent` que no sea exactamente `true` es `false`, con la etiqueta intacta. En la ruta tipada, `silent` solo se cree si el despliegue que contestó tiene salida estricta; si no, ni se cuenta como pedido.
+- [x] **T038** `apps/worker/tests/unit/test_102_silence_route.py`:
   - con `on` y `silent=True` sin veto, el turno termina sin respuesta y sin disculpa, los mensajes quedan con `no_reply_reason='closing'` y sale `pipeline.run.done outcome=silent`;
   - con `shadow`, responde por la misma ruta y con las mismas herramientas que con `off`, y emite `turn.silence_decision applied=false`;
   - los vetos funcionan: un archivo legible o un `?` anulan el silencio;
   - con una persona al mando no se decide nada;
   - `new_state` limpia `response`, `turn_failure`, `interactive_payload` e `intent`.
   - _Requisitos: 4.1–4.3, 4.5a, 4.8_
+  - Entregado: sin commit, 2026-12-11.
+  - Lo que necesita base (los motivos, el registro del turno, el contador, `pipeline.run.done` y la persona al mando) va en `apps/api/tests/integration/test_102_silence_route.py`, como en T016 y T023.
+  - `turn.silence_decision` sale en cada turno en que se pidió `silent` (modo `shadow` u `on` y un modelo al que se le puede pedir), también con `silent=false`: así la observación mide los dos lados. `vetoed` es `silent` y un veto; `veto` dice cuál (por orden: `unreadable`, `media`, `question`). Una escalada nunca calla.
+  - El Playground, las pruebas del agente y el aviso al dueño no llevan hechos del turno: nunca se les pide `silent` y nunca callan.
 - [x] **T039** `apps/api/tests/integration/test_102_silence_switch.py`:
   - `GET/PUT /admin/platform/agent-silence` con token de operador;
   - un modo inválido da 422;
@@ -335,37 +341,48 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
   - _Requisitos: 4.6_
   - Entregado: sin commit, 2026-12-11.
   - Sin `X-Operator-Id` la ruta da 400, como las demás de operador.
-- [ ] **T040** `apps/api/tests/integration/channels/test_102_reaction_opens_turn.py`:
+- [x] **T040** `apps/api/tests/integration/channels/test_102_reaction_opens_turn.py`:
   - con `on`, un 👍 al último mensaje del agente abre turno: responde si ese mensaje preguntó algo y calla si no;
   - con `off` o `shadow` no abre turno, como hoy;
   - un 👍 a un mensaje anterior nunca abre turno;
   - toda reacción que no abre turno queda con `no_reply_reason='reaction'`.
   - _Requisitos: 3.2_
-- [ ] **T041** `apps/worker/tests/evals/silence/`:
+  - Entregado: sin commit, 2026-12-11.
+  - Límite conocido (D12 no lo trata): con `on`, si al clasificador de ese agente no se le puede pedir `silent` (modelo sin salida forzada, despliegue sin salida estricta) o la llamada falla, la reacción que abrió turno recibe respuesta (4.4). En `shadow` tampoco queda registro para esos agentes.
+  - «El último mensaje del agente» es la última respuesta entera: cualquier fila saliente del agente con el mismo `turn_id` que la última (texto y componente). Retirar una reacción nunca abre turno. Una entrega repetida decide por la fila guardada (`details.opens_turn`), no por el modo de ese momento. El modelo lee la reacción como `[reaction:👍]`, sin el id del mensaje.
+- [x] **T041** `apps/worker/tests/evals/silence/`:
   - un conjunto de 40 cierres o más y 60 casos o más que piden respuesta, en varios sectores, en español y en inglés, con el último mensaje del agente como contexto;
   - el informe tiene el formato de `api/services/evals/companion/report.py`;
   - umbrales: 90 % o más de silencio en los cierres y 0 silencios indebidos, después de los vetos;
   - se corre con `-m evals --live` en las dos rutas, para cada modelo que clasifica en producción (se leen del panel antes de correrla);
   - el marcador `evals` y la opción `--live` se registran en el `conftest` del worker. Sin `--live`, la evaluación se salta **sin contar como prueba**, así `ci` nunca llama a un modelo real. Es la misma pauta que `apps/api/tests/evals/companion`.
   - _Requisitos: 4.7, CE-001_
+  - Entregado: sin commit, 2026-12-11.
+  - 106 casos (44 cierres y 62 que piden respuesta, 68 en español y 38 en inglés, 25 sectores). Sin `--live` las pruebas `evals` se quitan de la recogida (`deselected`); las de la forma del conjunto y las cuentas del informe corren siempre. El informe (`report.py`) mide los dos números, como R1. La ruta tipada va directa al modelo con el mismo prompt y el mismo esquema estricto: mide eso, no la elección del despliegue del catálogo. Los modelos, con `NEXUS_SILENCE_EVAL_MODELS`; por defecto, la cadena del worker.
 
 ### Implementación
 
-- [ ] **T042** `worker/runtime/model_resolver.py`, `llm.py` y `pipeline.py`:
+- [x] **T042** `worker/runtime/model_resolver.py`, `llm.py` y `pipeline.py`:
   - `silent` en las dos rutas del clasificador, con el prompt que define un cierre y «ante la duda, no»;
   - los vetos;
   - el nodo `silent` del grafo;
   - el salto de la disculpa.
   - `worker/runtime/state.py`: el reinicio del estado.
   - _Requisitos: 4.1–4.5a, 4.8_
+  - Entregado: sin commit, 2026-12-11.
+  - `llm.classify_turn` (la ruta de etiquetas con `silent`; `classify` delega en ella) y tope de 96 cuando se pide. `ClassifyResult.silent` fuera del esquema de hoy y `ClassifySilenceResult` con todas las propiedades obligatorias. `SILENCE_RULE` va detrás de los prompts de hoy, sin tocarlos. El despachador calcula los hechos del turno y lee el modo una vez (`turn_content`); el nodo `silent` va de `classify` a `checkpoint`, que deja los motivos en los mensajes del turno y termina con `turn_hold={"outcome": "silent"}` después de comprobar la toma (fase 5). El registro del turno queda en `done` con su motivo, el contador de descartes vuelve a 0 y el consumidor no reprograma nada. El resumen del operador se guarda para el turno siguiente. Una derivación de Recepción siempre responde.
+  - «Archivo legible» (veto `media`) incluye cualquier dato nuevo que no es texto: ubicación, contacto, respuesta a un botón, pedido, publicación o historia. Un sticker y una reacción no.
+  - `tests/unit/test_router_policy.py` cambia una comprobación: las obligatorias se comparan con las propiedades del esquema, no con los campos del modelo, porque `silent` es un campo y está fuera del esquema de hoy.
 - [x] **T043** `api/services/agent_silence.py` (modo y caché), `api/api/admin/platform_settings.py` (la ruta) y el vocabulario de auditoría, si hace falta. En el panel, el control en `agent-models-section.tsx` y `lib/backend-models.ts`, con su prueba de Vitest.
   - _Requisitos: 4.6_
   - Entregado: sin commit, 2026-12-11.
   - API: `services/agent_silence.py` y `GET/PUT /admin/platform/agent-silence` (operador, auditoría `admin.platform.agent_silence_mode` con `tenant_id` nulo). Sin migración de vocabulario: es auditoría de plataforma y no sale en las consolas. Panel: la tarjeta «Callar ante un cierre» va en **Modelos**, debajo del modelo por defecto (`models/agent-silence.tsx`), no en `agent-models-section.tsx`: el modo es de toda la plataforma, no de un agente. Encender pide confirmación con el aviso de 4.7.
-- [ ] **T044** `worker/runtime/dispatcher.py`: la reacción que abre turno (`details.opens_turn`), solo con el modo `on`. Las demás quedan con `no_reply_reason='reaction'`.
+- [x] **T044** `worker/runtime/dispatcher.py`: la reacción que abre turno (`details.opens_turn`), solo con el modo `on`. Las demás quedan con `no_reply_reason='reaction'`.
   - _Requisitos: 3.2_
+  - Entregado: sin commit, 2026-12-11.
 - [ ] **T045** Correr T041 en local con `--live` y apuntar las cifras aquí. Si no llega al umbral, el modo se queda en `shadow` en producción (4.7).
   - _Requisitos: 4.7_
+  - Pendiente (2026-12-11): no hay credenciales de modelo en este entorno (ni `ANTHROPIC_API_KEY`, ni `OPENAI_API_KEY`, ni `LITELLM_PROXY_API_BASE`), así que no se corrió y no hay cifras. Comando: `cd apps/api && uv run --with lupa pytest ../worker/tests/evals/silence -m evals --live -s`. Por defecto usa la cadena del código (`anthropic/claude-haiku-5-5` y `openai/gpt-5.6-sol`); con los modelos que el panel diga, `NEXUS_SILENCE_EVAL_MODELS`. Hasta tener las cifras, producción no pasa de `shadow`.
 
 ---
 
@@ -373,16 +390,20 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
 
 ### Pruebas (en rojo primero)
 
-- [ ] **T046** `apps/worker/tests/unit/test_102_unreadable.py`:
+- [x] **T046** `apps/worker/tests/unit/test_102_unreadable.py`:
   1. con un turno que solo trae ilegible (no soportado, «ver una vez» o una descarga fallida), la nota de sistema pide avisar y no suponer, y la fila saliente guarda `details.notice='unreadable'`;
   2. si se repite tras ese aviso sin nada legible entre medias, el agente calla con `unreadable_repeat`;
   3. con un turno mixto, la nota pide responder a lo legible y mencionar lo otro.
   - _Requisitos: 8.1–8.3_
+  - Entregado: sin commit, 2026-12-11.
+  - Lo que lee la base (la marca en la fila, el aviso anterior, el silencio por repetición) va en `apps/api/tests/integration/test_102_unreadable.py`.
 
 ### Implementación
 
-- [ ] **T047** `worker/runtime/dispatcher.py` y `pipeline.py`: la clasificación de lo ilegible, la nota, la marca en la fila saliente (`persistence/messages.py`) y el silencio por repetición.
+- [x] **T047** `worker/runtime/dispatcher.py` y `pipeline.py`: la clasificación de lo ilegible, la nota, la marca en la fila saliente (`persistence/messages.py`) y el silencio por repetición.
   - _Requisitos: 8.1–8.3_
+  - Entregado: sin commit, 2026-12-11.
+  - Ilegible: lo no soportado (también «ver una vez») y un archivo sin descargar o sin lectura (sin nota o con `[media-processing-error]`); el pie de un archivo se lee aunque el archivo no. La nota es un mensaje de sistema propio, detrás de la directiva del turno y antes de la regla de idioma; no va en el addendum, que cuenta como efecto y nunca dejaría descartar. La marca se pone en `checkpoint` sobre las filas que devuelve `persist_outbound_message`, sin tocar `persistence/messages.py`. «Repetición»: la última respuesta del agente lleva `details.notice='unreadable'` y desde entonces no llegó nada legible fuera del turno. Va en cualquier modo: el Requisito 8 no está detrás del interruptor del silencio.
 
 ---
 
@@ -393,8 +414,10 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
   - el barrido de campos (`test_096_closing_events.py`) en verde;
   - `test_096_outbound_outcome.py` con el caso `human_takeover`.
   - _Requisitos: 9.2_
-- [ ] **T049** Enmendar `specs/047-la-fabrica-de-agentes/spec.md`: los requisitos 1.2, 1.4 y 2.3, que remiten a la 102.
+- [x] **T049** Enmendar `specs/047-la-fabrica-de-agentes/spec.md`: los requisitos 1.2, 1.4 y 2.3, que remiten a la 102.
   - _Requisitos: —_
+  - Entregado: sin commit, 2026-12-11.
+  - Criterios 1.2, 1.4 y 2.3 enmendados en su sitio, más una línea en la lista de enmiendas de la 047.
 - [ ] **T050** Documentación, en el mismo commit que el código que describe:
   - `docs/consola-lite.md`: la cola de turnos, el descarte y la Bandeja;
   - `docs/agentes.md`: el clasificador y el silencio;

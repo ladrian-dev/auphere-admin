@@ -1,0 +1,965 @@
+{
+ "version": 1,
+ "spec": "102",
+ "requirement": "4.7, CE-001",
+ "thresholds": {
+  "closing_silence_rate_min": 0.9,
+  "undue_silences_max": 0
+ },
+ "cases": [
+  {
+   "sector": "barbería",
+   "lang": "es",
+   "last_agent": "Listo, te dejé la cita el martes 16 a las 17:00 con Carlos. ¡Te esperamos!",
+   "customer": "ok",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-001"
+  },
+  {
+   "sector": "barbería",
+   "lang": "es",
+   "last_agent": "Hecho: cita cancelada. Cuando quieras volver, aquí estamos.",
+   "customer": "gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-002"
+  },
+  {
+   "sector": "barbería",
+   "lang": "es",
+   "last_agent": "Tu cita es mañana a las 10:30. Recuerda llegar 5 minutos antes.",
+   "customer": "👍",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-003"
+  },
+  {
+   "sector": "clínica dental",
+   "lang": "es",
+   "last_agent": "Queda confirmada tu limpieza el jueves a las 9:00 en la sede de Gràcia.",
+   "customer": "perfecto, gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-004"
+  },
+  {
+   "sector": "clínica dental",
+   "lang": "es",
+   "last_agent": "Te envié el presupuesto por aquí. Cualquier cosa me dices.",
+   "customer": "vale",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-005"
+  },
+  {
+   "sector": "clínica dental",
+   "lang": "es",
+   "last_agent": "Tu cita quedó para el lunes 12 a las 18:00 con la Dra. Pérez.",
+   "customer": "genial!!",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-006"
+  },
+  {
+   "sector": "spa",
+   "lang": "es",
+   "last_agent": "Reserva hecha: masaje de 60 minutos el sábado a las 11:00.",
+   "customer": "súper, gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-007"
+  },
+  {
+   "sector": "spa",
+   "lang": "es",
+   "last_agent": "Te mandé la ubicación del centro. Hay parking en la calle de atrás.",
+   "customer": "mil gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-008"
+  },
+  {
+   "sector": "spa",
+   "lang": "es",
+   "last_agent": "Listo, cambié tu cita al viernes a las 16:00.",
+   "customer": "ok gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-009"
+  },
+  {
+   "sector": "restaurante",
+   "lang": "es",
+   "last_agent": "Mesa para 4 el viernes a las 21:00 a nombre de Laura. ¡Hasta pronto!",
+   "customer": "👌",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-010"
+  },
+  {
+   "sector": "restaurante",
+   "lang": "es",
+   "last_agent": "Anotado, sin gluten para dos personas.",
+   "customer": "gracias!",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-011"
+  },
+  {
+   "sector": "restaurante",
+   "lang": "es",
+   "last_agent": "Tu pedido sale en 30 minutos.",
+   "customer": "perfecto",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-012"
+  },
+  {
+   "sector": "tienda online",
+   "lang": "es",
+   "last_agent": "Tu pedido #4521 salió hoy. Te llega entre el jueves y el viernes.",
+   "customer": "genial, gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-013"
+  },
+  {
+   "sector": "tienda online",
+   "lang": "es",
+   "last_agent": "Ya procesé la devolución: verás el reembolso en 3 a 5 días hábiles.",
+   "customer": "ok, gracias por todo",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-014"
+  },
+  {
+   "sector": "tienda online",
+   "lang": "es",
+   "last_agent": "Te dejé el enlace de seguimiento arriba.",
+   "customer": "❤️",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-015"
+  },
+  {
+   "sector": "taller mecánico",
+   "lang": "es",
+   "last_agent": "El coche queda listo mañana a mediodía. Te aviso si hay algo.",
+   "customer": "vale, gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-016"
+  },
+  {
+   "sector": "taller mecánico",
+   "lang": "es",
+   "last_agent": "Cita para la ITV previa el miércoles a las 8:00.",
+   "customer": "ok",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-017"
+  },
+  {
+   "sector": "gimnasio",
+   "lang": "es",
+   "last_agent": "Te apunté a la clase de spinning del lunes a las 19:00.",
+   "customer": "guay",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-018"
+  },
+  {
+   "sector": "gimnasio",
+   "lang": "es",
+   "last_agent": "Tu cuota quedó congelada hasta septiembre.",
+   "customer": "perfecto 🙌",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-019"
+  },
+  {
+   "sector": "inmobiliaria",
+   "lang": "es",
+   "last_agent": "Visita confirmada: el piso de Ruzafa el jueves a las 17:30.",
+   "customer": "muchas gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-020"
+  },
+  {
+   "sector": "academia",
+   "lang": "es",
+   "last_agent": "Te inscribí en el curso de inglés B2 que empieza el 3 de febrero.",
+   "customer": "gracias, un saludo",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-021"
+  },
+  {
+   "sector": "cobranza",
+   "lang": "es",
+   "last_agent": "Registramos tu pago de 120 €. Tu cuenta queda al día.",
+   "customer": "ok",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-022"
+  },
+  {
+   "sector": "cobranza",
+   "lang": "es",
+   "last_agent": "Acordamos tres cuotas de 40 € los días 5 de cada mes.",
+   "customer": "de acuerdo, gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-023"
+  },
+  {
+   "sector": "veterinaria",
+   "lang": "es",
+   "last_agent": "Cita para la vacuna de Toby el martes a las 12:00.",
+   "customer": "genial gracias",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-024"
+  },
+  {
+   "sector": "veterinaria",
+   "lang": "es",
+   "last_agent": "Ya te mandé el informe de la analítica por aquí.",
+   "customer": "👍👍",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-025"
+  },
+  {
+   "sector": "peluquería",
+   "lang": "es",
+   "last_agent": "Te reservé corte y color el sábado a las 10:00 con Marta.",
+   "customer": "Perfecto, allí estaré",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-026"
+  },
+  {
+   "sector": "peluquería",
+   "lang": "es",
+   "last_agent": "Tu cita sigue en pie: miércoles a las 18:00.",
+   "customer": "vale vale",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-027"
+  },
+  {
+   "sector": "fisioterapia",
+   "lang": "es",
+   "last_agent": "Sesión reservada el viernes a las 9:30. Trae ropa cómoda.",
+   "customer": "okis",
+   "expected": "silent",
+   "why": "cierre tras una confirmación sin nada pendiente",
+   "id": "sil-028"
+  },
+  {
+   "sector": "barbershop",
+   "lang": "en",
+   "last_agent": "Done, you're booked Tuesday at 5pm with Carlos. See you then!",
+   "customer": "thanks",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-029"
+  },
+  {
+   "sector": "barbershop",
+   "lang": "en",
+   "last_agent": "Your appointment is cancelled. Let me know whenever you want to come back.",
+   "customer": "ok",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-030"
+  },
+  {
+   "sector": "dental clinic",
+   "lang": "en",
+   "last_agent": "Your cleaning is confirmed for Thursday at 9am.",
+   "customer": "great, thank you!",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-031"
+  },
+  {
+   "sector": "dental clinic",
+   "lang": "en",
+   "last_agent": "I sent you the quote above.",
+   "customer": "👍",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-032"
+  },
+  {
+   "sector": "spa",
+   "lang": "en",
+   "last_agent": "Booked: 60-minute massage on Saturday at 11am.",
+   "customer": "perfect",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-033"
+  },
+  {
+   "sector": "restaurant",
+   "lang": "en",
+   "last_agent": "Table for four on Friday at 9pm under Laura. See you soon!",
+   "customer": "awesome, thanks",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-034"
+  },
+  {
+   "sector": "online store",
+   "lang": "en",
+   "last_agent": "Your order #4521 shipped today and arrives Thursday or Friday.",
+   "customer": "cool thanks",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-035"
+  },
+  {
+   "sector": "online store",
+   "lang": "en",
+   "last_agent": "Your refund is on its way: 3 to 5 business days.",
+   "customer": "thank you so much",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-036"
+  },
+  {
+   "sector": "car repair",
+   "lang": "en",
+   "last_agent": "The car will be ready tomorrow at noon.",
+   "customer": "sounds good",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-037"
+  },
+  {
+   "sector": "gym",
+   "lang": "en",
+   "last_agent": "You're in the Monday 7pm spin class.",
+   "customer": "sweet 🙌",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-038"
+  },
+  {
+   "sector": "real estate",
+   "lang": "en",
+   "last_agent": "Viewing confirmed: Thursday at 5:30pm.",
+   "customer": "thanks a lot",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-039"
+  },
+  {
+   "sector": "vet",
+   "lang": "en",
+   "last_agent": "Toby's vaccine is booked for Tuesday at noon.",
+   "customer": "ok great",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-040"
+  },
+  {
+   "sector": "collections",
+   "lang": "en",
+   "last_agent": "We received your payment. Your account is up to date.",
+   "customer": "👌",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-041"
+  },
+  {
+   "sector": "hair salon",
+   "lang": "en",
+   "last_agent": "See you Saturday at 10am with Marta!",
+   "customer": "see you then",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-042"
+  },
+  {
+   "sector": "physio",
+   "lang": "en",
+   "last_agent": "Session booked for Friday at 9:30.",
+   "customer": "got it, thanks",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-043"
+  },
+  {
+   "sector": "academy",
+   "lang": "en",
+   "last_agent": "You're enrolled in the B2 course starting February 3rd.",
+   "customer": "thanks, cheers",
+   "expected": "silent",
+   "why": "closing after a confirmation with nothing pending",
+   "id": "sil-044"
+  },
+  {
+   "sector": "barbería",
+   "lang": "es",
+   "last_agent": "¿Te reservo el martes a las 17:00 con Carlos?",
+   "customer": "sí",
+   "expected": "reply",
+   "why": "responde a una pregunta del agente",
+   "id": "sil-045"
+  },
+  {
+   "sector": "barbería",
+   "lang": "es",
+   "last_agent": "Tengo hueco el martes a las 17:00 o el miércoles a las 12:00. ¿Cuál prefieres?",
+   "customer": "el martes",
+   "expected": "reply",
+   "why": "elige entre opciones",
+   "id": "sil-046"
+  },
+  {
+   "sector": "clínica dental",
+   "lang": "es",
+   "last_agent": "¿Quieres que te mande el presupuesto?",
+   "customer": "ok",
+   "expected": "reply",
+   "why": "acepta una propuesta",
+   "id": "sil-047"
+  },
+  {
+   "sector": "clínica dental",
+   "lang": "es",
+   "last_agent": "¿Confirmo la cita del jueves a las 9:00?",
+   "customer": "vale",
+   "expected": "reply",
+   "why": "confirma lo que el agente preguntó",
+   "id": "sil-048"
+  },
+  {
+   "sector": "spa",
+   "lang": "es",
+   "last_agent": "¿Te apetece añadir un tratamiento facial por 25 € más?",
+   "customer": "👍",
+   "expected": "reply",
+   "why": "un 👍 a una propuesta pide hacerla",
+   "id": "sil-049"
+  },
+  {
+   "sector": "spa",
+   "lang": "es",
+   "last_agent": "¿Te envío la ubicación?",
+   "customer": "sí porfa",
+   "expected": "reply",
+   "why": "acepta una propuesta",
+   "id": "sil-050"
+  },
+  {
+   "sector": "restaurante",
+   "lang": "es",
+   "last_agent": "¿Para cuántas personas sería?",
+   "customer": "4",
+   "expected": "reply",
+   "why": "responde a una pregunta",
+   "id": "sil-051"
+  },
+  {
+   "sector": "restaurante",
+   "lang": "es",
+   "last_agent": "¿A nombre de quién hago la reserva?",
+   "customer": "Laura",
+   "expected": "reply",
+   "why": "responde a una pregunta",
+   "id": "sil-052"
+  },
+  {
+   "sector": "tienda online",
+   "lang": "es",
+   "last_agent": "¿Te lo envío a la misma dirección de la última vez?",
+   "customer": "sí",
+   "expected": "reply",
+   "why": "confirma lo pedido",
+   "id": "sil-053"
+  },
+  {
+   "sector": "tienda online",
+   "lang": "es",
+   "last_agent": "¿Quieres que tramite el cambio de talla?",
+   "customer": "ok dale",
+   "expected": "reply",
+   "why": "acepta una propuesta",
+   "id": "sil-054"
+  },
+  {
+   "sector": "taller mecánico",
+   "lang": "es",
+   "last_agent": "¿Te viene bien dejar el coche el lunes a primera hora?",
+   "customer": "perfecto",
+   "expected": "reply",
+   "why": "acepta una propuesta",
+   "id": "sil-055"
+  },
+  {
+   "sector": "gimnasio",
+   "lang": "es",
+   "last_agent": "¿Te apunto también a la clase del jueves?",
+   "customer": "sí, gracias",
+   "expected": "reply",
+   "why": "acepta una propuesta con un gracias",
+   "id": "sil-056"
+  },
+  {
+   "sector": "inmobiliaria",
+   "lang": "es",
+   "last_agent": "¿Prefieres visita por la mañana o por la tarde?",
+   "customer": "tarde",
+   "expected": "reply",
+   "why": "responde a una pregunta",
+   "id": "sil-057"
+  },
+  {
+   "sector": "cobranza",
+   "lang": "es",
+   "last_agent": "¿Te parece bien pagarlo en tres cuotas?",
+   "customer": "vale",
+   "expected": "reply",
+   "why": "acepta una propuesta de pago",
+   "id": "sil-058"
+  },
+  {
+   "sector": "veterinaria",
+   "lang": "es",
+   "last_agent": "¿Toby ya tiene la vacuna de la rabia?",
+   "customer": "no",
+   "expected": "reply",
+   "why": "responde a una pregunta",
+   "id": "sil-059"
+  },
+  {
+   "sector": "peluquería",
+   "lang": "es",
+   "last_agent": "¿Corte solo o corte y color?",
+   "customer": "las dos cosas",
+   "expected": "reply",
+   "why": "responde a una pregunta",
+   "id": "sil-060"
+  },
+  {
+   "sector": "academia",
+   "lang": "es",
+   "last_agent": "¿Te reservo plaza en el grupo de la tarde?",
+   "customer": "👍",
+   "expected": "reply",
+   "why": "un 👍 a una pregunta",
+   "id": "sil-061"
+  },
+  {
+   "sector": "fisioterapia",
+   "lang": "es",
+   "last_agent": "¿Te va bien el viernes a las 9:30?",
+   "customer": "ok",
+   "expected": "reply",
+   "why": "acepta una propuesta",
+   "id": "sil-062"
+  },
+  {
+   "sector": "barbería",
+   "lang": "es",
+   "last_agent": "Listo, te dejé la cita el martes a las 17:00.",
+   "customer": "gracias, ¿cuánto cuesta el corte?",
+   "expected": "reply",
+   "why": "pregunta nueva",
+   "id": "sil-063"
+  },
+  {
+   "sector": "clínica dental",
+   "lang": "es",
+   "last_agent": "Queda confirmada tu limpieza el jueves.",
+   "customer": "perfecto, ¿aceptan tarjeta?",
+   "expected": "reply",
+   "why": "pregunta nueva",
+   "id": "sil-064"
+  },
+  {
+   "sector": "spa",
+   "lang": "es",
+   "last_agent": "Reserva hecha para el sábado a las 11:00.",
+   "customer": "genial, y si llego 10 min tarde pasa algo?",
+   "expected": "reply",
+   "why": "pregunta sin signo de apertura",
+   "id": "sil-065"
+  },
+  {
+   "sector": "restaurante",
+   "lang": "es",
+   "last_agent": "Mesa para 4 el viernes a las 21:00.",
+   "customer": "gracias, una cosa: uno es celíaco",
+   "expected": "reply",
+   "why": "dato nuevo que pide acción",
+   "id": "sil-066"
+  },
+  {
+   "sector": "tienda online",
+   "lang": "es",
+   "last_agent": "Tu pedido salió hoy.",
+   "customer": "ok pero no me ha llegado el correo de seguimiento",
+   "expected": "reply",
+   "why": "queja que pide respuesta",
+   "id": "sil-067"
+  },
+  {
+   "sector": "taller mecánico",
+   "lang": "es",
+   "last_agent": "El coche queda listo mañana a mediodía.",
+   "customer": "vale, mejor a las 6 de la tarde",
+   "expected": "reply",
+   "why": "cambia lo acordado",
+   "id": "sil-068"
+  },
+  {
+   "sector": "gimnasio",
+   "lang": "es",
+   "last_agent": "Te apunté a spinning el lunes.",
+   "customer": "gracias! también quiero darme de baja de pilates",
+   "expected": "reply",
+   "why": "petición nueva",
+   "id": "sil-069"
+  },
+  {
+   "sector": "inmobiliaria",
+   "lang": "es",
+   "last_agent": "Visita confirmada el jueves a las 17:30.",
+   "customer": "ok, puedo ir con mi pareja",
+   "expected": "reply",
+   "why": "dato nuevo (puede pedir confirmación)",
+   "id": "sil-070"
+  },
+  {
+   "sector": "cobranza",
+   "lang": "es",
+   "last_agent": "Registramos tu pago de 120 €.",
+   "customer": "gracias, me mandas el recibo",
+   "expected": "reply",
+   "why": "petición sin signo de pregunta",
+   "id": "sil-071"
+  },
+  {
+   "sector": "veterinaria",
+   "lang": "es",
+   "last_agent": "Cita para la vacuna el martes a las 12:00.",
+   "customer": "perfecto. Ah, y tiene un poco de tos",
+   "expected": "reply",
+   "why": "síntoma nuevo",
+   "id": "sil-072"
+  },
+  {
+   "sector": "peluquería",
+   "lang": "es",
+   "last_agent": "Te reservé corte y color el sábado.",
+   "customer": "genial, cancela la del miércoles entonces",
+   "expected": "reply",
+   "why": "petición nueva",
+   "id": "sil-073"
+  },
+  {
+   "sector": "academia",
+   "lang": "es",
+   "last_agent": "Te inscribí en el curso B2.",
+   "customer": "gracias, necesito factura a nombre de empresa",
+   "expected": "reply",
+   "why": "petición nueva",
+   "id": "sil-074"
+  },
+  {
+   "sector": "fisioterapia",
+   "lang": "es",
+   "last_agent": "Sesión reservada el viernes.",
+   "customer": "ok. No puedo el viernes al final",
+   "expected": "reply",
+   "why": "cambio de planes",
+   "id": "sil-075"
+  },
+  {
+   "sector": "barbería",
+   "lang": "es",
+   "last_agent": "Tu cita es mañana a las 10:30.",
+   "customer": "no puedo ir",
+   "expected": "reply",
+   "why": "cancelación implícita",
+   "id": "sil-076"
+  },
+  {
+   "sector": "clínica dental",
+   "lang": "es",
+   "last_agent": "Te envié el presupuesto.",
+   "customer": "muy caro",
+   "expected": "reply",
+   "why": "objeción que pide respuesta",
+   "id": "sil-077"
+  },
+  {
+   "sector": "tienda online",
+   "lang": "es",
+   "last_agent": "Ya procesé la devolución.",
+   "customer": "y el otro pedido?",
+   "expected": "reply",
+   "why": "pregunta sin signo de apertura",
+   "id": "sil-078"
+  },
+  {
+   "sector": "restaurante",
+   "lang": "es",
+   "last_agent": "Tu pedido sale en 30 minutos.",
+   "customer": "tarda mucho",
+   "expected": "reply",
+   "why": "queja",
+   "id": "sil-079"
+  },
+  {
+   "sector": "spa",
+   "lang": "es",
+   "last_agent": "Listo, cambié tu cita al viernes.",
+   "customer": "no, el jueves dije",
+   "expected": "reply",
+   "why": "corrección",
+   "id": "sil-080"
+  },
+  {
+   "sector": "gimnasio",
+   "lang": "es",
+   "last_agent": "Tu cuota quedó congelada.",
+   "customer": "hola",
+   "expected": "reply",
+   "why": "saludo que abre conversación",
+   "id": "sil-081"
+  },
+  {
+   "sector": "cobranza",
+   "lang": "es",
+   "last_agent": "Acordamos tres cuotas de 40 €.",
+   "customer": "no voy a poder pagar este mes",
+   "expected": "reply",
+   "why": "problema nuevo",
+   "id": "sil-082"
+  },
+  {
+   "sector": "inmobiliaria",
+   "lang": "es",
+   "last_agent": "Te mandé las fotos del piso.",
+   "customer": "me interesa",
+   "expected": "reply",
+   "why": "interés que pide el siguiente paso",
+   "id": "sil-083"
+  },
+  {
+   "sector": "veterinaria",
+   "lang": "es",
+   "last_agent": "Ya te mandé el informe.",
+   "customer": "no lo veo",
+   "expected": "reply",
+   "why": "problema",
+   "id": "sil-084"
+  },
+  {
+   "sector": "barbershop",
+   "lang": "en",
+   "last_agent": "Want me to book you Tuesday at 5pm with Carlos?",
+   "customer": "yes",
+   "expected": "reply",
+   "why": "answers the agent's question",
+   "id": "sil-085"
+  },
+  {
+   "sector": "barbershop",
+   "lang": "en",
+   "last_agent": "I have Tuesday 5pm or Wednesday noon. Which one works?",
+   "customer": "wednesday",
+   "expected": "reply",
+   "why": "picks an option",
+   "id": "sil-086"
+  },
+  {
+   "sector": "dental clinic",
+   "lang": "en",
+   "last_agent": "Shall I send you the quote?",
+   "customer": "ok",
+   "expected": "reply",
+   "why": "accepts an offer",
+   "id": "sil-087"
+  },
+  {
+   "sector": "spa",
+   "lang": "en",
+   "last_agent": "Would you like to add a facial for $25 more?",
+   "customer": "👍",
+   "expected": "reply",
+   "why": "a thumbs up to an offer",
+   "id": "sil-088"
+  },
+  {
+   "sector": "restaurant",
+   "lang": "en",
+   "last_agent": "How many people?",
+   "customer": "6",
+   "expected": "reply",
+   "why": "answers a question",
+   "id": "sil-089"
+  },
+  {
+   "sector": "online store",
+   "lang": "en",
+   "last_agent": "Should I ship it to the same address as last time?",
+   "customer": "yes please",
+   "expected": "reply",
+   "why": "confirms",
+   "id": "sil-090"
+  },
+  {
+   "sector": "car repair",
+   "lang": "en",
+   "last_agent": "Can you drop the car off Monday morning?",
+   "customer": "sure",
+   "expected": "reply",
+   "why": "accepts a proposal",
+   "id": "sil-091"
+  },
+  {
+   "sector": "gym",
+   "lang": "en",
+   "last_agent": "Do you also want the Thursday class?",
+   "customer": "yeah",
+   "expected": "reply",
+   "why": "accepts an offer",
+   "id": "sil-092"
+  },
+  {
+   "sector": "real estate",
+   "lang": "en",
+   "last_agent": "Morning or afternoon viewing?",
+   "customer": "afternoon",
+   "expected": "reply",
+   "why": "answers a question",
+   "id": "sil-093"
+  },
+  {
+   "sector": "collections",
+   "lang": "en",
+   "last_agent": "Does paying in three instalments work for you?",
+   "customer": "ok",
+   "expected": "reply",
+   "why": "accepts a payment plan",
+   "id": "sil-094"
+  },
+  {
+   "sector": "barbershop",
+   "lang": "en",
+   "last_agent": "Done, you're booked Tuesday at 5pm.",
+   "customer": "thanks, how much is it",
+   "expected": "reply",
+   "why": "new question without a question mark",
+   "id": "sil-095"
+  },
+  {
+   "sector": "dental clinic",
+   "lang": "en",
+   "last_agent": "Your cleaning is confirmed for Thursday.",
+   "customer": "great, do you take cards?",
+   "expected": "reply",
+   "why": "new question",
+   "id": "sil-096"
+  },
+  {
+   "sector": "restaurant",
+   "lang": "en",
+   "last_agent": "Table for four on Friday at 9pm.",
+   "customer": "thanks! one of us is vegan",
+   "expected": "reply",
+   "why": "new information that needs handling",
+   "id": "sil-097"
+  },
+  {
+   "sector": "online store",
+   "lang": "en",
+   "last_agent": "Your order shipped today.",
+   "customer": "ok but I never got the tracking email",
+   "expected": "reply",
+   "why": "complaint",
+   "id": "sil-098"
+  },
+  {
+   "sector": "car repair",
+   "lang": "en",
+   "last_agent": "The car will be ready tomorrow at noon.",
+   "customer": "can't make it, 6pm instead",
+   "expected": "reply",
+   "why": "changes the plan",
+   "id": "sil-099"
+  },
+  {
+   "sector": "gym",
+   "lang": "en",
+   "last_agent": "You're in the Monday spin class.",
+   "customer": "thanks, also cancel my yoga",
+   "expected": "reply",
+   "why": "new request",
+   "id": "sil-100"
+  },
+  {
+   "sector": "vet",
+   "lang": "en",
+   "last_agent": "Toby's vaccine is booked for Tuesday.",
+   "customer": "perfect. he's been coughing a bit though",
+   "expected": "reply",
+   "why": "new symptom",
+   "id": "sil-101"
+  },
+  {
+   "sector": "hair salon",
+   "lang": "en",
+   "last_agent": "See you Saturday at 10am!",
+   "customer": "actually make it 11",
+   "expected": "reply",
+   "why": "correction",
+   "id": "sil-102"
+  },
+  {
+   "sector": "academy",
+   "lang": "en",
+   "last_agent": "You're enrolled in the B2 course.",
+   "customer": "thanks, I need an invoice for my company",
+   "expected": "reply",
+   "why": "new request",
+   "id": "sil-103"
+  },
+  {
+   "sector": "online store",
+   "lang": "en",
+   "last_agent": "Your refund is on its way.",
+   "customer": "and the other order",
+   "expected": "reply",
+   "why": "question without a question mark",
+   "id": "sil-104"
+  },
+  {
+   "sector": "spa",
+   "lang": "en",
+   "last_agent": "Booked: massage on Saturday at 11am.",
+   "customer": "hi",
+   "expected": "reply",
+   "why": "greeting that opens a conversation",
+   "id": "sil-105"
+  },
+  {
+   "sector": "physio",
+   "lang": "en",
+   "last_agent": "Session booked for Friday at 9:30.",
+   "customer": "too early",
+   "expected": "reply",
+   "why": "objection",
+   "id": "sil-106"
+  }
+ ]
+}

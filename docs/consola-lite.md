@@ -753,6 +753,12 @@ requisitos 1 y 2.
   `failure_code` `human_takeover` o `paused`, y `outbound.outcome` en `info`.
   Lo que escribe una persona, el sistema o una plantilla sale igual. La regla
   es una sola para el guardado y el envío: `turns.hold_reason`.
+- **Callar y lo ilegible (spec 102, Fases 6 y 7).** Un turno que calla ante un
+  cierre o ante lo ilegible repetido deja sus mensajes con `no_reply_reason`
+  (`closing`, `unreadable_repeat`); una reacción que no abre turno, con
+  `reaction`, y la que lo abre, con `details.opens_turn`. La respuesta que avisa
+  de algo ilegible lleva `details.notice='unreadable'`. Ninguno publica nada en
+  la Bandeja. Qué decide cada cosa: `docs/agentes.md` §13.
 
 ## Lo que la spec 058 cambió aquí (la pausa respeta la audiencia)
 

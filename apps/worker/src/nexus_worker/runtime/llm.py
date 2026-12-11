@@ -518,6 +518,9 @@ CLASSIFY_ON_ANTHROPIC: Final[dict[str, Any]] = {
 #: A forced label comes back as a tool call, whose JSON and wrapper cost more output
 #: than a bare word: with 32 a cut-off call would fall to ``fallback`` again.
 FORCED_LABEL_MAX_TOKENS: Final = 64
+#: Spec 102 (D2): ``{"label": …, "silent": …}`` is some ten tokens more than the bare
+#: label. Only when the silence is asked: with the mode ``off`` the cap is the one above.
+FORCED_SILENT_LABEL_MAX_TOKENS: Final = 96
 
 
 class EmptyClassification(RuntimeError):
@@ -551,6 +554,56 @@ def label_format(labels: Sequence[str]) -> dict[str, Any]:
             },
         },
     }
+
+
+def forces_label(model: str) -> bool:
+    """Whether the label classifier forces this model's answer (``label_format``)."""
+    return model.startswith(_FORCED_LABEL_PREFIXES)
+
+
+def silent_label_format(labels: Sequence[str]) -> dict[str, Any]:
+    """Spec 102 (D2): :func:`label_format` with ``silent`` next to the label. Both
+    required: OpenAI's strict output rejects an optional property."""
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "label",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": {
+                    "label": {"type": "string", "enum": list(labels)},
+                    "silent": {"type": "boolean"},
+                },
+                "required": ["label", "silent"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+def silent_in(raw: str | None) -> bool:
+    """Spec 102 (4.4): ``True`` only when the forced JSON says exactly ``"silent": true``.
+    A bare word, broken JSON or any other value is ``False``: in doubt, answer."""
+    text = (raw or "").strip()
+    if not text.startswith(("{", "```")):
+        return False
+    try:
+        data = json.loads(_strip_fence(text))
+    except ValueError:
+        return False
+    return isinstance(data, dict) and data.get("silent") is True
+
+
+@dataclass(frozen=True)
+class Classification:
+    """Spec 102 (D2): what the label classifier gave. ``asked`` says whether the model
+    that answered was asked for ``silent`` (a forced wire, with the silence on); when it
+    was not, ``silent`` is always ``False``."""
+
+    label: str
+    silent: bool = False
+    asked: bool = False
 
 
 def label_in(raw: str | None) -> str:
@@ -2233,29 +2286,55 @@ class LLMRouter:
         carries one comes back as that bare label, spelt as in ``labels``. Anything else
         comes back as the model wrote it, for the caller to fall back on: the chain is not
         walked again for it (an empty reply still is, :class:`EmptyClassification`)."""
+        classified = await self.classify_turn(
+            tenant_id=tenant_id, messages=messages, models=models, labels=labels
+        )
+        return classified.label
 
-        async def invoke(model: str) -> str:
+    async def classify_turn(
+        self,
+        *,
+        tenant_id: uuid.UUID,
+        messages: list[dict[str, str]],
+        models: Sequence[str] = (),
+        labels: Sequence[str] = (),
+        silence: bool = False,
+        silence_messages: list[dict[str, str]] | None = None,
+    ) -> Classification:
+        """:meth:`classify`, and spec 102 (D2): with ``silence``, a forced wire is asked
+        for ``{"label", "silent"}`` in the same call, with ``silence_messages`` (the
+        prompt with the closing rule) when given. Without it, the request is the one of
+        :meth:`classify` byte for byte. A model that cannot be forced is never asked and
+        never silent, and gets ``messages``, today's request, also in a mixed chain."""
+
+        async def invoke(model: str) -> Classification:
             extra: dict[str, Any] = {}
             # Requisito 69: una palabra. Solo aquí, en la etiqueta suelta: el tipado y el
             # sector usan el mismo rol y necesitan más salida.
             if model.startswith("anthropic/"):
                 extra.update(CLASSIFY_ON_ANTHROPIC)
+            asked = bool(silence and labels and forces_label(model))
             if labels and model.startswith(_FORCED_LABEL_PREFIXES):
-                extra["response_format"] = label_format(labels)
+                extra["response_format"] = (
+                    silent_label_format(labels) if asked else label_format(labels)
+                )
                 if "max_tokens" in extra:
-                    extra["max_tokens"] = FORCED_LABEL_MAX_TOKENS
+                    extra["max_tokens"] = (
+                        FORCED_SILENT_LABEL_MAX_TOKENS if asked else FORCED_LABEL_MAX_TOKENS
+                    )
             options: dict[str, Any] = {"extra": extra} if extra else {}
             text = await self.provider.acomplete(
                 tenant_id=tenant_id,
                 role="classify",
                 model=model,
-                messages=messages,
+                messages=silence_messages if asked and silence_messages is not None else messages,
                 **options,
             )
             if not text.strip():
                 raise EmptyClassification(model)
             label = label_in(text)
-            return next((known for known in labels if known.lower() == label), text)
+            known = next((k for k in labels if k.lower() == label), text)
+            return Classification(label=known, silent=asked and silent_in(text), asked=asked)
 
         chain = [self.classify_model, self.classify_fallback]
         return await self._call_with_resilience(
@@ -2658,6 +2737,7 @@ __all__ = [
     "ROUTE_DECISION_EVENT",
     "SERVED_BY_KEY",
     "TASK_BY_ROLE",
+    "Classification",
     "Completion",
     "CooldownBook",
     "InMemoryProvider",
@@ -2682,12 +2762,15 @@ __all__ = [
     "current_hop",
     "default_context_management_from_env",
     "fallback_reason",
+    "forces_label",
     "label_format",
     "label_in",
     "litellm_kwargs_contract",
     "messages_for",
     "respond_hop_extra",
     "routed",
+    "silent_in",
+    "silent_label_format",
     "supports_json_object",
     "task_for_call",
 ]

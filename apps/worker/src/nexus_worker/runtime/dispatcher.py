@@ -77,11 +77,18 @@ from nexus_api.db.models import (
     ConversationStatus,
     Customer,
     Message,
+    MessageDirection,
     Tenant,
     TenantStatus,
 )
 from nexus_api.db.models.agent import AgentConfig, AgentConfigStatus
-from nexus_api.services import conversation_control, inbox_lifecycle, push_events, reception
+from nexus_api.services import (
+    agent_silence,
+    conversation_control,
+    inbox_lifecycle,
+    push_events,
+    reception,
+)
 from nexus_api.services.channel_config import gate_audience
 from nexus_api.services.channel_routing import config_agent_enabled
 from nexus_api.services.inbox_stream import publish_inbox_event
@@ -333,9 +340,45 @@ def _write_inbound_outcome(
 
 
 _PRIOR_INBOUND_SQL = sa.text(
-    "SELECT id, conversation_id FROM messages "
+    "SELECT id, conversation_id, "
+    "COALESCE((details->>'opens_turn') = 'true', false) AS opens_turn FROM messages "
     "WHERE provider_message_id = :wamid AND direction = 'inbound' LIMIT 1"
 )
+
+
+async def _reaction_opens_turn(
+    session: Any, event: InboundEvent, conversation_id: uuid.UUID
+) -> bool:
+    """Spec 102 (3.2, D12): con el silencio en ``on``, una reacción al último mensaje
+    del agente abre turno, y el turno decide si responde. El último mensaje es la
+    última respuesta entera: el texto y su componente comparten ``turn_id``.
+    Retirar una reacción nunca abre turno."""
+    target = event.reaction_target_wamid
+    if not target or not (event.reaction_emoji or "").strip():
+        return False
+    if await agent_silence.current_mode() != "on":
+        return False
+    agent_rows = (
+        sa.select(Message.provider_message_id, Message.turn_id)
+        .where(Message.conversation_id == conversation_id)
+        .where(Message.direction == MessageDirection.OUTBOUND)
+        .where(Message.actor_kind == "agent")
+    )
+    latest = (
+        await session.execute(
+            agent_rows.order_by(Message.created_at.desc(), Message.id.desc()).limit(1)
+        )
+    ).first()
+    if latest is None:
+        return False
+    if latest.provider_message_id == target:
+        return True
+    if latest.turn_id is None:
+        return False
+    same_reply = agent_rows.where(Message.turn_id == latest.turn_id).where(
+        Message.provider_message_id == target
+    )
+    return bool(await session.scalar(sa.select(same_reply.exists())))
 
 
 async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
@@ -413,13 +456,18 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
                     conversation_id=prior[1],
                     provider=event.provider,
                 )
+                # Spec 102 (D12): una reacción que abrió turno lo vuelve a pedir. Lo dice
+                # la fila guardada, no el modo de ahora.
+                prior_no_turn = _no_turn_reason(event)
+                if prior_no_turn == "reaction" and prior[2]:
+                    prior_no_turn = None
                 return AcceptedInbound(
                     event.tenant_id,
                     event.channel_id,
                     conversation_id=prior[1],
                     message_id=prior[0],
                     duplicate=True,
-                    no_turn=_no_turn_reason(event),
+                    no_turn=prior_no_turn,
                 )
 
         customer = await _upsert_customer(
@@ -459,6 +507,17 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
         # its data.
         inbound_msg.kind = stored_kind(event.kind)
         inbound_msg.details = event.details
+        no_turn = _no_turn_reason(event)
+        if no_turn == "reaction":
+            # Spec 102 (3.2, D12): la marca va en la fila, para la entrega repetida y
+            # para la toma del turno (``turns._UNTAKEN_SQL``).
+            opens = await _reaction_opens_turn(session, event, conversation.id)
+            inbound_msg.details = {**(event.details or {}), "opens_turn": opens}
+            if opens:
+                no_turn = None
+            else:
+                # Requisito 9.1: un mensaje sin respuesta dice por qué.
+                inbound_msg.no_reply_reason = "reaction"
         if event.referral and event.provider_message_id:
             # Spec 076 (requisito 1.1): the click, with the contact the server
             # resolved for this message (garantía 8) and the message's time.
@@ -499,7 +558,7 @@ async def accept_inbound(event: InboundEvent) -> AcceptedInbound:
             event.channel_id,
             conversation_id=conversation.id,
             message_id=inbound_msg.id,
-            no_turn=_no_turn_reason(event),
+            no_turn=no_turn,
         )
         # Spec 049: Instagram / Messenger events carry no name; it is read
         # once per person, after this transaction (a Graph call). The picture
@@ -1290,6 +1349,124 @@ async def _process_media(turn: _Turn) -> dict[uuid.UUID, str]:
     return notes
 
 
+#: Spec 102 (D11): los adjuntos que se descargan y se leen (los stickers no se leen).
+_FILE_KINDS = frozenset({"audio", "image", "video", "document"})
+_PROCESSING_ERROR = "[media-processing-error]"
+
+
+def _asks(text: str) -> bool:
+    return "?" in text or "¿" in text
+
+
+def _caption(content: str) -> str:
+    """El texto que acompaña a un archivo: lo que va detrás de ``[media:<tipo>]``."""
+    if content.startswith("[media:"):
+        return content.split("]", 1)[1].strip() if "]" in content else ""
+    return content.strip()
+
+
+def content_facts(rows: list[dict[str, Any]], notes: dict[uuid.UUID, str]) -> dict[str, Any]:
+    """Spec 102 (4.5a y 8, D11): lo que el turno trae, leído de sus filas, sin modelo.
+
+    - ``media``: un archivo leído u otro dato nuevo que no es texto (ubicación,
+      contacto, respuesta a un botón, pedido, publicación o historia). Veta el
+      silencio. Un sticker o una reacción no lo son: valen lo que un 👍.
+    - ``question``: un texto con «?» o «¿». Veta el silencio.
+    - ``unreadable``: ``only`` si nada se pudo leer (lo no soportado, «ver una vez»,
+      un archivo sin descargar o que no se pudo leer), ``mixed`` si una parte sí, o
+      ``None``. El pie de un archivo se lee aunque el archivo no.
+    """
+    media = question = False
+    readable = unreadable = 0
+    for row in rows:
+        content = str(row.get("content") or "")
+        kind = row.get("kind")
+        media_kind = row.get("media_kind")
+        if kind == "reaction" or row.get("reaction_emoji") or content.startswith("[reaction:"):
+            readable += 1
+            continue
+        if kind == "sticker" or media_kind == "sticker":
+            readable += 1
+            continue
+        if kind == "unsupported" or content.startswith("[unsupported:"):
+            unreadable += 1
+            continue
+        file_kind = media_kind if media_kind in _FILE_KINDS else None
+        if file_kind is None and kind in _FILE_KINDS:
+            file_kind = kind
+        if file_kind is not None:
+            note = notes.get(row["id"]) or ""
+            if row.get("media_s3_key") and note and not note.startswith(_PROCESSING_ERROR):
+                readable += 1
+                media = True
+            else:
+                unreadable += 1
+            caption = _caption(content)
+            if caption:
+                readable += 1
+                question = question or _asks(caption)
+            continue
+        if kind not in (None, "text") or content.startswith(("[location:", "[contacts]")):
+            media = True
+        if content.strip():
+            readable += 1
+            question = question or _asks(content)
+    state: str | None = None
+    if unreadable:
+        state = "mixed" if readable else "only"
+    return {"media": media, "question": question, "unreadable": state}
+
+
+async def _unreadable_noticed(ref: turns.TurnRef) -> bool:
+    """Spec 102 (8.2): la última respuesta del agente ya fue el aviso de lo ilegible
+    y desde entonces el cliente no mandó nada legible (fuera de este turno)."""
+    sm = get_sessionmaker()
+    async with sm() as session, tenant_scoped_session(session, ref.tenant_id):
+        last = (
+            await session.execute(
+                sa.select(Message.created_at, Message.details)
+                .where(Message.conversation_id == ref.conversation_id)
+                .where(Message.direction == MessageDirection.OUTBOUND)
+                .where(Message.actor_kind == "agent")
+                .order_by(Message.created_at.desc(), Message.id.desc())
+                .limit(1)
+            )
+        ).first()
+        if last is None or (last.details or {}).get("notice") != "unreadable":
+            return False
+        readable_since = (
+            sa.select(Message.id)
+            .where(Message.conversation_id == ref.conversation_id)
+            .where(Message.direction == MessageDirection.INBOUND)
+            .where(Message.created_at > last.created_at)
+            .where(Message.id.not_in(ref.message_ids))
+            .where(Message.deleted_at.is_(None))
+            .where(Message.reaction_target_wamid.is_(None))
+            .where(
+                sa.func.coalesce(Message.kind, "").not_in(
+                    ("reaction", "edit", "delete", "unsupported")
+                )
+            )
+            .where(Message.content.not_like("[unsupported:%"))
+            .where(
+                ~sa.and_(
+                    sa.func.coalesce(Message.media_kind, "").in_(tuple(_FILE_KINDS)),
+                    Message.media_transcript.is_(None),
+                    Message.content.like("[media:%]"),
+                )
+            )
+        )
+        return not bool(await session.scalar(sa.select(readable_since.exists())))
+
+
+async def _turn_content(turn: _Turn, notes: dict[uuid.UUID, str]) -> dict[str, Any]:
+    """Spec 102: los hechos del turno y el modo del silencio, una vez por turno."""
+    facts = content_facts(turn.messages, notes)
+    if facts["unreadable"] == "only" and await _unreadable_noticed(turn.ref):
+        facts["unreadable"] = "repeat"
+    return {"mode": await agent_silence.current_mode(), **facts}
+
+
 def _user_message(turn: _Turn, notes: dict[uuid.UUID, str]) -> str:
     """Los mensajes de la ráfaga, en orden, cada uno con lo que se leyó de su
     adjunto. Es lo que el agente contesta, de una vez."""
@@ -1299,6 +1476,9 @@ def _user_message(turn: _Turn, notes: dict[uuid.UUID, str]) -> str:
         if row.get("media_kind") == "sticker":
             # Spec 102 (3.3): sin descripción, lo que es.
             text = text.replace("[media:sticker]", "[sticker]", 1) or "[sticker]"
+        elif text.startswith("[reaction:"):
+            # Spec 102 (3.2): la reacción que abrió turno, sin el id del mensaje.
+            text = f"[reaction:{row.get('reaction_emoji') or ''}]"
         note = notes.get(row["id"])
         parts.append(f"{text}\n{note}" if note else text)
     return "\n".join(p for p in parts if p)
@@ -1517,7 +1697,9 @@ async def _handed_over(turn: _Turn) -> _Handover | None:
 
 async def _invoke(turn: _Turn, *, pipeline: Any, provider: str, budget: Any) -> _Outcome:
     ref = turn.ref
-    user_message = _user_message(turn, await _process_media(turn))
+    notes = await _process_media(turn)
+    user_message = _user_message(turn, notes)
+    turn_content = await _turn_content(turn, notes)
     # Bloque C — prepend the operator briefing (if any) so the LLM sees the
     # "what the human did while you were paused" context before the
     # customer's message. Delimited so the model never echoes it back.
@@ -1531,6 +1713,7 @@ async def _invoke(turn: _Turn, *, pipeline: Any, provider: str, budget: Any) -> 
         budget=budget,
         user_message=user_message,
         usage_key=str(ref.turn_id),
+        turn_content=turn_content,
     )
     # Spec 047 (requisito 53.2): si Recepción derivó, en este mismo turno
     # contesta el destino —mismo número, mismo hilo, mismo mensaje—, con su
@@ -1555,6 +1738,8 @@ async def _invoke(turn: _Turn, *, pipeline: Any, provider: str, budget: Any) -> 
             user_message=user_message,
             usage_key=f"{ref.turn_id}:handoff:{hop}",
             addendum=handover.brief,
+            # Spec 102: una derivación siempre responde; lo ilegible, igual.
+            turn_content={**turn_content, "mode": "off"},
         )
     return await _close_turn(turn, final)
 
@@ -1568,10 +1753,12 @@ async def _run_graph(
     user_message: str,
     usage_key: str,
     addendum: str | None = None,
+    turn_content: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Una pasada del grafo con el agente de ``turn``. ``usage_key`` ancla la
     medición de la pasada; ``addendum``, lo que el agente lee antes del mensaje
-    (el resumen de Recepción en una derivación)."""
+    (el resumen de Recepción en una derivación); ``turn_content``, los hechos del
+    turno para el silencio y lo ilegible (spec 102)."""
     ref = turn.ref
     state = new_state(
         tenant_id=ref.tenant_id,
@@ -1586,6 +1773,7 @@ async def _run_graph(
         inbound_message_id=ref.first_message_id,
         user_message=user_message,
         system_addendum=addendum,
+        turn_content=turn_content,
     )
     if turn.agent_id is not None:
         # Spec 030: the pipeline loads THIS agent's prompt, tools and version.
@@ -1662,8 +1850,11 @@ async def _run_graph(
 
 
 #: Spec 102: los finales en que ``checkpoint`` no guardó la respuesta. Ninguno
-#: pasa la conversación a una persona: no hay puerta que aplicar.
-_HELD_OUTCOMES = frozenset({"discarded", "gated_mid_turn"})
+#: pasa la conversación a una persona: no hay puerta que aplicar. ``silent``
+#: (fases 6 y 7): el turno no tenía que responder.
+_HELD_OUTCOMES = frozenset({"discarded", "gated_mid_turn", "silent"})
+#: El estado del registro del turno para cada final retenido.
+_HELD_STATES = {"discarded": "discarded", "gated_mid_turn": "gated", "silent": "done"}
 
 
 def _run_outcome(final: dict[str, Any]) -> tuple[str, str | None]:
@@ -1721,10 +1912,11 @@ async def _close_turn(turn: _Turn, final: dict[str, Any]) -> _Outcome:
     payload.setdefault("turn_id", str(ref.turn_id))
     if held:
         # Spec 102 (D7): con ``discarded`` el consumidor programa el turno
-        # siguiente; ``gated_mid_turn`` cierra el registro como una puerta.
+        # siguiente; ``gated_mid_turn`` cierra el registro como una puerta y
+        # ``silent`` como un turno hecho, con su motivo.
         payload["turn"] = outcome
         payload["reason"] = reason
-        return _Outcome(payload, "discarded" if outcome == "discarded" else "gated", reason)
+        return _Outcome(payload, _HELD_STATES[outcome], reason)
     return _Outcome(payload, "done", reason)
 
 

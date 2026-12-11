@@ -891,3 +891,43 @@ haciendo lo que ya sabe, cuando no hay nadie al otro lado.
   ejecuciones), `runtime/schedule_turn.py` (la elección de herramientas y el
   bucle), `jobs/handlers/schedule_run.py` (el trabajo) y
   `streams/schedule_dispatch_cron.py` (el barrido por vencimiento).
+
+## 13. Cuándo responde el agente (spec 102)
+
+El agente no contesta a todo. Lo que no contesta deja su motivo en
+`messages.no_reply_reason` y en los registros, nunca en la Bandeja como algo
+que atender.
+
+- **Callar ante un cierre** (requisito 4). Con el modo de plataforma en `on`
+  (Modelos del panel; `docs/modelos-y-router.md`), un «ok», «gracias», 👍 o un
+  sticker solo, después de un mensaje del agente que no preguntó, no propuso
+  nada ni dejó un paso pendiente, no recibe respuesta. El clasificador decide
+  (`silent`), y unos vetos sin modelo lo anulan, por este orden: lo ilegible,
+  cualquier dato nuevo que no es texto (un archivo leído, una ubicación, un
+  contacto, una respuesta a un botón, un pedido, una publicación o una
+  historia; un sticker o una reacción no vetan) y una pregunta (`?`). Una
+  escalada nunca calla. El turno va de `classify` a un nodo `silent` y de ahí a
+  `checkpoint`, que antes mira si una persona tomó la conversación; los
+  mensajes quedan con `closing`, el turno se cierra `done` con ese motivo, el
+  contador de descartes vuelve a 0 y no hay disculpa. **Nunca callan** el
+  Playground, las pruebas del agente, el aviso al dueño y una derivación de
+  Recepción. Con `shadow` decide y lo registra (`turn.silence_decision`), pero
+  responde igual; con `off` la petición al clasificador es la de antes.
+- **La reacción que abre turno** (requisito 3.2, solo con `on`): un 👍 a la
+  última respuesta del agente (cualquier fila de su mismo turno, buscada solo en
+  la conversación del cliente) abre turno, que responde si esa respuesta
+  preguntó algo y calla si no. Retirar una reacción nunca abre turno, y una
+  entrega repetida decide por la fila guardada (`details.opens_turn`). Las
+  demás reacciones quedan con `reaction`. Límite conocido: si al clasificador de
+  ese agente no se le puede pedir `silent`, o la llamada falla, la reacción que
+  abrió turno recibe respuesta.
+- **Lo ilegible, un solo aviso** (requisito 8, en cualquier modo): con un turno
+  que solo trae lo que el agente no puede leer (un tipo no soportado, «ver una
+  vez» o una descarga fallida), una nota de sistema le pide avisar sin suponer
+  nada, y la respuesta queda marcada `details.notice='unreadable'`. Si vuelve a
+  llegar algo ilegible sin nada legible entre medias, calla sin llamar al
+  modelo (`unreadable_repeat`). En un turno mixto responde a lo legible y
+  menciona lo otro. La nota es un mensaje de sistema propio: el `addendum`
+  cuenta como efecto y bloquearía el descarte.
+- **El borrador que el cliente dejó atrás y la persona que llega a mitad de
+  turno**: en `docs/consola-lite.md`, la cola de turnos.
