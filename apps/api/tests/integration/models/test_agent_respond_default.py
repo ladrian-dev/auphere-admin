@@ -10,12 +10,16 @@
 - ``422 unknown_model`` con un modelo que no está habilitado para responder;
 - volver a Sol lo deshace;
 - no avisa a los partners (13.6): ninguna notificación de consola.
+- quién puede (spec 079): ver los afectados (sin ``confirm``) pide ``read``, como el
+  panel; confirmar pide ``platform`` (``403 forbidden`` sin él). Un operador
+  deshabilitado no es un operador: ``400``, como en el resto de rutas.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -26,7 +30,9 @@ from nexus_api.core import respond_catalog
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import Agent, AuditLog
+from nexus_api.services import operator_identity
 from nexus_api.services.business.writes import drain_after_commit
+from nexus_api.services.operator_identity import OperatorRole
 from tests.integration.models.test_agent_model_admin import _operator
 from tests.integration.models.test_agent_model_console import (  # noqa: F401
     _catalog,
@@ -62,6 +68,36 @@ async def _notifications(partner_id: uuid.UUID) -> int:
             await session.scalar(
                 sa.text("SELECT count(*) FROM console_notifications WHERE partner_id = :p"),
                 {"p": partner_id},
+            )
+            or 0
+        )
+
+
+async def _operator_as(
+    db_session: Any,
+    admin_headers: dict[str, str],
+    *,
+    role: OperatorRole = "admin",
+    disabled: bool = False,
+) -> dict[str, str]:
+    """Un operador del panel con ese rol (spec 079), habilitado o no."""
+    account = await operator_identity.create_account(
+        db_session,
+        email=f"op-{uuid.uuid4().hex[:8]}@auphere.test",
+        password="operator-password-1",
+        role=role,
+    )
+    if disabled:
+        account.disabled_at = datetime.now(UTC) - timedelta(minutes=1)
+    await db_session.commit()
+    return {**admin_headers, "X-Operator-Id": str(account.id)}
+
+
+async def _audits(action: str) -> int:
+    async with get_sessionmaker()() as session:
+        return int(
+            await session.scalar(
+                sa.select(sa.func.count()).select_from(AuditLog).where(AuditLog.action == action)
             )
             or 0
         )
@@ -172,3 +208,59 @@ async def test_the_reason_is_required(client, admin_headers, db_session) -> None
     headers = await _operator(db_session, admin_headers)
     resp = await client.put(URL, headers=headers, json={"model_id": LUNA, "confirm": True})
     assert resp.status_code == 422, resp.text
+
+
+AUDIT = "admin.platform.agent_respond_default"
+
+
+async def _still_sol(client: Any, admin_headers: dict[str, str], audits: int) -> None:
+    view = await client.get(URL, headers=admin_headers)
+    assert view.status_code == 200, view.text
+    assert view.json()["model_id"] == SOL
+    assert await _audits(AUDIT) == audits
+
+
+async def test_a_disabled_operator_cannot_change_it(
+    client, admin_headers, db_session, fake_redis
+) -> None:
+    headers = await _operator_as(db_session, admin_headers, disabled=True)
+    audits = await _audits(AUDIT)
+
+    for confirm in (False, True):
+        resp = await client.put(
+            URL, headers=headers, json={"model_id": LUNA, "reason": "probar", "confirm": confirm}
+        )
+        assert resp.status_code == 400, resp.text
+
+    await _still_sol(client, admin_headers, audits)
+
+
+@pytest.mark.parametrize("role", ["qa_operator", "viewer"])
+async def test_only_platform_confirms_the_default(
+    client, admin_headers, db_session, fake_redis, role
+) -> None:
+    headers = await _operator_as(db_session, admin_headers, role=role)
+    audits = await _audits(AUDIT)
+
+    resp = await client.put(
+        URL, headers=headers, json={"model_id": LUNA, "reason": "probar", "confirm": True}
+    )
+
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"] == "forbidden"
+    await _still_sol(client, admin_headers, audits)
+
+
+@pytest.mark.parametrize("role", ["qa_operator", "viewer"])
+async def test_whoever_reads_sees_who_would_change(
+    client, admin_headers, db_session, fake_redis, role
+) -> None:
+    """La vista previa del panel pide ``read`` (spec 079, inventario): no escribe."""
+    headers = await _operator_as(db_session, admin_headers, role=role)
+    audits = await _audits(AUDIT)
+
+    resp = await client.put(URL, headers=headers, json={"model_id": LUNA, "reason": "probar"})
+
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["code"] == "confirm_required"
+    await _still_sol(client, admin_headers, audits)

@@ -3,7 +3,9 @@
 ``GET/PUT /admin/platform/agent-silence`` pone la decisión de callar, para toda
 la plataforma y sin desplegar, en ``off``, ``shadow`` u ``on``:
 
-- leer pide el token de administración; cambiar, además, un operador;
+- leer pide el token de administración; cambiar, además, un operador habilitado
+  con el permiso ``platform`` (spec 079): sin él, ``403 forbidden``; deshabilitado,
+  ``400``, como en el resto de rutas de operador. En los dos casos no cambia nada;
 - un modo que no existe da 422;
 - el cambio queda en la auditoría, sin negocio (es de la plataforma);
 - el worker lo lee con una caché de 300 s, y ``invalidate()`` lo ve al momento;
@@ -22,6 +24,7 @@ from nexus_api.db.base import get_sessionmaker
 from nexus_api.db.models import AuditLog
 from nexus_api.services import agent_silence
 from tests.integration.models.test_agent_model_admin import _operator
+from tests.integration.models.test_agent_respond_default import _audits, _operator_as
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
@@ -87,6 +90,39 @@ async def test_an_operator_changes_the_mode_and_it_is_audited(
     assert row.tenant_id is None
     assert row.before_json == {"mode": "off"}
     assert row.after_json == {"mode": "shadow"}
+
+
+AUDIT = "admin.platform.agent_silence_mode"
+
+
+async def _still_off(client, admin_headers, audits: int) -> None:  # type: ignore[no-untyped-def]
+    view = await client.get(URL, headers=admin_headers)
+    assert view.status_code == 200, view.text
+    assert (view.json()["mode"], view.json()["set_by"]) == ("off", None)
+    assert await _audits(AUDIT) == audits
+
+
+async def test_a_disabled_operator_cannot_change_it(client, admin_headers, db_session) -> None:
+    headers = await _operator_as(db_session, admin_headers, disabled=True)
+    audits = await _audits(AUDIT)
+
+    resp = await client.put(URL, headers=headers, json={"mode": "on"})
+
+    # Una cuenta deshabilitada no es un operador (spec 052, R6.3): 400, como sin él.
+    assert resp.status_code == 400, resp.text
+    await _still_off(client, admin_headers, audits)
+
+
+@pytest.mark.parametrize("role", ["qa_operator", "viewer"])
+async def test_only_platform_changes_it(client, admin_headers, db_session, role) -> None:
+    headers = await _operator_as(db_session, admin_headers, role=role)
+    audits = await _audits(AUDIT)
+
+    resp = await client.put(URL, headers=headers, json={"mode": "on"})
+
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"] == "forbidden"
+    await _still_off(client, admin_headers, audits)
 
 
 @pytest.mark.parametrize("mode", ["silent", "ON", "", None])

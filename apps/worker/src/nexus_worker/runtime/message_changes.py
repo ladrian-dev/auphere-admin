@@ -11,6 +11,9 @@ plataformas, y se aplican aquí y solo aquí:
   (``previous_content``) y la fecha (``edited_at``). Un borrado vacía el
   contenido, los datos y el archivo, y pone ``deleted_at`` (y la marca
   ``unsent`` de siempre, que el código de antes sigue leyendo).
+- **El archivo del almacén** se borra tras el commit solo si ninguna otra fila
+  del negocio usa su clave: la copia «[comprobante]» que una revisión de pago
+  reenvía al revisor (``payment_reviews``) comparte la del original.
 - **La fila del cambio.** Se guarda siempre, sin contenido, con
   ``no_reply_reason`` ``edit`` o ``delete`` y ``details.has_target``: así la
   entrega repetida se reconoce por su id y la Bandeja sabe que el cliente editó
@@ -107,9 +110,11 @@ def apply_edit(original: Message, text: str, *, at: datetime) -> bool:
     return True
 
 
-def apply_delete(original: Message, *, at: datetime) -> str | None:
+async def apply_delete(session: AsyncSession, original: Message, *, at: datetime) -> str | None:
     """Vacía el original y lo marca eliminado. Devuelve la clave del archivo
-    guardado, que se borra tras el commit."""
+    guardado, que se borra tras el commit, o ``None`` si no hay archivo o si
+    otra fila sigue usando esa clave (se mira con la RLS del negocio de
+    ``session``). La fila borrada pierde la clave igual."""
     stored: str | None = original.media_s3_key
     original.content = ""
     original.details = None
@@ -122,7 +127,20 @@ def apply_delete(original: Message, *, at: datetime) -> str | None:
     original.media_size_bytes = None
     original.interactive_payload = {"unsent": True}
     original.deleted_at = original.deleted_at or at
+    if stored and await _key_in_use(session, stored, besides=original.id):
+        return None
     return stored
+
+
+async def _key_in_use(session: AsyncSession, key: str, *, besides: uuid.UUID) -> bool:
+    """``True`` si otra fila del negocio usa la clave del archivo."""
+    in_use = await session.scalar(
+        sa.select(sa.literal(1))
+        .select_from(Message)
+        .where(Message.media_s3_key == key, Message.id != besides)
+        .limit(1)
+    )
+    return in_use is not None
 
 
 def change_row(

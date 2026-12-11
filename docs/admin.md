@@ -537,6 +537,7 @@ recargado con el libro.
     modo que la API no conoce es `422` y se dice en palabras. Se lee aparte del
     catálogo y del modelo por defecto: si falla, lo dice su tarjeta, con
     «Reintentar». Lo marcado sigue al modo que llega: tras «Reintentar», o si otro operador lo cambió, enseña el de ahora.
+  - **Quién cambia los dos ajustes:** la API lo comprueba también, no solo el panel. Los dos `PUT` (este y confirmar el modelo por defecto) piden un operador habilitado con el permiso `platform`; sin él, `403 forbidden`, y deshabilitado, `400`. Ver los agentes afectados (el `PUT` sin `confirm`) pide `read`, como la vista previa del panel.
 
 El catálogo de modelos, la política del router y las certificaciones, sin tocar la
 base a mano (historia 30; `contracts/admin-api.md` §1 a §3). Cada escritura lleva

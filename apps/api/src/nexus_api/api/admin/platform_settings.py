@@ -10,6 +10,11 @@ mueve a muchos agentes de golpe, así que el ``PUT`` sin ``confirm`` no escribe:
 ``409 confirm_required`` con la lista de afectados. Con ``confirm`` escribe el ajuste, audita
 con el motivo, invalida el catálogo y esos agentes, y les devuelve la pasada de pruebas. No
 avisa a los partners (13.6).
+
+Quién puede (spec 079): cambiar cualquiera de los dos pide un operador habilitado con el
+permiso ``platform``; sin él, ``403 forbidden``. Ver los agentes afectados (el ``PUT`` sin
+``confirm``, que no escribe) pide ``read``, como la vista previa del panel. Un operador
+deshabilitado es ``400``, como en el resto de rutas de operador (``require_enabled_operator``).
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from nexus_api.api.admin.agent_configs import PROMOTE_CHANNEL
 from nexus_api.api.deps import get_db_session, get_redis
 from nexus_api.core import respond_catalog
+from nexus_api.core.operator_permissions import has_permission
 from nexus_api.core.respond_profiles import profile_for
 from nexus_api.core.security import require_admin_token
 from nexus_api.db.models import AuditLog, OperatorAccount
@@ -39,10 +45,24 @@ from nexus_api.services.agent_respond_default import (
     store_default,
 )
 
-from .operator import require_operator
+from .operator import require_enabled_operator
 
 router = APIRouter(prefix="/platform/agent-respond-default")
 log = structlog.get_logger(__name__)
+
+
+def _refuse_without(operator: OperatorAccount, permission: str) -> None:
+    """Spec 079: ``403 forbidden`` si el rol del operador no tiene el permiso."""
+    if not has_permission(operator.role, permission):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="forbidden")
+
+
+async def require_platform(
+    operator: OperatorAccount = Depends(require_enabled_operator),
+) -> OperatorAccount:
+    """Un operador habilitado con el permiso ``platform`` de la spec 079."""
+    _refuse_without(operator, "platform")
+    return operator
 
 
 class DefaultOptionOut(BaseModel):
@@ -117,10 +137,12 @@ async def get_agent_respond_default(
 )
 async def put_agent_respond_default(
     body: AgentRespondDefaultIn,
-    operator: OperatorAccount = Depends(require_operator),
+    operator: OperatorAccount = Depends(require_enabled_operator),
     session: AsyncSession = Depends(get_db_session),
     redis: Redis = Depends(get_redis),
 ) -> AgentRespondDefaultOut:
+    # Confirmar escribe para toda la plataforma; la lista de afectados es de lectura.
+    _refuse_without(operator, "platform" if body.confirm else "read")
     # Antes de cualquier rollback: el operador sale de esta misma sesión y caducaría.
     actor = f"operator:{operator.email}"
     await respond_catalog.refresh_from_db(session)
@@ -212,7 +234,7 @@ async def get_agent_silence(
 )
 async def put_agent_silence(
     body: AgentSilenceIn,
-    operator: OperatorAccount = Depends(require_operator),
+    operator: OperatorAccount = Depends(require_platform),
     session: AsyncSession = Depends(get_db_session),
 ) -> AgentSilenceOut:
     """Cambia el modo para toda la plataforma. Los workers lo ven en 300 s como mucho

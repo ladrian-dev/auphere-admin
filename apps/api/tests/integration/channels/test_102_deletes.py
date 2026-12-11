@@ -7,6 +7,9 @@
 3. La Bandeja da por borrado un mensaje con ``deleted_at`` **o** con ``unsent``
    (filas escritas por el código de antes).
 4. Borrado de WhatsApp sin origen: fila ``kind='delete'`` sin turno.
+5. El archivo borrado sale del almacén solo si ninguna otra fila lo usa: la
+   copia «[comprobante]» que una revisión de pago reenvía al revisor comparte la
+   clave, y sobrevive al borrado del original.
 """
 
 from __future__ import annotations
@@ -21,14 +24,19 @@ from nexus_worker.runtime.dispatcher import accept_inbound
 
 from nexus_api.core.tenant_context import tenant_scoped_session
 from nexus_api.db.base import get_sessionmaker
-from nexus_api.db.models import Conversation, Message
-from nexus_api.services import inbox_view
+from nexus_api.db.models import Conversation, Message, MessageDirection
+from nexus_api.services import inbox_view, payment_reviews
+from nexus_api.services.agent_payment_review import Reviewer
+from nexus_api.services.media_storage import storage as media_storage
+from nexus_api.services.media_storage.storage import InMemoryMediaStorage, MediaStorageError
 
 from .._turn_world import inbound_rows, make_world
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
 ANA = "+34600111222"
+DANIELA = Reviewer(phone="+56991280655", name="Daniela")
+RECEIPT = b"\xff\xd8\xff\xe0 comprobante"
 
 
 def _delete(world: Any, target: str | None, *, user: str = ANA) -> Any:
@@ -148,3 +156,91 @@ async def test_a_whatsapp_delete_without_its_original_changes_nothing(db_session
     assert change.no_reply_reason == "delete"
     assert change.details == {"target_provider_id": None, "has_target": False}
     assert {r.id: r.content for r in rows if r.id in before} == before
+
+
+@pytest.fixture
+def storage(monkeypatch: pytest.MonkeyPatch) -> InMemoryMediaStorage:
+    """El almacén que lee el despachador (``get_media_storage``), solo para la prueba."""
+    store = InMemoryMediaStorage()
+    monkeypatch.setattr(media_storage, "_singleton", store)
+    return store
+
+
+async def _receipt(world: Any, storage: InMemoryMediaStorage) -> tuple[Any, str]:
+    """Ana manda la foto del comprobante; el archivo ya está guardado."""
+    key = f"tenants/{world.tenant_id}/inbound/mid.receipt.jpg"
+    await storage.put_object(key=key, content=RECEIPT, content_type="image/jpeg")
+    accepted = await accept_inbound(
+        world.event(
+            "[media:image]",
+            wamid="mid.receipt",
+            kind="image",
+            media_kind="image",
+            media_s3_key=key,
+            media_mime="image/jpeg",
+            media_size_bytes=len(RECEIPT),
+        )
+    )
+    assert accepted.conversation_id is not None
+    return accepted, key
+
+
+async def _rows_with_key(world: Any, key: str) -> list[Message]:
+    sm = get_sessionmaker()
+    async with sm() as s, tenant_scoped_session(s, world.tenant_id):
+        rows = list(
+            (await s.execute(sa.select(Message).where(Message.media_s3_key == key))).scalars()
+        )
+        for row in rows:
+            s.expunge(row)
+        return rows
+
+
+async def test_a_receipt_forwarded_to_a_reviewer_survives_the_delete(
+    db_session, storage: InMemoryMediaStorage
+) -> None:
+    world = await make_world(db_session)
+    # La revisora escribió hoy al número (WhatsApp manda el número sin «+»): su
+    # ventana de 24 h está abierta.
+    await accept_inbound(world.event("hola", user=DANIELA.phone.lstrip("+")))
+    first, key = await _receipt(world, storage)
+    sm = get_sessionmaker()
+    async with sm() as s, tenant_scoped_session(s, world.tenant_id):
+        conversation = await s.get(Conversation, first.conversation_id)
+        assert conversation is not None
+        opened = await payment_reviews.open_review(
+            s,
+            conversation=conversation,
+            reviewers=[DANIELA],
+            business="Barbería Cultor",
+            method="transfer",
+            summary={"total": "$10.000"},
+        )
+    assert opened.notified == 1
+    (copy,) = [
+        r for r in await _rows_with_key(world, key) if r.direction == MessageDirection.OUTBOUND
+    ]
+    assert copy.content == "[comprobante]"
+
+    accepted = await accept_inbound(_delete(world, "mid.receipt"))
+
+    assert accepted.no_turn == "delete"
+    gone = await _message(world, "mid.receipt")
+    assert gone.deleted_at is not None
+    assert gone.media_s3_key is None, "la fila borrada pierde la clave igual"
+    assert [r.id for r in await _rows_with_key(world, key)] == [copy.id]
+    assert await storage.get_object(key) == (RECEIPT, "image/jpeg"), "la copia sigue viéndose"
+
+
+async def test_without_a_copy_the_deleted_file_leaves_the_storage(
+    db_session, storage: InMemoryMediaStorage
+) -> None:
+    world = await make_world(db_session)
+    _, key = await _receipt(world, storage)
+
+    await accept_inbound(_delete(world, "mid.receipt"))
+
+    assert (await _message(world, "mid.receipt")).media_s3_key is None
+    assert await _rows_with_key(world, key) == []
+    with pytest.raises(MediaStorageError):
+        await storage.get_object(key)

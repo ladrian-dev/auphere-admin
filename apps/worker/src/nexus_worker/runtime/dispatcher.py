@@ -657,7 +657,7 @@ async def _accept_change(event: InboundEvent) -> AcceptedInbound:
                 if kind == "edit":
                     message_changes.apply_edit(original, event.content, at=at)
                 else:
-                    stored_key = message_changes.apply_delete(original, at=at)
+                    stored_key = await message_changes.apply_delete(session, original, at=at)
         row = message_changes.change_row(
             tenant_id=event.tenant_id,
             conversation_id=conversation.id,

@@ -593,7 +593,9 @@ Cada entrante se guarda con su tipo (`messages.kind`) y sus datos
 - **Borrado:** el original se vacía (texto, `details`, `previous_content` y el
   archivo, que también se borra de S3 tras el commit), queda con `deleted_at`
   y sale del turno que lo esperaba. La Bandeja lo enseña como eliminado
-  (`deleted_at` o el `unsent` antiguo).
+  (`deleted_at` o el `unsent` antiguo). El archivo solo sale de S3 si ninguna
+  otra fila del negocio usa su clave: la copia «[comprobante]» que una revisión
+  de pago reenvía al revisor la comparte y sigue viéndose.
 - **WhatsApp:** la edición llega sin origen ni texto, así que solo queda la
   fila del cambio. El borrado, cuando se capture uno (T001), irá por el mismo
   camino.
