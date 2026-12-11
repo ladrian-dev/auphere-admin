@@ -70,6 +70,12 @@ destino de un mensaje, sino cómo acabó un turno que ya entró:
     contador de descartes seguidos después de este;
   - `gated_mid_turn`: una persona o una pausa llegó durante el turno; `reason`
     lleva `human_takeover` o `paused`;
+  - y dos eventos propios, que no son de cierre: `turn.discarded` (motivo y
+    contador, sin texto) y `turn.silence_decision`, uno por turno en que se
+    pidió `silent` al clasificador (modo `shadow` u `on`), con `mode`,
+    `silent`, `vetoed`, `veto` (`media`, `question`, `unreadable` o nulo) y
+    `applied`, también con `silent=false`. Sus campos están en
+    `specs/102-cuando-responder/contracts/events.md`;
 - `turn_failed` ya lo cuenta `turn.failed`, que se queda como está.
 
 **Fuera:** los descartes del webhook antes de encolar (`webhook.*.dedupe_*`,

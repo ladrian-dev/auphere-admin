@@ -409,28 +409,38 @@ description: "Tareas de la spec 102: el agente responde solo cuando toca"
 
 ## Fase 8: motivos, eventos y cierre
 
-- [ ] **T048** Contratos:
+- [x] **T048** Contratos:
   - `specs/096-logs-limpios/contracts/events.md` con los valores y la sección `turn.silence_decision` de `contracts/events.md`;
   - el barrido de campos (`test_096_closing_events.py`) en verde;
   - `test_096_outbound_outcome.py` con el caso `human_takeover`.
   - _Requisitos: 9.2_
+  - Entregado: sin commit, 2026-12-11.
+  - `inbound.outcome` (`has_target`, `no_turn` `edit`/`delete`), `pipeline.run.done` (`silent`, `discarded` con `streak`, `gated_mid_turn`), `outbound.outcome` (`human_takeover`, `paused`, con prueba en `test_096_outbound_outcome.py`) y los eventos `turn.discarded` y `turn.silence_decision`, en el contrato de la 096. El barrido de campos, en verde. `turn.silence_decision` sale también con `silent=false` (enmienda en el contrato de la 102).
 - [x] **T049** Enmendar `specs/047-la-fabrica-de-agentes/spec.md`: los requisitos 1.2, 1.4 y 2.3, que remiten a la 102.
   - _Requisitos: —_
   - Entregado: sin commit, 2026-12-11.
   - Criterios 1.2, 1.4 y 2.3 enmendados en su sitio, más una línea en la lista de enmiendas de la 047.
-- [ ] **T050** Documentación, en el mismo commit que el código que describe:
+- [x] **T050** Documentación, en el mismo commit que el código que describe:
   - `docs/consola-lite.md`: la cola de turnos, el descarte y la Bandeja;
   - `docs/agentes.md`: el clasificador y el silencio;
   - `docs/modelos-y-router.md`: `ClassifyResult` y la etiqueta;
   - `docs/canales.md`: ediciones y borrados por plataforma;
   - `docs/logs.md`: los eventos.
   - _Requisitos: —_
-- [ ] **T051** Verificar:
+  - Entregado: sin commit, 2026-12-11.
+  - consola-lite (la cola de turnos: descarte, toma a mitad, envío, silencio), agentes §13, modelos-y-router (la decisión de callar), canales (ediciones y borrados) y logs (eventos de la 102), cada uno en el commit de su código.
+- [x] **T051** Verificar:
   - `./scripts/verify.sh lint`, `py` y `js` (por el panel);
   - el aislamiento completo;
   - las cuatro puertas de UI sobre el control del modo en el panel: estados, a11y, responsive y tokens;
   - `/cso` sobre el contenido de fuera nuevo (webhooks y `raw`).
   - _Requisitos: —_
+  - Entregado: sin commit, 2026-12-11.
+  - Todo en verde sobre d0dc8d28 (base propia nexus_test_102). lint: verde. py: API 13606 (con el aislamiento completo), worker 1556, canales 242, mcp 450 y renderer 189. js: consola 3329, panel 1208, @nexus/ui, companion-ui y desktop, y los dos next build. mobile: 1150 pruebas en 80 suites. Las 798 saltadas de la API son a propósito: el contrato OpenAPI salta las rutas que no son de partners, y release necesita NEXUS_RELEASE_API_URL. Puertas del control del modo: dos 🔴 arreglados (39a9aefd y el desbordamiento de la burbuja, e44dedfa). /cso: ni CRITICAL, ni HIGH, ni MEDIUM; los tres LOW nuevos, arreglados en 3ae0ecd6; para Luis queda el SSRF por redirección (LOW, ya existía).
+  - `/cso` acotado (2026-12-11) a lo que cambió después de la primera revisión: los permisos de `3ae0ecd6`, el borrado que comprueba la clave, `_lost_story` y `useHeaders` de la app. Ni CRITICAL, ni HIGH, ni MEDIUM, ni LOW; 53 pruebas en verde en `nexus_test_102b`. Quedan tres INFO:
+    - la historia lleva en `details.url` el enlace firmado de Meta hasta la consola y la app, como pide el contrato de la 103. Es del propio negocio;
+    - `X-Operator-Id` dice quién es el operador, no lo demuestra (ADR-034). Ya era así antes;
+    - un comentario de la app decía que no se escribe nada en disco. Está corregido: «Abrir» guarda el archivo, nunca el token, en la caché para la hoja de compartir.
 - [ ] **T052** Staging: los pasos 1 a 6 del quickstart, con CE-002, CE-003 y CE-004 anotados.
   - El modo `on` en producción lo decide Luis con las cifras de T045 y de la observación.
   - CE-005 y CE-006 se miden después de pasar a producción.

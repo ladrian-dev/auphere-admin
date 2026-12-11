@@ -223,7 +223,7 @@ description: "Tareas de la spec 103: la Bandeja muestra cada formato"
   - _Requisitos: 8.1_
   - Entregado: sin commit, 2026-12-11.
   - Decisión: la prueba también fija `expo-video` en `58.0.12` exacto y su plugin sin reproducción en segundo plano ni imagen en imagen (ver T029).
-- [ ] **T028** Pruebas de jest de los formatos (`bubble`, `hilo` y `bandeja`).
+- [x] **T028** Pruebas de jest de los formatos (`bubble`, `hilo` y `bandeja`).
   - Un caso por formato.
   - El sticker tiene nombre y no dice «undefined».
   - El documento usa su mime.
@@ -341,9 +341,11 @@ description: "Tareas de la spec 103: la Bandeja muestra cada formato"
   - **`/cso` (2026-12-11).** Cubrió la ruta de rangos y la entrada nueva: ni CRITICAL, ni HIGH, ni MEDIUM.
     - Los tres LOW nuevos están arreglados en `3ae0ecd6`.
     - El SSRF por redirección de las descargas de Meta (LOW, ya existía) espera a Luis.
-    - `useHeaders` de la app cambió después: pide la credencial en cada intento y no la guarda ni la registra. Revisado a mano.
-- [ ] **T038** `./scripts/verify.sh` completo: `lint`, `py`, `js` y `mobile`.
+    - `useHeaders` de la app cambió después: pide la credencial en cada intento y no la guarda ni la registra. Lo confirmó un `/cso` acotado (ver T051 de la 102).
+- [x] **T038** `./scripts/verify.sh` completo: `lint`, `py`, `js` y `mobile`.
   - _Requisitos: —_
+  - Entregado: sin commit, 2026-12-11.
+  - Todo en verde sobre d0dc8d28: lint, py, js y mobile (las cifras, en la T051 de la 102).
 - [ ] **T039** Staging, con mensajes reales de cada formato por WhatsApp e Instagram.
   - La consola en Safari y en Chrome, con vídeo y saltos.
   - La 1.4.0 de TestFlight y de Play interno.

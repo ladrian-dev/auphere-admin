@@ -22,7 +22,8 @@ import { docType, duration, fileKind, fileSize, knownKind, playable, type FileKi
  * (with «Reintentar»), partial (this phone does not play it: open it
  * elsewhere) and ideal. The bytes always come from the Bandeja's own route
  * with the phone's credential (`media.ts`), never from a storage link or the
- * provider's CDN; nothing is written to disk (031).
+ * provider's CDN. Playing keeps the bytes in memory; «Abrir» saves the file
+ * (never the token) in the app's cache to hand it to the share sheet (031).
  *
  * Audio and video play inside the app with `expo-video` (D5): the source
  * carries the credential as headers and the route answers ranges, so the

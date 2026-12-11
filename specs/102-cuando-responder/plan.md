@@ -111,6 +111,20 @@ Todo deja un motivo que se puede leer y un evento del catálogo de la 096.
 - **D12. La reacción al último mensaje del agente abre turno solo con el modo `on`.**
   - Se marca al entrar (`details.opens_turn = true`).
   - Las demás reacciones conservan su exclusión de siempre (`reaction_target_wamid IS NULL` en `_UNTAKEN_SQL`) y ganan `no_reply_reason='reaction'`.
+- **D13. Lo que cambió tras el `/cso` (2026-12-11, `3ae0ecd6`).** El informe está en las notas de la sesión principal (`2026-12-11-cso-102-103.md`). Ningún hallazgo fue CRITICAL, HIGH ni MEDIUM; estos son los tres LOW nuevos y cómo se resolvieron:
+  - **Un borrado no quita un archivo compartido.**
+    - La fila borrada pierde siempre su `media_s3_key`.
+    - El objeto solo se quita del almacén si ninguna otra fila del negocio usa esa clave. La consulta va dentro de la RLS del negocio.
+    - La copia «[comprobante]» que una revisión de pago reenvía al revisor comparte la clave, así que la prueba se conserva.
+    - Queda una carrera muy estrecha y aceptada: una revisión que se abre a la vez que el borrado puede copiar la clave después de la comprobación.
+    - No hay índice sobre `media_s3_key`. Los borrados son raros.
+  - **Los interruptores de plataforma comprueban el operador en la API**, no solo en el panel. Los dos `PUT` (`agent-silence` y confirmar `agent-respond-default`) piden un operador habilitado con el permiso `platform`.
+    - Un operador deshabilitado recibe `400`, como en todas las rutas del panel (spec 052, R6.3).
+    - Un operador sin el permiso recibe `403`.
+    - La vista previa del modelo por defecto (`confirm` en falso) pide solo `read`, igual que el panel (spec 079).
+    - Las tarjetas del panel no se desactivan para quien no tiene `platform`: las frenan la Server Action y la API.
+  - **Una copia de historia, un compartido o un sticker no cuentan como comprobante de pago.** `_recent_receipts` se salta esos `kind`. El filtro va en Python, porque `kind` puede ser nulo.
+  - **Queda para Luis** el SSRF por redirección en las descargas de Meta: LOW, ya existía y este diff lo amplía a las historias.
 
 ## Comprobación de la constitución
 
